@@ -26,7 +26,7 @@ last_updated: 2026-11-29
 | **Claude Code adapter** (fixed-prompt and default-prompt modes) | `v0.1` | `P0` | All of the above | `Built`, measurements pending (`FR-11`) |
 | **Run records and stats** (`faber-cache stats`, `doctor`) | `v0.1` | `P0` | Developer | `Built`, measurements pending (`FR-11`) |
 | **MCP server** (`faber-cache mcp`) | `v0.1` | `P1` | Agents in sessions | `Built`, measurements pending (`FR-11`) |
-| **Interactive open** (`faber-cache open`) | `v0.1` | `P1` | Developer in a terminal | `Built`, done after its measurement (`OQ-04`) |
+| **Interactive open** (`faber-cache open`) | `v0.1` | `P1` | Developer in a terminal | `Built`, first request measured at 100% (`OQ-04`) |
 | **Antigravity adapter (prefix mode)** | `v0.2` | `P1` | Runners, discussion skills | `Built`, measured 2026-11-29 (`no cache guarantee`, `OQ-02`) |
 | **Codex adapter** | `v0.2` | `P2` | Developer, runners | `Planned`, after Codex is installed and measured |
 
@@ -198,7 +198,7 @@ flowchart TD
 | **OQ-01** | Naming: `@fabersep/cache` and `faber-cache` | Naming, repo | `Decided` (2026-11-29: yes) |
 | **OQ-02** | If agy fails its measurement, it stays as a uniform runner and recorder marked "no cache guarantee" | Scope | `Decided` (2026-11-29) |
 | **OQ-03** | Do Claude Code subagents of one definition share a cached prefix, and for how long? Deferred past v0.1 | A second, in-session path | `Open`, measure |
-| **OQ-04** | Interactive open on Claude Code: does the first request of a resumed-as-new session read from cache as `-p` does? | `FR-06` | `Open`, measure |
+| **OQ-04** | Interactive open on Claude Code: does the first request of a resumed-as-new session read from cache as `-p` does? | `FR-06` | `Closed` 2026-11-29: yes, the first request read 100% of the warm prefix; the session adds about 5K of its own (research §1d) |
 | **OQ-05** | No write tools for MCP `cache_run` in v0.1; writes only through the CLI with a project's config | Safety, product | `Decided` (2026-11-29) |
 | **OQ-06** | Codex: is there a non-interactive fork, and does it report cached tokens? | `FR-07.4` | `Open`, install and check |
 | **OQ-07** | Why a Claude Code base's own first request is not fully reused (gap about 12K in default-prompt mode, about 650 in fixed-prompt mode); ask upstream or keep the warm-up | `FR-02.2` | `Open` |
