@@ -40,6 +40,7 @@ export interface RunRecord {
   attempt?: number;
   task?: string;
   unverified?: boolean;
+  note?: string;
 }
 
 export function recordsDir(home: string): string {

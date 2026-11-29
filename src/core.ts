@@ -12,9 +12,10 @@ import {
   openArgs,
   runClaude,
 } from './engines/claude.js';
+import { agyKeyBits, agyVersion, runAgy, UNVERIFIED_MESSAGE } from './engines/agy.js';
 import { KeyParts, keyOf, keyParts } from './key.js';
 import { acquire, unlock } from './lock.js';
-import { modePolicy } from './measured.js';
+import { isModeVerified, modePolicy } from './measured.js';
 import { Packet, baseMessage, buildPacket, packetInFront } from './packet.js';
 import { appendRecord, RunRecord, Usage } from './records.js';
 import { BaseEntry, Registry } from './registry.js';
@@ -32,13 +33,17 @@ export interface Context {
   log: (msg: string) => void;
 }
 
+function defaultRunner(opts: RunOptions): Promise<EngineRun> {
+  return opts.engine === 'agy' ? runAgy(opts) : runClaude(opts);
+}
+
 export function defaultContext(overrides: Partial<Context> = {}): Context {
   const home = overrides.home ?? cacheHome();
   return {
     home,
     config: overrides.config ?? loadConfig(home),
     now: overrides.now ?? (() => Date.now()),
-    runner: overrides.runner ?? runClaude,
+    runner: overrides.runner ?? defaultRunner,
     log: overrides.log ?? ((msg) => process.stderr.write(`faber-cache: ${msg}\n`)),
   };
 }
@@ -84,8 +89,8 @@ interface Prepared {
 function checkEngine(engine: string | undefined): Engine {
   const e = (engine ?? 'claude') as Engine;
   if (!ENGINES.includes(e)) throw new CacheError(`unknown engine "${engine}"; known: ${ENGINES.join(', ')}`);
-  if (e !== 'claude') {
-    throw new CacheError(`the ${e} adapter is not in v0.1 (planned for v0.2, unverified until measured); use --engine claude`);
+  if (e === 'codex') {
+    throw new CacheError('the codex adapter is not built yet (planned for a later release, unverified until measured); use --engine claude or --engine agy');
   }
   return e;
 }
@@ -94,13 +99,46 @@ function checkEngine(engine: string | undefined): Engine {
 export function prepare(ctx: Context, req: TaskRequest, defaultMode: Mode = 'fixed', defaultProfile?: string): Prepared {
   const projectDir = resolveProject(req.project);
   const engine = checkEngine(req.engine);
+  const { name: profileName, profile } = resolveProfile(ctx.config, projectDir, req.profile ?? defaultProfile, req.forceReadOnly);
+  const packet = buildPacket(ctx.config, projectDir);
+
+  if (engine === 'agy') {
+    const mode = req.mode ?? 'prefix';
+    if (mode !== 'prefix') throw new CacheError(`unknown mode "${mode}" for agy; agy only supports prefix mode`);
+    const engineVersion = agyVersion();
+    if (!engineVersion) throw new CacheError('Antigravity CLI is not installed or not on PATH (`agy --version` failed)');
+    const model = req.model ?? 'default';
+    const kp: KeyParts = {
+      engine,
+      engineVersion,
+      model,
+      mode,
+      profile: profileName,
+      tools: profile.tools,
+      permissionMode: profile.permissionMode,
+      ...agyKeyBits(),
+    };
+    return {
+      projectDir,
+      engine,
+      engineVersion,
+      mode,
+      profileName,
+      profile,
+      model,
+      packet,
+      key: keyOf(kp, packet),
+      parts: keyParts(kp, packet),
+      needsWarmup: false,
+      breakEven: 1,
+    };
+  }
+
   const mode = req.mode ?? defaultMode;
   if (mode !== 'fixed' && mode !== 'default') throw new CacheError(`unknown mode "${mode}"; use fixed or default`);
   const refusal = modeRefusal(mode);
   if (refusal) throw new CacheError(refusal);
-  const { name: profileName, profile } = resolveProfile(ctx.config, projectDir, req.profile ?? defaultProfile, req.forceReadOnly);
   const model = req.model ?? projectConfig(ctx.config, projectDir).model ?? ctx.config.model;
-  const packet = buildPacket(ctx.config, projectDir);
   const engineVersion = claudeVersion();
   if (!engineVersion) throw new CacheError('Claude Code is not installed or not on PATH (`claude --version` failed)');
   const kp: KeyParts = {
@@ -177,7 +215,7 @@ async function ensureBase(ctx: Context, p: Prepared, req: TaskRequest, force = f
   try {
     const existing = reg.get(p.key);
     if (!force && isFresh(ctx, existing)) return { entry: existing };
-    const common = { mode: p.mode, profile: p.profile, model: p.model, cwd: p.projectDir, signal: req.signal, onSpawn: req.onSpawn };
+    const common = { engine: p.engine, mode: p.mode, profile: p.profile, model: p.model, cwd: p.projectDir, signal: req.signal, onSpawn: req.onSpawn };
     const built = await ctx.runner({ ...common, stdin: baseMessage(p.packet) });
     record(ctx, p, {
       kind: 'build',
@@ -245,6 +283,7 @@ async function ensureBase(ctx: Context, p: Prepared, req: TaskRequest, force = f
 
 async function runNoBase(ctx: Context, p: Prepared, req: TaskRequest, task: string, base: string): Promise<TaskResult> {
   const out = await ctx.runner({
+    engine: p.engine,
     mode: p.mode,
     profile: p.profile,
     model: p.model,
@@ -268,9 +307,49 @@ async function runNoBase(ctx: Context, p: Prepared, req: TaskRequest, task: stri
   return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec };
 }
 
+/** Prefix-mode run (FR-07.3, AC-26, AC-27): packet first, no base session stored. */
+async function runPrefix(ctx: Context, p: Prepared, req: TaskRequest, task: string): Promise<TaskResult> {
+  const verified = isModeVerified(p.engine, p.mode, ctx.config.bar);
+  const unverified = !verified;
+  if (unverified) ctx.log(UNVERIFIED_MESSAGE);
+  const out = await ctx.runner({
+    engine: p.engine,
+    mode: p.mode,
+    profile: p.profile,
+    model: p.model,
+    cwd: p.projectDir,
+    stdin: packetInFront(p.packet, task),
+    maxTurns: req.maxTurns,
+    signal: req.signal,
+    onSpawn: req.onSpawn,
+  });
+  const refPrefix = prefixOf(out.first);
+  const share = out.first && refPrefix > 0 ? Math.round((out.first.cacheRead / refPrefix) * 1000) / 1000 : null;
+  const miss = out.ok && verified && share !== null && share < ctx.config.bar;
+  if (miss) ctx.log(`cache miss: prefix run read ${out.first?.cacheRead} of ${refPrefix} tokens (${Math.round((share ?? 0) * 100)}%)`);
+  const rec = record(ctx, p, {
+    kind: 'run',
+    base: 'prefix',
+    fromSession: null,
+    session: out.session,
+    first: out.first,
+    total: out.total,
+    refPrefix: refPrefix || null,
+    readShare: share,
+    ownTokens: out.first ? out.first.input + out.first.cacheWrite : null,
+    cacheMiss: miss,
+    outcome: out.ok ? 'ok' : out.stopped ? 'stopped' : 'error',
+    error: out.error,
+    task: task.slice(0, 120),
+    ...(unverified ? { unverified: true, note: UNVERIFIED_MESSAGE } : {}),
+  });
+  return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec };
+}
+
 async function runFork(ctx: Context, p: Prepared, req: TaskRequest, task: string, entry: BaseEntry, retried = false): Promise<TaskResult> {
   const from = entry.warmSession ?? entry.baseSession;
   const out = await ctx.runner({
+    engine: p.engine,
     mode: p.mode,
     profile: p.profile,
     model: p.model,
@@ -315,6 +394,7 @@ async function runFork(ctx: Context, p: Prepared, req: TaskRequest, task: string
 /** One task (FR-05.1): fork a fresh base, build one when it pays, or run with the packet in front. */
 export async function runTask(ctx: Context, req: TaskRequest, task: string): Promise<TaskResult> {
   const p = prepare(ctx, req);
+  if (p.mode === 'prefix') return runPrefix(ctx, p, req, task);
   const reg = new Registry(ctx.home);
   const entry = reg.get(p.key);
   if (isFresh(ctx, entry)) return runFork(ctx, p, req, task, entry);
@@ -339,6 +419,19 @@ export async function runTask(ctx: Context, req: TaskRequest, task: string): Pro
 export async function runTasks(ctx: Context, req: TaskRequest, tasks: string[]): Promise<TaskResult[]> {
   if (tasks.length === 0) return [];
   const p = prepare(ctx, req);
+  if (p.mode === 'prefix') {
+    const results: TaskResult[] = new Array(tasks.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < tasks.length) {
+        const i = next++;
+        results[i] = await runPrefix(ctx, p, req, tasks[i]);
+      }
+    };
+    const width = Math.max(1, Math.min(ctx.config.limits.parallel, tasks.length));
+    await Promise.all(Array.from({ length: width }, worker));
+    return results;
+  }
   const got = await ensureBase(ctx, p, req);
   const results: TaskResult[] = new Array(tasks.length);
   let next = 0;
@@ -357,6 +450,9 @@ export async function runTasks(ctx: Context, req: TaskRequest, tasks: string[]):
 
 /** `faber-cache warm` (FR-04.5): one build ahead of a batch, never a schedule. */
 export async function warm(ctx: Context, req: TaskRequest): Promise<BaseEntry> {
+  if (req.engine === 'agy') {
+    throw new CacheError('agy runs in prefix mode and has no base session to warm; run tasks directly with --engine agy');
+  }
   const p = prepare(ctx, req, 'fixed');
   const got = await ensureBase(ctx, p, req);
   if ('fallback' in got) throw new CacheError(`no base built: ${got.fallback}`);
@@ -414,6 +510,7 @@ export async function launchOpen(ctx: Context, plan: OpenPlan): Promise<number> 
 
 export interface StatusRow {
   key: string;
+  engine: string;
   profile: string;
   mode: string;
   model: string;
@@ -434,6 +531,7 @@ export function status(ctx: Context, req: TaskRequest): { project: string; curre
     .sort((a, b) => b.lastRead - a.lastRead)
     .map((e) => ({
       key: e.key,
+      engine: e.engine,
       profile: e.profile,
       mode: e.mode,
       model: e.model,
@@ -445,6 +543,80 @@ export function status(ctx: Context, req: TaskRequest): { project: string; curre
       current: e.key === p.key,
     }));
   return { project: p.projectDir, currentKey: p.key, rows };
+}
+
+export interface AgyMeasurementRun {
+  index: number;
+  delayMin: number;
+  at: string;
+  ok: boolean;
+  session: string | null;
+  first: Usage | null;
+  total: Usage | null;
+  refPrefix: number | null;
+  readShare: number | null;
+  error?: string;
+}
+
+export interface AgyMeasurementResult {
+  engine: 'agy';
+  mode: 'prefix';
+  engineVersion: string;
+  model: string;
+  date: string;
+  runs: AgyMeasurementRun[];
+  passed: boolean;
+  meanReadShare: number | null;
+}
+
+/** FR-11.5 / AC-57: three independent single-turn agy runs with the same packet at 0, 1 and 10 min. */
+export async function measureAgy(
+  ctx: Context,
+  req: Omit<TaskRequest, 'engine' | 'mode'>,
+  opts: { delaysMin?: number[]; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<AgyMeasurementResult> {
+  const delaysMin = opts.delaysMin ?? [0, 1, 10];
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((res) => setTimeout(res, ms)));
+  const fullReq: TaskRequest = { ...req, engine: 'agy', mode: 'prefix' };
+  const p = prepare(ctx, fullReq);
+  const prompts = [
+    'Reply with the single word: ready',
+    'Reply with the single word: check-one',
+    'Reply with the single word: check-two',
+  ];
+  const runs: AgyMeasurementRun[] = [];
+  for (let i = 0; i < delaysMin.length; i++) {
+    const waitMin = i === 0 ? delaysMin[0] : Math.max(0, delaysMin[i] - delaysMin[i - 1]);
+    if (waitMin > 0) await sleep(waitMin * 60_000);
+    const res = await runPrefix(ctx, p, fullReq, prompts[i] ?? `Reply with the single word: check-${i}`);
+    runs.push({
+      index: i + 1,
+      delayMin: delaysMin[i],
+      at: res.record.at,
+      ok: res.ok,
+      session: res.record.session,
+      first: res.record.first,
+      total: res.record.total,
+      refPrefix: res.record.refPrefix,
+      readShare: res.record.readShare,
+      error: res.error,
+    });
+  }
+  const later = runs.slice(1).filter((r) => r.ok && r.readShare !== null);
+  const meanReadShare = later.length
+    ? Math.round((later.reduce((sum, r) => sum + (r.readShare ?? 0), 0) / later.length) * 1000) / 1000
+    : null;
+  const passed = runs.length >= 3 && later.length === runs.length - 1 && later.every((r) => (r.readShare ?? 0) >= ctx.config.bar);
+  return {
+    engine: 'agy',
+    mode: 'prefix',
+    engineVersion: p.engineVersion,
+    model: p.model,
+    date: new Date(ctx.now()).toISOString().slice(0, 10),
+    runs,
+    passed,
+    meanReadShare,
+  };
 }
 
 export { READ_ONLY };

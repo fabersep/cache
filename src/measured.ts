@@ -74,3 +74,9 @@ export function modePolicy(engine: string, mode: string): { needsWarmup: boolean
 export function major(version: string): string {
   return version.split('.')[0] ?? version;
 }
+
+/** Whether a mode has a completed measurement that passed the read-share bar (FR-11.3, FR-07.3). */
+export function isModeVerified(engine: string, mode: string, bar = 0.9): boolean {
+  const m = measuredMode(engine, mode);
+  return Boolean(m && m.complete && m.readShare >= bar);
+}

@@ -6,7 +6,7 @@ import { Profile } from '../config.js';
 import { sha256 } from '../packet.js';
 import { Usage } from '../records.js';
 
-export type Mode = 'fixed' | 'default';
+export type Mode = 'fixed' | 'default' | 'prefix';
 
 export const FIXED_SYSTEM_PROMPT =
   'You are a careful software assistant working on one task at a time in this project. ' +
@@ -29,6 +29,7 @@ export interface EngineRun {
 }
 
 export interface RunOptions {
+  engine?: string;
   mode: Mode;
   profile: Profile;
   model: string;
