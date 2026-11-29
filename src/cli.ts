@@ -14,13 +14,13 @@ import { getPackageVersion } from './version.js';
 
 const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a warm prompt cache
 
-Usage:
+Usage (--project defaults to the current folder):
   faber-cache init [--project <dir>]
-  faber-cache status --project <dir> [--profile p] [--mode fixed|default|prefix] [--engine claude|agy] [--json]
-  faber-cache warm --project <dir> [--profile p] [--mode fixed|default] [--model m]
-  faber-cache run --project <dir> [--profile p] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
+  faber-cache status [--project <dir>] [--profile p] [--mode fixed|default|prefix] [--engine claude|agy] [--json]
+  faber-cache warm [--project <dir>] [--profile p] [--mode fixed|default] [--model m]
+  faber-cache run [--project <dir>] [--profile p] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
-  faber-cache open --project <dir> [--engine e] [--model m] [--print]
+  faber-cache open [--project <dir>] [--engine e] [--model m] [--print]
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
   faber-cache doctor [--json]
   faber-cache mcp
@@ -66,11 +66,6 @@ function summary(r: TaskResult): string {
   return `${rec.base}, ${rec.mode}/${rec.profile}, first request ${read}, read share ${pct(rec.readShare)}${miss}${unverified}`;
 }
 
-function need(value: string | undefined, name: string): string {
-  if (!value) throw new CacheError(`--${name} is required`);
-  return value;
-}
-
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
@@ -88,7 +83,7 @@ async function main(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
   const ctx = defaultContext();
   const req: TaskRequest = {
-    project: values.project ?? '',
+    project: values.project ?? process.cwd(),
     profile: values.profile,
     mode: values.mode as Mode | undefined,
     engine: values.engine,
@@ -103,18 +98,15 @@ async function main(argv: string[]): Promise<number> {
       for (const st of [claudeStatus(), agyStatus()]) {
         console.log(`${st.engine}: ${st.installed ? `${st.version}, ${st.message}` : st.message}`);
       }
-      if (values.project) {
-        const dir = resolveProject(values.project);
-        const packet = DEFAULT_PACKET.filter((f) => fs.existsSync(path.resolve(dir, expandHome(f))));
-        config.projects[dir] = { ...config.projects[dir], packet: config.projects[dir]?.packet ?? packet };
-        console.log(`project ${dir}: packet ${config.projects[dir].packet?.join(', ') || '(none found)'}`);
-      }
+      const dir = resolveProject(req.project);
+      const packet = DEFAULT_PACKET.filter((f) => fs.existsSync(path.resolve(dir, expandHome(f))));
+      config.projects[dir] = { ...config.projects[dir], packet: config.projects[dir]?.packet ?? packet };
+      console.log(`project ${dir}: packet ${config.projects[dir].packet?.join(', ') || '(none found)'}`);
       saveConfig(config);
       console.log(`config written: ${path.join(cacheHome(), 'config.json')}`);
       return 0;
     }
     case 'status': {
-      need(values.project, 'project');
       const s = status(ctx, req);
       if (values.json) {
         console.log(JSON.stringify(s, null, 2));
@@ -130,13 +122,11 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'warm': {
-      need(values.project, 'project');
       const e = await warm(ctx, req);
       console.log(`base ${e.baseSession}${e.warmSession ? `, warm ${e.warmSession}` : ''} (${e.mode}/${e.profile}, key ${e.key})`);
       return 0;
     }
     case 'run': {
-      need(values.project, 'project');
       let results: TaskResult[];
       if (values.tasks) {
         const file = values.tasks;
@@ -158,7 +148,6 @@ async function main(argv: string[]): Promise<number> {
       return results.every((r) => r.ok) ? 0 : 1;
     }
     case 'open': {
-      need(values.project, 'project');
       const plan = await planOpen(ctx, req);
       if (values.print) {
         console.log(plan.command);

@@ -435,3 +435,10 @@ test('fan-out with a single shared base forks the same session for every task', 
   const from = new Set(results.map((r) => r.record.fromSession));
   assert.equal(from.size, 1);
 });
+
+test('the CLI uses the current folder when --project is left out', () => {
+  const e = setup();
+  const r = e.cli(['run', 'task from the project folder'], {}, '', e.project);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(e.records().find((x) => x.kind === 'run')?.project, fs.realpathSync(e.project));
+});

@@ -55,6 +55,20 @@ Claude Code `2.1.330`, haiku, this repo as the project, packet = entry file, mas
 
 The last line differs from §1: this time the warm-up read the base's own first request almost whole (339 tokens rewritten, against about 12K on 2026-11-28). The cause of the earlier gap stays `UNKNOWN` (`OQ-07`); the warm-up is kept until `FR-11` measures it again.
 
+## 1d. Measured: interactive open and fresh sessions (2026-11-29)
+
+Claude Code `2.1.330`, haiku, default-prompt mode with the `interactive` profile (all tools, the user's own settings, hooks and skills). Interactive open (`OQ-04`): a base and a warm-up built by `faber-cache open --print`, then the printed command run in a real terminal with a first message, `claude --resume <warm> --fork-session "<message>"`. Usage from the fork's session file:
+
+| Request | Input | Cache write | Cache read |
+| :--- | ---: | ---: | ---: |
+| Base | 2 | 34,074 | 18,681 |
+| Warm-up (headless fork of the base) | 2 | 411 | 52,755 |
+| Interactive fork, first request | 2 | 5,234 | 53,166 |
+
+The interactive fork read 53,166 of the warm session's 53,168-token prefix (100%). It wrote 5,234 tokens of its own: what an interactive session adds after the history (the skill list, session-start hook output), which a fresh interactive session writes too. So `OQ-04` holds: an interactive fork reads the base from cache as a headless fork does. A folder Claude Code does not trust yet shows its trust prompt first; the measurement ran in a trusted folder.
+
+Fresh sessions with the packet in front (`bench/`): every fresh `claude -p` session read from cache only the fixed head before the first message (2,644 tokens in fixed-prompt mode, 10,680 in default-prompt mode) and wrote the packet again, about 17.7K tokens per task. The cache hit of a fresh session stops at the first message, because Claude Code marks the cache at the end of that message, which holds the task.
+
 ## 2. Claude Code, from `claude --help` (2.1.330)
 
 - `-r, --resume [value]` resumes by session ID or name, `-c, --continue` the most recent; `--fork-session` gives the resumed conversation a new session ID ("use with --resume or --continue"). Both work interactively, not only with `-p`.

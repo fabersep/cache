@@ -236,7 +236,7 @@ test('doctor reports a logged-out engine', () => {
 test('AC-43: an unmeasured mode is listed as unmeasured', () => {
   const e = setup();
   const d = doctor(e.home);
-  assert.equal(d.modes.find((m) => m.engine === 'claude' && m.mode === 'open')?.state, 'unmeasured');
+  assert.equal(d.modes.find((m) => m.engine === 'codex' && m.mode === 'fork')?.state, 'unmeasured');
 });
 
 test('AC-44: a measurement sets the warm-up flag and break-even count', () => {

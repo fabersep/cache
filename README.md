@@ -2,39 +2,67 @@
 
 **Pay for your project's context once, not once per Claude Code session.**
 
-Every new Claude Code session that starts with your project's context (rules, PRD, architecture notes, memory) pays to cache that context again. FaberSEP Cache sends the context once into a *base session* and starts each task as a fork of it. Every task then reads the context from the prompt cache at a tenth of the input price.
+```
+Without FaberSEP Cache: every session sends the project context again
+
+  session 1   [ system ][ project context ][ task 1 ]
+  session 2   [ system ][ project context ][ task 2 ]
+  session 3   [ system ][ project context ][ task 3 ]
+               cached     written to cache again,
+               (cheap)    every session (2x the input price)
+
+With FaberSEP Cache: one base session holds the context, every task forks it
+
+  base        [ system ][ project context ]          written once an hour
+                                  ├── fork ──> [ task 1 ]
+                                  ├── fork ──> [ task 2 ]
+                                  └── fork ──> [ task 3 ]
+               every fork reads the context from cache (0.1x the input price)
+```
+
+Your project context is the files Claude should know before it starts: `AGENTS.md`, `CLAUDE.md`, the PRD, the architecture notes. FaberSEP Cache sends them once into a **base session**. Every task, or every new interactive session, then starts as a **fork** of the base: a new session that begins with the base's history. Claude Code's prompt cache already holds that history, so the fork reads it at a tenth of the input price instead of writing it again at twice the price.
 
 In our benchmark the same six tasks cost **63 to 72% less** than six fresh sessions with the same context ([bench/](bench/README.md)).
 
-Works with **Claude Code**. Antigravity (`agy`) runs are supported but save nothing: agy cannot fork a session, and separate agy conversations do not share a cache ([why](docs/research/2026-11-28-engine-cache-facts.md)). Codex is planned.
+Works with **Claude Code**. Antigravity (`agy`) runs work but save nothing: agy cannot fork a session, and separate agy conversations do not share a cache ([why](docs/research/2026-11-28-engine-cache-facts.md)). Codex is planned.
 
-## When it helps
-
-- You run **several tasks on the same project within an hour**: a batch of review questions, test prompts, board cards, an agent loop.
-- Your project context is **large**: a few thousand tokens or more.
-- You start tasks **headless** (`claude -p`) or from another agent (MCP).
-
-It does not help for a single task. Building the base costs about one normal run, so one task alone costs a little more (10 to 60% more in our runs). From the second task on it is cheaper.
-
-## Quick start
+## Install
 
 Needs Node 20+ and Claude Code, logged in.
 
 ```bash
 npm install -g @fabersep/cache
-faber-cache init --project .
 ```
 
-`init` checks Claude Code and writes the project's list of context files: `AGENTS.md`, `CLAUDE.md`, `docs/master-prd.md`, `docs/architecture.md` and the FaberSEP Memory index, whichever exist. Edit the list in `~/.faber/cache/config.json` (`projects.<dir>.packet`). Context files are scanned for secrets and machine paths before anything is sent.
+Run every command from your project's folder (or point at it with `--project <dir>`). There is no setup step: the first command finds the context files by itself. `faber-cache init` is optional. It only shows which files it found and saves the list, so you can edit it in `~/.faber/cache/config.json`. Context files are scanned for secrets and machine paths before anything is sent.
 
-Run tasks:
+## 1. Start an interactive session from the warm base
+
+This is the everyday use: you open Claude Code to work on a project several times a day.
 
 ```bash
-faber-cache run --project . "In one sentence, what does the registry hold?"
-faber-cache run --project . --tasks tasks.txt      # one task per line, all on one warm base
+cd my-project
+faber-cache open
 ```
 
-Each run prints how much of its context came from cache:
+`open` builds the base if there is none from the last hour, then starts a normal interactive Claude Code session in your terminal, forked from it. The session starts already knowing your project files, with your own settings, hooks, skills and MCP servers. Measured: the first request of an interactive fork read 100% of the base from cache (research §1d).
+
+What it saves: a session that would otherwise load 34K tokens of project files pays for them at a twentieth of the price (a cache read at 0.1x instead of a cache write at 2x). The first `open` in an hour pays for the base. Every later one that hour is cheap.
+
+Two things to know:
+
+- It runs in a terminal. A session started with the **+** button in the Claude desktop app is a fresh session and does not start from the base.
+- It uses Claude Code's own system prompt, so it needs `"excludeDynamicSystemPromptSections": true` in `~/.claude/settings.json`. Without it the folder, date and git status sit at the top of the prompt and no fork can match the base. `faber-cache doctor` tells you whether it is on.
+
+## 2. Run a task list from one base
+
+The best case: many tasks on the same project, each starting from the same context.
+
+```bash
+faber-cache run --tasks tasks.txt
+```
+
+`tasks.txt` has one task per line. A task can span several lines if you separate tasks with a line of `---`, and a JSON array of strings also works. FaberSEP Cache builds one base, forks it for every task (four at a time) and prints each reply:
 
 ```
 ### In one sentence, what does the registry hold?
@@ -44,7 +72,49 @@ faber-cache: with-base, fixed/read-only, first request 11947 read, 998 written, 
 
 "11947 read" means 11,947 tokens came from cache at a tenth of the price. "998 written" is the task's own new text.
 
-See what you saved:
+Each task is one headless Claude Code run (`claude -p`). It works until the task is done, using as many turns and tool calls as it needs, prints the answer and exits. A single task works the same way: `faber-cache run "Summarize the open questions in the PRD"`.
+
+Tasks are **read-only** by default (`Read`, `Glob`, `Grep`): good for reviews, questions, checks and test prompts. For tasks that change files, use the `card` profile (`--profile card`: adds `Edit`, `Write` and `Bash`). Set `limits.parallel` to `1` in the config so two tasks never edit the same checkout at once.
+
+## 3. Let an agent fork the base (MCP)
+
+Add FaberSEP Cache to Claude Code once:
+
+```bash
+claude mcp add faber-cache -- faber-cache mcp
+```
+
+Now any Claude Code session can hand work to forks of the base. Ask it in plain words, for example: *"Use faber-cache to check each of these five acceptance criteria against the code, in parallel."* The agent calls `cache_run` with the five tasks. Each one runs as a read-only fork that starts with the project context already loaded, and the replies come back to the session.
+
+It works like a subagent that already knows the project, at cache-read prices. The tools:
+
+| Tool | What it does |
+|---|---|
+| `cache_status` | Whether a warm base exists for the project |
+| `cache_warm` | Build the base now, so the next forks are cheap |
+| `cache_run` | Run up to 5 tasks as read-only forks and return the replies (at most 20 turns per task, 10 minutes per call) |
+| `cache_open_command` | The command that opens an interactive fork in a terminal |
+
+MCP forks are always read-only and cannot start further forks.
+
+## 4. Use it in your own scripts and skills
+
+Anything that starts `claude -p` several times on the same project can start from the base instead. `--json` returns each task's reply and its record, including the fork's session ID:
+
+```bash
+faber-cache run --json "Round 1: review the PRD in docs/features/01/prd.md"
+# -> [{ "reply": "...", "record": { "session": "<id>", "readShare": 0.97, ... } }]
+```
+
+A multi-round loop (a review discussion between two agents, for example) starts its first round as a fork and continues the same session with Claude Code's own resume:
+
+```bash
+claude -p --resume <id> "Round 2: here are my answers to your findings ..."
+```
+
+Later rounds of one session are already cached by Claude Code, so the saving is in the first round. It grows when you start several discussions or reviewers on the same project in the same hour, because they all fork one base. This only helps a Claude Code reviewer: an Antigravity reviewer cannot fork the base.
+
+## See what you saved
 
 ```bash
 faber-cache stats
@@ -61,37 +131,25 @@ The saving shown is a floor. It prices the cached context as if a fresh session 
 
 If a run reads less than expected, `faber-cache doctor` says why (a changed tool set, model or Claude Code version, for example).
 
-## Interactive sessions
+## When it does not help
 
-```bash
-faber-cache open --project .
-```
-
-Opens an interactive Claude Code session forked from the warm base. Its saving has not been measured yet.
-
-## From another agent (MCP)
-
-```bash
-claude mcp add faber-cache -- faber-cache mcp
-```
-
-Tools: `cache_status`, `cache_warm`, `cache_run` (read-only forks, with task, turn and time limits), `cache_open_command`.
+- **One task, once.** Building the base costs about one normal run, so a single task costs a little more (10 to 60% more in our runs). From the second task in the same hour it is cheaper.
+- **Tiny context.** With a few hundred tokens of project files there is little to save.
+- **More than an hour apart.** The cache lives one hour. A base older than about 55 minutes is rebuilt.
 
 ## How it works
 
-1. **Base.** The context files go into one headless session (the base). Claude Code caches its prompt for one hour.
-2. **Fork.** Each task resumes the base as a new session (`--resume <base> --fork-session`). Its first request starts with exactly the base's prompt, so the context is read from cache.
+1. **Base.** The context files go into one headless session. Claude Code caches its prompt for one hour.
+2. **Fork.** Each task resumes the base as a new session (`claude --resume <base> --fork-session`). Its first request starts with exactly the base's prompt, so the context is read from cache.
 3. **Key.** A base is reused only while nothing that changes the prompt has changed: the context files, model, tools, profile, mode or Claude Code version. Change a file and the next task builds a new base.
-4. **Lifetime.** A base older than about 55 minutes is rebuilt, before its cache would expire.
+4. **Warm-up.** In `default` mode the base is forked once with a short message before tasks fork that warm-up. Forks of the base itself would read only about 70% of it.
 
-There are two modes:
-
-| Mode | System prompt | Best for |
+| Mode | System prompt | Used by |
 |---|---|---|
-| `fixed` (the default) | a short fixed prompt, no user settings | headless tasks |
-| `default` | Claude Code's own prompt and your settings | tasks that need your hooks, MCP servers and skills. Needs `"excludeDynamicSystemPromptSections": true` in `~/.claude/settings.json` |
+| `fixed` | a short fixed prompt, no user settings | `run` (default), MCP |
+| `default` | Claude Code's own prompt and your settings | `open` (default). Use it with `run --mode default` when tasks need your hooks, MCP servers or skills |
 
-Runs are read-only (`Read`, `Glob`, `Grep`) unless the project's config names another profile. Details: [architecture](docs/architecture.md), [spec](docs/features/01-shared-base-sessions/prd.md).
+Details: [architecture](docs/architecture.md), [spec](docs/features/01-shared-base-sessions/prd.md).
 
 ## Files
 
@@ -99,7 +157,7 @@ Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `r
 
 ## Status
 
-v0.1. Measured so far: forks within a few minutes of the build, on Claude Code 2.1.330. Still to measure: forks 10 and 55 minutes after the build, the cache's expiry, and the interactive `open`. `faber-cache doctor` shows what is measured for your Claude Code version.
+v0.1, measured on Claude Code 2.1.330: headless forks and interactive forks within a few minutes of the build. Still to measure: forks 10 and 55 minutes after the build, and the cache's expiry. `faber-cache doctor` shows what is measured for your Claude Code version.
 
 ## License
 

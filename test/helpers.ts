@@ -27,7 +27,7 @@ export interface Env {
   records: () => RunRecord[];
   writeConfig: (c: Partial<Config>) => void;
   env: Record<string, string>;
-  cli: (args: string[], extra?: Record<string, string>, input?: string) => { code: number; stdout: string; stderr: string };
+  cli: (args: string[], extra?: Record<string, string>, input?: string, cwd?: string) => { code: number; stdout: string; stderr: string };
 }
 
 const FAKE_KEYS = [
@@ -115,8 +115,8 @@ export function setup(opts: { excludeDynamic?: boolean; git?: boolean; agy?: boo
       }
     },
     records: () => readRecords(home),
-    cli: (args, extra = {}, input = '') => {
-      const r = spawnSync(process.execPath, [CLI, ...args], { env: { ...process.env, ...env, ...extra }, encoding: 'utf8', input });
+    cli: (args, extra = {}, input = '', cwd) => {
+      const r = spawnSync(process.execPath, [CLI, ...args], { env: { ...process.env, ...env, ...extra }, encoding: 'utf8', input, cwd });
       return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
     },
   };
