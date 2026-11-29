@@ -5,8 +5,8 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_PACKET, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
 import { doctor } from './doctor.js';
-import { Mode } from './engines/claude.js';
-import { claudeStatus } from './engines/claude.js';
+import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
+import { Mode, claudeStatus } from './engines/claude.js';
 import { serveStdio } from './mcp.js';
 import { PacketError } from './packet.js';
 import { computeStats } from './stats.js';
@@ -16,9 +16,9 @@ const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a 
 
 Usage:
   faber-cache init [--project <dir>]
-  faber-cache status --project <dir> [--profile p] [--mode fixed|default] [--json]
+  faber-cache status --project <dir> [--profile p] [--mode fixed|default|prefix] [--engine claude|agy] [--json]
   faber-cache warm --project <dir> [--profile p] [--mode fixed|default] [--model m]
-  faber-cache run --project <dir> [--profile p] [--mode fixed|default] [--engine e] [--model m]
+  faber-cache run --project <dir> [--profile p] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
   faber-cache open --project <dir> [--engine e] [--model m] [--print]
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
@@ -62,7 +62,8 @@ function summary(r: TaskResult): string {
   const rec = r.record;
   const read = rec.first ? `${rec.first.cacheRead} read, ${rec.first.cacheWrite} written` : 'no usage';
   const miss = rec.cacheMiss ? ', CACHE MISS' : '';
-  return `${rec.base}, ${rec.mode}/${rec.profile}, first request ${read}, read share ${pct(rec.readShare)}${miss}`;
+  const unverified = rec.unverified ? `, ${rec.note ?? UNVERIFIED_MESSAGE}` : '';
+  return `${rec.base}, ${rec.mode}/${rec.profile}, first request ${read}, read share ${pct(rec.readShare)}${miss}${unverified}`;
 }
 
 function need(value: string | undefined, name: string): string {
@@ -99,8 +100,9 @@ async function main(argv: string[]): Promise<number> {
   switch (cmd) {
     case 'init': {
       const config = loadConfig();
-      const st = claudeStatus();
-      console.log(`claude: ${st.installed ? `${st.version}, ${st.message}` : st.message}`);
+      for (const st of [claudeStatus(), agyStatus()]) {
+        console.log(`${st.engine}: ${st.installed ? `${st.version}, ${st.message}` : st.message}`);
+      }
       if (values.project) {
         const dir = resolveProject(values.project);
         const packet = DEFAULT_PACKET.filter((f) => fs.existsSync(path.resolve(dir, expandHome(f))));
@@ -122,7 +124,7 @@ async function main(argv: string[]): Promise<number> {
       if (!s.rows.length) console.log('no bases');
       for (const r of s.rows) {
         console.log(
-          `${r.current ? '*' : ' '} ${r.key}  ${r.mode}/${r.profile}  ${r.model}  claude ${r.engineVersion}  ${r.fresh ? 'fresh' : 'expired'}  uses ${r.uses}  read ${r.lastReadMinAgo} min ago${r.warm ? '  warm' : ''}`,
+          `${r.current ? '*' : ' '} ${r.key}  ${r.mode}/${r.profile}  ${r.model}  ${r.engine} ${r.engineVersion}  ${r.fresh ? 'fresh' : 'expired'}  uses ${r.uses}  read ${r.lastReadMinAgo} min ago${r.warm ? '  warm' : ''}`,
         );
       }
       return 0;

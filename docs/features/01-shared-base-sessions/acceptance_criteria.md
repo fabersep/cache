@@ -41,8 +41,8 @@ last_updated: 2026-11-29
 | `AC-23` | `FR-05`, `FR-09` | Edge Case | A low read share is a cache miss, not a failure | `Passing` (test) |
 | `AC-24` | `FR-06` | Happy Path | `open --print` gives the interactive fork command | `Passing` (test) |
 | `AC-25` | `FR-06`, `FR-11` | Happy Path | An interactive fork's first request reads at least 90% (manual measurement) | `Pending` |
-| `AC-26` | `FR-07` | Happy Path | agy runs in prefix mode with the packet first and no base | `Pending` |
-| `AC-27` | `FR-07` | Edge Case | An unmeasured agy mode promises no saving | `Pending` |
+| `AC-26` | `FR-07` | Happy Path | agy runs in prefix mode with the packet first and no base | `Passing` (test) |
+| `AC-27` | `FR-07` | Edge Case | An unmeasured agy mode promises no saving | `Passing` (test) |
 | `AC-28` | `FR-07` | Error Handling | A missing or logged-out engine is named by `doctor` | `Passing` (test) |
 | `AC-29` | `FR-07` | Happy Path | Codex forks when its CLI allows it, else prefix mode | `Pending` |
 | `AC-30` | `FR-08` | Happy Path | Claude Code lists the four MCP tools | `Pending` |
@@ -73,7 +73,7 @@ last_updated: 2026-11-29
 | `AC-54` | `FR-08` | Happy Path | Antigravity lists the four MCP tools | `Pending` |
 | `AC-55` | `FR-08` | Happy Path | Codex lists the four MCP tools (v0.2) | `Pending` |
 | `AC-56` | `FR-11` | Edge Case | A new engine version whose forks miss the bar marks the mode "re-check" | `Passing` (test) |
-| `AC-57` | `FR-11` | Happy Path | The agy measurement runs three times and records the later two | `Pending` |
+| `AC-57` | `FR-11` | Happy Path | The agy measurement runs three times and records the later two | `Passing` (test + measured 2026-11-29) |
 
 ---
 

@@ -26,5 +26,20 @@
       "readShare": 0.98,
       "note": "forks of the warm-up read 98%; the timed forks and the expiry check (FR-11.2) are still to run"
     }
+  },
+  "agy": {
+    "prefix": {
+      "engineVersion": "1.5.20",
+      "date": "2026-11-29",
+      "model": "gemini-4-hydrogen-medium",
+      "tools": "read-only",
+      "complete": true,
+      "needsWarmup": false,
+      "build": { "input": 32519, "cacheWrite": 0, "cacheRead": 0 },
+      "warmup": null,
+      "fork": { "cacheRead": 0, "tailWrite": 0 },
+      "readShare": 0,
+      "note": "no cache guarantee: three independent single-turn runs at 0, 1 and 10 minutes each read 0% from cache on turn 1 (OQ-02)"
+    }
   }
 }

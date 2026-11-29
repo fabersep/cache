@@ -71,6 +71,21 @@ The last line differs from §1: this time the warm-up read the base's own first 
 - Gemini implicit caching: on by default for Gemini 2.5 and newer, automatic, keyed by an identical prefix; minimum prefix about 2,048 tokens on 2.5 models and 4,096 on 3.x and later (docs disagree across versions; `UNKNOWN` for the exact current value). Explicit context caching (`cachedContents`, default TTL 1 hour, billed for storage) is beta and, per the docs, not supported from Gemini 4 Argon on.
 - Earlier unattended agy run records already show large cache reads (0.5–2.8M cache reads on three tasks), so prefix caching does happen through agy. The lifetime seen in a multi-round discussion run: alive after a 7-minute gap, gone after 15 minutes (Gemini 3.8 Flash, 2026-11-24).
 
+## 3b. Measured: Antigravity (`agy`) prefix mode (2026-11-29)
+
+Setup (`FR-11.5`): `agy 1.5.20`, `--input-format stream-json --output-format stream-json --disable-slash-commands --model gemini-4-hydrogen-medium --mode plan --settings '{"permissions":{"allow":["read_file(*)"]}}'`, run in this repo's folder, packet = master PRD, architecture, feature 01 PRD and acceptance criteria (~32.5K tokens total prompt, well above Gemini's 4,096-token minimum). Three independent single-turn runs at 0, 1 and 10 minutes:
+
+| Run | Delay | First request: input / cache read | Read share |
+| :--- | ---: | ---: | ---: |
+| Run 1 | 0 min | 32,519 / 0 | 0% |
+| Run 2 | 1 min | 32,528 / 0 | 0% |
+| Run 3 | 10 min | 32,513 / 0 | 0% |
+
+Findings:
+
+1. **Independent `agy` runs do not share turn-1 prompt cache.** Turn 2+ inside a single multi-turn `agy` conversation still reads from cache, but three independent runs with the exact same packet read 0% on turn 1, with small prompt-size drift (32,519 / 32,528 / 32,513 tokens) between conversations.
+2. **Per `OQ-02`:** the `agy` adapter stays as a uniform runner and recorder marked `no cache guarantee` (`unverified: no cache saving promised` in run records and CLI output) until `agy` adds a fork flag or stable cross-conversation prefix caching.
+
 ## 4. Codex CLI (OpenAI) — not installed on the test machine
 
 - From OpenAI's CLI reference and mirrors: `codex fork` (picker), `codex fork --last`, `codex fork <session-id> "<prompt>"` copy a saved session's history into a new thread and leave the original untouched; `codex resume`, `codex resume --last`; `/fork` inside the TUI. Exact flags for non-interactive forks (`codex exec`) are `UNKNOWN` until checked on an installed CLI.

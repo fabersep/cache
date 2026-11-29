@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { agyStatus, agyVersion, UNVERIFIED_MESSAGE } from './engines/agy.js';
 import { claudeStatus, claudeVersion, EngineStatus, excludeDynamicOn } from './engines/claude.js';
 import { breakEven, loadMeasured, major } from './measured.js';
 import { readRecords, RunRecord } from './records.js';
@@ -6,7 +7,7 @@ import { readRecords, RunRecord } from './records.js';
 export interface ModeReport {
   engine: string;
   mode: string;
-  state: 'measured' | 'partly measured' | 'unmeasured' | 're-check';
+  state: 'measured' | 'partly measured' | 'unmeasured' | 're-check' | 'no cache guarantee';
   needsWarmup: boolean | null;
   breakEven: number | null;
   measuredOn: string | null;
@@ -28,13 +29,13 @@ export interface DoctorReport {
   misses: MissReport[];
 }
 
-/** Engine adapters and their modes; agy and Codex are v0.2. */
+/** Engine adapters and their modes; Codex is planned for a later release. */
 const MODES: Array<{ engine: string; mode: string; note: string }> = [
   { engine: 'claude', mode: 'fixed', note: 'headless runs' },
   { engine: 'claude', mode: 'default', note: 'headless runs with --mode default' },
   { engine: 'claude', mode: 'open', note: 'interactive open (OQ-04)' },
-  { engine: 'agy', mode: 'prefix', note: 'adapter planned for v0.2' },
-  { engine: 'codex', mode: 'fork', note: 'adapter planned for v0.2' },
+  { engine: 'agy', mode: 'prefix', note: UNVERIFIED_MESSAGE },
+  { engine: 'codex', mode: 'fork', note: 'adapter planned for a later release' },
 ];
 
 function otherEngine(engine: string, bin: string): EngineStatus {
@@ -43,7 +44,7 @@ function otherEngine(engine: string, bin: string): EngineStatus {
     return { engine, installed: false, version: null, loggedIn: null, message: 'not installed' };
   }
   const version = (out.stdout.match(/\d+\.\d+\.\d+/) ?? [out.stdout.trim()])[0];
-  return { engine, installed: true, version, loggedIn: null, message: 'installed; its adapter is planned for v0.2' };
+  return { engine, installed: true, version, loggedIn: null, message: 'installed; its adapter is planned for a later release' };
 }
 
 /** Compare a flagged run with the build of the base it forked (FR-09.4). */
@@ -75,25 +76,30 @@ function explainMiss(miss: RunRecord, all: RunRecord[]): string[] {
 
 export function doctor(home: string): DoctorReport {
   const claude = claudeStatus();
-  const engines = [claude, otherEngine('agy', process.env.FABER_CACHE_AGY_BIN || 'agy'), otherEngine('codex', process.env.FABER_CACHE_CODEX_BIN || 'codex')];
+  const agy = agyStatus();
+  const engines = [claude, agy, otherEngine('codex', process.env.FABER_CACHE_CODEX_BIN || 'codex')];
   const measured = loadMeasured();
   const records = readRecords(home);
-  const current = claude.installed ? claudeVersion() : null;
+  const currentByEngine: Record<string, string | null> = {
+    claude: claude.installed ? claudeVersion() : null,
+    agy: agy.installed ? agyVersion() : null,
+  };
   const modes: ModeReport[] = MODES.map(({ engine, mode, note }) => {
     const m = measured[engine]?.[mode];
     if (!m) return { engine, mode, state: 'unmeasured', needsWarmup: null, breakEven: null, measuredOn: null, note };
-    let state: ModeReport['state'] = m.complete ? 'measured' : 'partly measured';
+    let state: ModeReport['state'] = m.complete ? (m.readShare < 0.9 ? 'no cache guarantee' : 'measured') : 'partly measured';
     let why = m.note ?? note;
+    const current = currentByEngine[engine] ?? null;
     const missOnNewVersion = records.some(
       (r) => r.engine === engine && r.mode === mode && r.cacheMiss && r.engineVersion !== m.engineVersion,
     );
-    if (engine === 'claude' && current && major(current) !== major(m.engineVersion)) {
+    if (current && major(current) !== major(m.engineVersion)) {
       state = 're-check';
       why = `measured on ${m.engineVersion}, now ${current} (new major version)`;
     } else if (missOnNewVersion) {
       const v = records.filter((r) => r.engine === engine && r.mode === mode && r.cacheMiss && r.engineVersion !== m.engineVersion).pop();
       state = 're-check';
-      why = `forks on ${v?.engineVersion} read under the bar; measured on ${m.engineVersion}`;
+      why = `runs on ${v?.engineVersion} read under the bar; measured on ${m.engineVersion}`;
     }
     return { engine, mode, state, needsWarmup: m.needsWarmup, breakEven: breakEven(m), measuredOn: `${m.date}, ${m.engineVersion}`, note: why };
   });

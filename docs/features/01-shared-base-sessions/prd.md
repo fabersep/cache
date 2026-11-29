@@ -27,7 +27,7 @@ last_updated: 2026-11-29
 | **Run records and stats** (`faber-cache stats`, `doctor`) | `v0.1` | `P0` | Developer | `Built`, measurements pending (`FR-11`) |
 | **MCP server** (`faber-cache mcp`) | `v0.1` | `P1` | Agents in sessions | `Built`, measurements pending (`FR-11`) |
 | **Interactive open** (`faber-cache open`) | `v0.1` | `P1` | Developer in a terminal | `Built`, done after its measurement (`OQ-04`) |
-| **Antigravity adapter (prefix mode)** | `v0.2` | `P1` | Runners, discussion skills | `Planned`, unverified until measured |
+| **Antigravity adapter (prefix mode)** | `v0.2` | `P1` | Runners, discussion skills | `Built`, measured 2026-11-29 (`no cache guarantee`, `OQ-02`) |
 | **Codex adapter** | `v0.2` | `P2` | Developer, runners | `Planned`, after Codex is installed and measured |
 
 ---

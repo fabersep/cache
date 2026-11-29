@@ -21,8 +21,9 @@ flowchart LR
     Core["Core (src/core.ts): decide, lock, build, warm, fork, record"] --> Packet["Packet (src/packet.ts + hygiene.ts)"]
     Core --> Reg["Registry and locks (src/registry.ts, lock.ts)"]
     Core --> Rec["Records (src/records.ts)"]
-    Core --> Ad["Engine adapter (src/engines/*)"]
+    Core --> Ad["Engine adapters (src/engines/*)"]
     Ad --> Claude["claude -p, stream-json"]
+    Ad --> Agy["agy stream-json (prefix mode)"]
 ```
 
 It drives the engines' own CLIs under the developer's existing logins; it never calls a model API itself (`NG-05`).
@@ -39,6 +40,7 @@ It drives the engines' own CLIs under the developer's existing logins; it never 
 | `src/records.ts` | Append-only JSON lines per month (`records/YYYY-MM.jsonl`) | `FR-09.1` |
 | `src/measured.ts`, `data/measured-modes.json` | Measured modes shipped as package data: needs warm-up, break-even inputs, engine version and date; the break-even formula | `FR-02.2`, `FR-04.3`, `FR-11.3` |
 | `src/engines/claude.ts` | Claude Code adapter: arguments per mode and profile, spawn with the packet or task on standard input, parse `stream-json`, first-request usage, resume errors | `FR-07.2` |
+| `src/engines/agy.ts` | Antigravity (`agy`) adapter: prefix mode (packet first on `stream-json` stdin, no base session), profile-to-mode mapping, turn-1 usage parsing, `no cache guarantee` marking | `FR-07.3` |
 | `src/core.ts` | `runTask`, `runTasks` (fan-out), `warm`, `openCommand`/`open`, `status` | `FR-02`–`FR-06` |
 | `src/stats.ts`, `src/doctor.ts` | Read the records; engines installed and logged in, measured modes, what differs for a flagged miss | `FR-09.3`, `FR-09.4`, `FR-12.5` |
 | `src/mcp.ts` | Four tools over stdio; depth marker, read-only profile, task, turn and time limits, children stopped on timeout or disconnect | `FR-08` |
@@ -82,6 +84,14 @@ A fan-out (`runTasks`) does steps 1–5 once with uses = number of tasks, then r
 - **Resume error:** a result whose errors say "No conversation found".
 - Every child gets `FABER_CACHE_DEPTH=<n+1>`; the MCP server refuses `cache_run` at depth ≥ 1 (`FR-08.3`).
 - The binary is `claude` on `PATH`, or `$FABER_CACHE_CLAUDE_BIN` (tests use a fake engine).
+
+## 5b. Antigravity (`agy`) adapter
+
+- **Prefix mode (`FR-07.3`):** `agy` has no fork flag, so every run starts a fresh conversation with the packet in front of the task, sent as a `stream-json` user message on standard input (`agy --input-format stream-json --output-format stream-json --disable-slash-commands`). No base session is stored in `registry.json`; `open` and `warm` are refused for `agy`.
+- **Profiles (`FR-10.2`):** read-only profiles pass `--mode plan` with `read_file(*)` allowed; `acceptEdits` passes `--mode accept-edits`; `--dangerously-skip-permissions` is passed only when the project's config explicitly sets `bypassPermissions` (never via MCP).
+- **Usage:** the first `step_update` (`step_type: "agent_response"`, `state: "DONE"`) gives the first request's usage (`input_tokens` = uncached input, `cache_read_tokens` = cache read); the `result` event gives the reply, conversation ID and totals.
+- **Verification (`OQ-02`):** measured 2026-11-29 (`FR-11.5`, 0/1/10 min) at 0% turn-1 cache read across independent runs; `doctor` reports `no cache guarantee`, and runs record `unverified: true` with `"unverified: no cache saving promised"`.
+- The binary is `agy` on `PATH`, or `$FABER_CACHE_AGY_BIN` (tests use `test/fake-agy.ts`).
 
 ## 6. Break-even
 

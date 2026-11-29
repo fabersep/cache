@@ -220,9 +220,9 @@ test('a new major engine version marks measured modes re-check', () => {
   assert.equal(m?.state, 're-check');
 });
 
-test('engines outside v0.1 are refused with a message', () => {
+test('unbuilt engines (codex) are refused with a message', () => {
   const e = setup();
-  const r = e.cli(['run', '--project', e.project, '--engine', 'agy', 'task']);
+  const r = e.cli(['run', '--project', e.project, '--engine', 'codex', 'task']);
   assert.notEqual(r.code, 0);
-  assert.match(r.stderr, /v0\.2/);
+  assert.match(r.stderr, /codex/i);
 });

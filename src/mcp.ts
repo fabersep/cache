@@ -12,13 +12,14 @@ interface JsonRpcRequest {
 }
 
 const project = { type: 'string', description: 'The project folder (absolute, or relative to the server working folder).' };
-const mode = { type: 'string', enum: ['fixed', 'default'], description: 'fixed (default) or default-prompt mode.' };
+const mode = { type: 'string', enum: ['fixed', 'default', 'prefix'], description: 'fixed (default for claude), default, or prefix (for agy).' };
+const engine = { type: 'string', enum: ['claude', 'agy'], description: 'claude (default) or agy (prefix mode).' };
 
 export const MCP_TOOLS = [
   {
     name: 'cache_status',
     description: "A project's base sessions: current key, fresh or not, uses, last read.",
-    inputSchema: { type: 'object', properties: { project, mode }, required: ['project'] },
+    inputSchema: { type: 'object', properties: { project, mode, engine }, required: ['project'] },
   },
   {
     name: 'cache_warm',
@@ -28,12 +29,13 @@ export const MCP_TOOLS = [
   {
     name: 'cache_run',
     description:
-      'Run one task, or a short list, on read-only forks of the project base; returns each reply and its run record (read share, cache read). Refused inside a fork.',
+      'Run one task, or a short list, on read-only forks of the project base (or prefix mode for agy); returns each reply and its run record (read share, cache read). Refused inside a fork.',
     inputSchema: {
       type: 'object',
       properties: {
         project,
         mode,
+        engine,
         tasks: { type: 'array', items: { type: 'string' }, description: 'The tasks; each runs in its own fork.' },
         model: { type: 'string' },
       },
@@ -69,7 +71,11 @@ export class McpServer {
   }
 
   async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
-    const req = { project: String(args.project ?? ''), mode: args.mode as Mode | undefined };
+    const req = {
+      project: String(args.project ?? ''),
+      mode: args.mode as Mode | undefined,
+      engine: typeof args.engine === 'string' ? args.engine : undefined,
+    };
     if (!req.project) return text('project is required', true);
     try {
       switch (name) {
@@ -93,7 +99,7 @@ export class McpServer {
     }
   }
 
-  private async cacheRun(req: { project: string; mode?: Mode }, args: Record<string, unknown>): Promise<ToolResult> {
+  private async cacheRun(req: { project: string; mode?: Mode; engine?: string }, args: Record<string, unknown>): Promise<ToolResult> {
     // FR-08.3: a fork must not start forks of its own.
     if (currentDepth() >= 1) return text('cache_run is refused inside a fork started by FaberSEP Cache (no nested forks)', true);
     const tasks = Array.isArray(args.tasks) ? args.tasks.map(String) : typeof args.task === 'string' ? [args.task] : [];

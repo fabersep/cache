@@ -5,12 +5,14 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Config, DEFAULTS } from '../src/config.js';
 import { Context, defaultContext } from '../src/core.js';
+import { resetAgyVersionCache } from '../src/engines/agy.js';
 import { resetVersionCache } from '../src/engines/claude.js';
 import { readRecords, RunRecord } from '../src/records.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CLI = path.resolve(here, '../src/cli.js');
 const FAKE = path.resolve(here, 'fake-claude.js');
+const FAKE_AGY = path.resolve(here, 'fake-agy.js');
 
 export interface Env {
   root: string;
@@ -18,18 +20,34 @@ export interface Env {
   project: string;
   fakeDir: string;
   bin: string;
+  agyBin: string;
   ctx: (over?: Partial<Context>) => Context;
   calls: () => Array<{ args: string[]; cwd: string; depth: string | null; stdin: string; pid: number }>;
+  agyCalls: () => Array<{ args: string[]; cwd: string; depth: string | null; content: string; pid: number }>;
   records: () => RunRecord[];
   writeConfig: (c: Partial<Config>) => void;
   env: Record<string, string>;
   cli: (args: string[], extra?: Record<string, string>, input?: string) => { code: number; stdout: string; stderr: string };
 }
 
-const FAKE_KEYS = ['FAKE_VERSION', 'FAKE_LOGGED_OUT', 'FAKE_DELAY_MS', 'FAKE_FAIL_WARMUPS', 'FAKE_BASE_GAP', 'FAKE_TURNS', 'FABER_CACHE_MEASURED', 'FABER_CACHE_DEPTH'];
+const FAKE_KEYS = [
+  'FAKE_VERSION',
+  'FAKE_LOGGED_OUT',
+  'FAKE_DELAY_MS',
+  'FAKE_FAIL_WARMUPS',
+  'FAKE_BASE_GAP',
+  'FAKE_TURNS',
+  'FAKE_AGY_VERSION',
+  'FAKE_AGY_CACHE_RATIO',
+  'FAKE_AGY_TURNS',
+  'FAKE_AGY_ERROR',
+  'FAKE_AGY_DELAY_MS',
+  'FABER_CACHE_MEASURED',
+  'FABER_CACHE_DEPTH',
+];
 
 /** A temp home, a fake engine on a wrapper script, and a small project with a packet. */
-export function setup(opts: { excludeDynamic?: boolean; git?: boolean } = {}): Env {
+export function setup(opts: { excludeDynamic?: boolean; git?: boolean; agy?: boolean } = {}): Env {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'faber-cache-test-'));
   const home = path.join(root, 'cache-home');
   const project = path.join(root, 'project');
@@ -44,6 +62,11 @@ export function setup(opts: { excludeDynamic?: boolean; git?: boolean } = {}): E
   const bin = path.join(root, 'claude');
   fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
   fs.chmodSync(bin, 0o755);
+  const agyBinPath = path.join(root, 'agy');
+  if (opts.agy) {
+    fs.writeFileSync(agyBinPath, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_AGY}" "$@"\n`);
+    fs.chmodSync(agyBinPath, 0o755);
+  }
   if (opts.git) {
     spawnSync('git', ['init', '-q'], { cwd: project });
     spawnSync('git', ['add', '-A'], { cwd: project });
@@ -53,7 +76,7 @@ export function setup(opts: { excludeDynamic?: boolean; git?: boolean } = {}): E
     HOME: root,
     FABER_CACHE_HOME: home,
     FABER_CACHE_CLAUDE_BIN: bin,
-    FABER_CACHE_AGY_BIN: path.join(root, 'no-agy'),
+    FABER_CACHE_AGY_BIN: opts.agy ? agyBinPath : path.join(root, 'no-agy'),
     FABER_CACHE_CODEX_BIN: path.join(root, 'no-codex'),
     CLAUDE_CONFIG_DIR: claudeDir,
     FAKE_DIR: fakeDir,
@@ -61,6 +84,7 @@ export function setup(opts: { excludeDynamic?: boolean; git?: boolean } = {}): E
   for (const k of FAKE_KEYS) delete process.env[k];
   Object.assign(process.env, env);
   resetVersionCache();
+  resetAgyVersionCache();
   const writeConfig = (c: Partial<Config>) => {
     fs.mkdirSync(home, { recursive: true });
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ ...c }));
@@ -72,12 +96,20 @@ export function setup(opts: { excludeDynamic?: boolean; git?: boolean } = {}): E
     project,
     fakeDir,
     bin,
+    agyBin: agyBinPath,
     env,
     writeConfig,
     ctx: (over = {}) => defaultContext({ home, log: () => undefined, ...over }),
     calls: () => {
       try {
         return fs.readFileSync(path.join(fakeDir, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      } catch {
+        return [];
+      }
+    },
+    agyCalls: () => {
+      try {
+        return fs.readFileSync(path.join(fakeDir, 'agy-calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
       } catch {
         return [];
       }

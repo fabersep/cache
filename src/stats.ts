@@ -34,7 +34,7 @@ export function computeStats(home: string, opts: { project?: string; since?: str
   const rows: StatsRow[] = [];
   for (const list of groups.values()) {
     const runs = list.filter((r) => r.kind === 'run');
-    const withBase = runs.filter((r) => r.base === 'with-base' && r.readShare !== null && r.outcome === 'ok');
+    const withBase = runs.filter((r) => (r.base === 'with-base' || r.base === 'prefix') && r.readShare !== null && r.outcome === 'ok');
     const builds = list.filter((r) => r.kind === 'build' && r.outcome === 'ok');
     const warmups = list.filter((r) => r.kind === 'warmup');
     const head = list[0];
