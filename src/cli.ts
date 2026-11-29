@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { parseArgs } from 'node:util';
+import { DEFAULT_PACKET, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
+import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
+import { doctor } from './doctor.js';
+import { Mode } from './engines/claude.js';
+import { claudeStatus } from './engines/claude.js';
+import { serveStdio } from './mcp.js';
+import { PacketError } from './packet.js';
+import { computeStats } from './stats.js';
+import { getPackageVersion } from './version.js';
+
+const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a warm prompt cache
+
+Usage:
+  faber-cache init [--project <dir>]
+  faber-cache status --project <dir> [--profile p] [--mode fixed|default] [--json]
+  faber-cache warm --project <dir> [--profile p] [--mode fixed|default] [--model m]
+  faber-cache run --project <dir> [--profile p] [--mode fixed|default] [--engine e] [--model m]
+                  [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
+  faber-cache open --project <dir> [--engine e] [--model m] [--print]
+  faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
+  faber-cache doctor [--json]
+  faber-cache mcp
+
+Files live in ${'$'}FABER_CACHE_HOME (default ~/.faber/cache).`;
+
+const OPTIONS = {
+  project: { type: 'string' },
+  profile: { type: 'string' },
+  mode: { type: 'string' },
+  engine: { type: 'string' },
+  model: { type: 'string' },
+  uses: { type: 'string' },
+  tasks: { type: 'string' },
+  'task-file': { type: 'string' },
+  since: { type: 'string' },
+  print: { type: 'boolean' },
+  json: { type: 'boolean' },
+  help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' },
+} as const;
+
+/** A task file: a JSON array, or tasks separated by lines of `---`, else one task per line. */
+export function parseTasks(content: string, file: string): string[] {
+  if (file.endsWith('.json')) {
+    const raw = JSON.parse(content) as unknown;
+    if (!Array.isArray(raw)) throw new CacheError(`${file}: expected a JSON array of task strings`);
+    return raw.map(String).filter((t) => t.trim());
+  }
+  if (/^---\s*$/m.test(content)) return content.split(/^---\s*$/m).map((t) => t.trim()).filter(Boolean);
+  return content.split('\n').map((t) => t.trim()).filter(Boolean);
+}
+
+function pct(x: number | null): string {
+  return x === null ? '-' : `${Math.round(x * 1000) / 10}%`;
+}
+
+function summary(r: TaskResult): string {
+  const rec = r.record;
+  const read = rec.first ? `${rec.first.cacheRead} read, ${rec.first.cacheWrite} written` : 'no usage';
+  const miss = rec.cacheMiss ? ', CACHE MISS' : '';
+  return `${rec.base}, ${rec.mode}/${rec.profile}, first request ${read}, read share ${pct(rec.readShare)}${miss}`;
+}
+
+function need(value: string | undefined, name: string): string {
+  if (!value) throw new CacheError(`--${name} is required`);
+  return value;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [cmd, ...rest] = argv;
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
+    console.log(HELP);
+    return 0;
+  }
+  if (cmd === '--version' || cmd === '-v') {
+    console.log(getPackageVersion());
+    return 0;
+  }
+  if (cmd === 'mcp') {
+    serveStdio();
+    return -1;
+  }
+  const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
+  const ctx = defaultContext();
+  const req: TaskRequest = {
+    project: values.project ?? '',
+    profile: values.profile,
+    mode: values.mode as Mode | undefined,
+    engine: values.engine,
+    model: values.model,
+    uses: values.uses !== undefined ? Number(values.uses) : undefined,
+  };
+  if (req.uses !== undefined && (!Number.isInteger(req.uses) || req.uses < 1)) throw new CacheError('--uses must be a whole number of at least 1');
+
+  switch (cmd) {
+    case 'init': {
+      const config = loadConfig();
+      const st = claudeStatus();
+      console.log(`claude: ${st.installed ? `${st.version}, ${st.message}` : st.message}`);
+      if (values.project) {
+        const dir = resolveProject(values.project);
+        const packet = DEFAULT_PACKET.filter((f) => fs.existsSync(path.resolve(dir, expandHome(f))));
+        config.projects[dir] = { ...config.projects[dir], packet: config.projects[dir]?.packet ?? packet };
+        console.log(`project ${dir}: packet ${config.projects[dir].packet?.join(', ') || '(none found)'}`);
+      }
+      saveConfig(config);
+      console.log(`config written: ${path.join(cacheHome(), 'config.json')}`);
+      return 0;
+    }
+    case 'status': {
+      need(values.project, 'project');
+      const s = status(ctx, req);
+      if (values.json) {
+        console.log(JSON.stringify(s, null, 2));
+        return 0;
+      }
+      console.log(`${s.project}\ncurrent key: ${s.currentKey}`);
+      if (!s.rows.length) console.log('no bases');
+      for (const r of s.rows) {
+        console.log(
+          `${r.current ? '*' : ' '} ${r.key}  ${r.mode}/${r.profile}  ${r.model}  claude ${r.engineVersion}  ${r.fresh ? 'fresh' : 'expired'}  uses ${r.uses}  read ${r.lastReadMinAgo} min ago${r.warm ? '  warm' : ''}`,
+        );
+      }
+      return 0;
+    }
+    case 'warm': {
+      need(values.project, 'project');
+      const e = await warm(ctx, req);
+      console.log(`base ${e.baseSession}${e.warmSession ? `, warm ${e.warmSession}` : ''} (${e.mode}/${e.profile}, key ${e.key})`);
+      return 0;
+    }
+    case 'run': {
+      need(values.project, 'project');
+      let results: TaskResult[];
+      if (values.tasks) {
+        const file = values.tasks;
+        results = await runTasks(ctx, req, parseTasks(fs.readFileSync(file, 'utf8'), file));
+      } else {
+        const task = values['task-file'] ? fs.readFileSync(values['task-file'], 'utf8') : positionals.join(' ');
+        if (!task.trim()) throw new CacheError('give a task: "<task>", --task-file or --tasks');
+        results = [await runTask(ctx, req, task)];
+      }
+      if (values.json) {
+        console.log(JSON.stringify(results.map((r) => ({ task: r.task, ok: r.ok, reply: r.reply, error: r.error, record: r.record })), null, 2));
+      } else {
+        for (const r of results) {
+          if (results.length > 1) console.log(`### ${r.task.split('\n')[0].slice(0, 80)}`);
+          console.log(r.ok ? r.reply : `error: ${r.error}`);
+          process.stderr.write(`faber-cache: ${summary(r)}\n`);
+        }
+      }
+      return results.every((r) => r.ok) ? 0 : 1;
+    }
+    case 'open': {
+      need(values.project, 'project');
+      const plan = await planOpen(ctx, req);
+      if (values.print) {
+        console.log(plan.command);
+        return 0;
+      }
+      return launchOpen(ctx, plan);
+    }
+    case 'stats': {
+      const rows = computeStats(ctx.home, { project: values.project, since: values.since });
+      if (values.json) {
+        console.log(JSON.stringify(rows, null, 2));
+        return 0;
+      }
+      if (!rows.length) console.log('no records');
+      for (const r of rows) {
+        console.log(
+          `${r.project}  ${r.engine} ${r.mode}/${r.profile}: ${r.runs} runs (${r.runsWithBase} on a base), mean read share ${pct(r.meanReadShare)}, ${r.underBar} under the bar; ` +
+            `${r.builds} builds (${r.buildCacheWrite} written), ${r.warmups} warm-ups (${r.warmupCacheWrite} written); ${r.savedTokens} stable-part tokens read from cache`,
+        );
+      }
+      return 0;
+    }
+    case 'doctor': {
+      const d = doctor(ctx.home);
+      if (values.json) {
+        console.log(JSON.stringify(d, null, 2));
+        return 0;
+      }
+      for (const e of d.engines) console.log(`${e.engine}: ${e.installed ? e.version : 'not installed'}${e.installed ? `, ${e.message}` : ''}`);
+      console.log(`excludeDynamicSystemPromptSections: ${d.settings.excludeDynamicSystemPromptSections ? 'on' : 'off (default-prompt mode refused)'}`);
+      for (const m of d.modes) {
+        const flags = m.needsWarmup === null ? '' : `, needs warm-up: ${m.needsWarmup ? 'yes' : 'no'}, break-even: ${m.breakEven}`;
+        console.log(`mode ${m.engine}/${m.mode}: ${m.state}${flags}${m.measuredOn ? ` (${m.measuredOn})` : ''}; ${m.note}`);
+      }
+      for (const miss of d.misses) console.log(`cache miss ${miss.at} ${miss.key} read ${pct(miss.readShare)}: ${miss.differs.join('; ')}`);
+      return 0;
+    }
+    default:
+      console.error(`unknown command "${cmd}"\n\n${HELP}`);
+      return 2;
+  }
+}
+
+main(process.argv.slice(2)).then(
+  (code) => {
+    if (code >= 0) process.exitCode = code;
+  },
+  (err) => {
+    const known = err instanceof CacheError || err instanceof PacketError;
+    console.error(`faber-cache: ${known ? err.message : (err as Error).stack ?? String(err)}`);
+    process.exitCode = 1;
+  },
+);

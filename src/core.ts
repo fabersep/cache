@@ -1,0 +1,450 @@
+import { spawn } from 'node:child_process';
+import { Config, Profile, READ_ONLY, cacheHome, loadConfig, projectConfig, resolveProfile, resolveProject } from './config.js';
+import {
+  EngineRun,
+  Mode,
+  RunOptions,
+  WARMUP_MESSAGE,
+  claudeBin,
+  claudeVersion,
+  keyBits,
+  modeRefusal,
+  openArgs,
+  runClaude,
+} from './engines/claude.js';
+import { KeyParts, keyOf, keyParts } from './key.js';
+import { acquire, unlock } from './lock.js';
+import { modePolicy } from './measured.js';
+import { Packet, baseMessage, buildPacket, packetInFront } from './packet.js';
+import { appendRecord, RunRecord, Usage } from './records.js';
+import { BaseEntry, Registry } from './registry.js';
+
+export const ENGINES = ['claude', 'agy', 'codex'] as const;
+export type Engine = (typeof ENGINES)[number];
+
+export class CacheError extends Error {}
+
+export interface Context {
+  home: string;
+  config: Config;
+  now: () => number;
+  runner: (opts: RunOptions) => Promise<EngineRun>;
+  log: (msg: string) => void;
+}
+
+export function defaultContext(overrides: Partial<Context> = {}): Context {
+  const home = overrides.home ?? cacheHome();
+  return {
+    home,
+    config: overrides.config ?? loadConfig(home),
+    now: overrides.now ?? (() => Date.now()),
+    runner: overrides.runner ?? runClaude,
+    log: overrides.log ?? ((msg) => process.stderr.write(`faber-cache: ${msg}\n`)),
+  };
+}
+
+export interface TaskRequest {
+  project: string;
+  profile?: string;
+  mode?: Mode;
+  engine?: string;
+  model?: string;
+  /** Expected uses of the base (FR-04.3); omitted means "unknown" (FR-04.4). */
+  uses?: number;
+  /** The MCP path: always the read-only profile (FR-08.4). */
+  forceReadOnly?: boolean;
+  maxTurns?: number;
+  signal?: AbortSignal;
+  onSpawn?: (pid: number) => void;
+}
+
+export interface TaskResult {
+  task: string;
+  reply: string;
+  ok: boolean;
+  error?: string;
+  record: RunRecord;
+}
+
+interface Prepared {
+  projectDir: string;
+  engine: Engine;
+  engineVersion: string;
+  mode: Mode;
+  profileName: string;
+  profile: Profile;
+  model: string;
+  packet: Packet;
+  key: string;
+  parts: Record<string, unknown>;
+  needsWarmup: boolean;
+  breakEven: number;
+}
+
+function checkEngine(engine: string | undefined): Engine {
+  const e = (engine ?? 'claude') as Engine;
+  if (!ENGINES.includes(e)) throw new CacheError(`unknown engine "${engine}"; known: ${ENGINES.join(', ')}`);
+  if (e !== 'claude') {
+    throw new CacheError(`the ${e} adapter is not in v0.1 (planned for v0.2, unverified until measured); use --engine claude`);
+  }
+  return e;
+}
+
+/** Packet, key and policy for a request; refuses before any engine starts (FR-01.5, FR-01.6). */
+export function prepare(ctx: Context, req: TaskRequest, defaultMode: Mode = 'fixed', defaultProfile?: string): Prepared {
+  const projectDir = resolveProject(req.project);
+  const engine = checkEngine(req.engine);
+  const mode = req.mode ?? defaultMode;
+  if (mode !== 'fixed' && mode !== 'default') throw new CacheError(`unknown mode "${mode}"; use fixed or default`);
+  const refusal = modeRefusal(mode);
+  if (refusal) throw new CacheError(refusal);
+  const { name: profileName, profile } = resolveProfile(ctx.config, projectDir, req.profile ?? defaultProfile, req.forceReadOnly);
+  const model = req.model ?? projectConfig(ctx.config, projectDir).model ?? ctx.config.model;
+  const packet = buildPacket(ctx.config, projectDir);
+  const engineVersion = claudeVersion();
+  if (!engineVersion) throw new CacheError('Claude Code is not installed or not on PATH (`claude --version` failed)');
+  const kp: KeyParts = {
+    engine,
+    engineVersion,
+    model,
+    mode,
+    profile: profileName,
+    tools: profile.tools,
+    permissionMode: profile.permissionMode,
+    ...keyBits(mode),
+  };
+  const policy = modePolicy(engine, mode);
+  return {
+    projectDir,
+    engine,
+    engineVersion,
+    mode,
+    profileName,
+    profile,
+    model,
+    packet,
+    key: keyOf(kp, packet),
+    parts: keyParts(kp, packet),
+    needsWarmup: policy.needsWarmup,
+    breakEven: policy.breakEven,
+  };
+}
+
+export function isFresh(ctx: Context, entry: BaseEntry | undefined): entry is BaseEntry {
+  if (!entry) return false;
+  return ctx.now() - entry.lastRead <= (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
+}
+
+function prefixOf(u: Usage | null): number {
+  return u ? u.input + u.cacheWrite + u.cacheRead : 0;
+}
+
+function record(ctx: Context, p: Prepared, fields: Partial<RunRecord> & Pick<RunRecord, 'kind' | 'base' | 'outcome'>): RunRecord {
+  const rec: RunRecord = {
+    at: new Date(ctx.now()).toISOString(),
+    project: p.projectDir,
+    profile: p.profileName,
+    mode: p.mode,
+    engine: p.engine,
+    engineVersion: p.engineVersion,
+    model: p.model,
+    tools: p.profile.tools ? p.profile.tools.join(',') : 'all',
+    key: p.key,
+    fromSession: null,
+    session: null,
+    first: null,
+    total: null,
+    refPrefix: null,
+    readShare: null,
+    ownTokens: null,
+    cacheMiss: false,
+    ...fields,
+  };
+  appendRecord(ctx.home, rec);
+  return rec;
+}
+
+type BaseOutcome = { entry: BaseEntry } | { fallback: 'lock-timeout' | 'warmup-failed' };
+
+/** Build (and warm) a key's base under its lock, or return the fresh one (FR-02, FR-03). */
+async function ensureBase(ctx: Context, p: Prepared, req: TaskRequest, force = false): Promise<BaseOutcome> {
+  const reg = new Registry(ctx.home);
+  const lockFile = reg.keyLock(p.key);
+  if (!(await acquire(lockFile, ctx.config.limits.lockWaitSec * 1000))) {
+    ctx.log(`lock wait for ${p.key} timed out; running with no base`);
+    return { fallback: 'lock-timeout' };
+  }
+  try {
+    const existing = reg.get(p.key);
+    if (!force && isFresh(ctx, existing)) return { entry: existing };
+    const common = { mode: p.mode, profile: p.profile, model: p.model, cwd: p.projectDir, signal: req.signal, onSpawn: req.onSpawn };
+    const built = await ctx.runner({ ...common, stdin: baseMessage(p.packet) });
+    record(ctx, p, {
+      kind: 'build',
+      base: 'with-base',
+      session: built.session,
+      first: built.first,
+      total: built.total,
+      refPrefix: prefixOf(built.first),
+      outcome: built.ok ? 'ok' : built.stopped ? 'stopped' : 'error',
+      error: built.error,
+    });
+    if (!built.ok || !built.session) throw new CacheError(`building the base failed: ${built.error ?? 'no session id'}`);
+    let warm: string | null = null;
+    let refPrefix = prefixOf(built.first);
+    if (p.needsWarmup) {
+      for (let attempt = 1; attempt <= 2 && !warm; attempt++) {
+        const w = await ctx.runner({ ...common, stdin: WARMUP_MESSAGE, resume: built.session });
+        record(ctx, p, {
+          kind: 'warmup',
+          base: 'with-base',
+          fromSession: built.session,
+          session: w.session,
+          first: w.first,
+          total: w.total,
+          refPrefix: prefixOf(w.first),
+          outcome: w.ok ? 'ok' : w.stopped ? 'stopped' : 'error',
+          error: w.error,
+          attempt,
+        });
+        if (w.ok && w.session) {
+          warm = w.session;
+          refPrefix = prefixOf(w.first);
+        } else if (w.stopped) {
+          break;
+        }
+      }
+      if (!warm) {
+        ctx.log(`warm-up failed twice on base ${built.session}; nothing registered, running with no base`);
+        return { fallback: 'warmup-failed' };
+      }
+    }
+    const now = ctx.now();
+    const entry: BaseEntry = {
+      key: p.key,
+      project: p.projectDir,
+      profile: p.profileName,
+      mode: p.mode,
+      engine: p.engine,
+      engineVersion: p.engineVersion,
+      model: p.model,
+      baseSession: built.session,
+      warmSession: warm,
+      created: now,
+      lastRead: now,
+      uses: 0,
+      refPrefix,
+      parts: p.parts,
+    };
+    reg.put(entry);
+    return { entry };
+  } finally {
+    unlock(lockFile);
+  }
+}
+
+async function runNoBase(ctx: Context, p: Prepared, req: TaskRequest, task: string, base: string): Promise<TaskResult> {
+  const out = await ctx.runner({
+    mode: p.mode,
+    profile: p.profile,
+    model: p.model,
+    cwd: p.projectDir,
+    stdin: packetInFront(p.packet, task),
+    maxTurns: req.maxTurns,
+    signal: req.signal,
+    onSpawn: req.onSpawn,
+  });
+  const rec = record(ctx, p, {
+    kind: 'run',
+    base,
+    session: out.session,
+    first: out.first,
+    total: out.total,
+    ownTokens: out.first ? out.first.input + out.first.cacheWrite : null,
+    outcome: out.ok ? 'ok' : out.stopped ? 'stopped' : 'error',
+    error: out.error,
+    task: task.slice(0, 120),
+  });
+  return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec };
+}
+
+async function runFork(ctx: Context, p: Prepared, req: TaskRequest, task: string, entry: BaseEntry, retried = false): Promise<TaskResult> {
+  const from = entry.warmSession ?? entry.baseSession;
+  const out = await ctx.runner({
+    mode: p.mode,
+    profile: p.profile,
+    model: p.model,
+    cwd: p.projectDir,
+    stdin: task,
+    resume: from,
+    maxTurns: req.maxTurns,
+    signal: req.signal,
+    onSpawn: req.onSpawn,
+  });
+  const reg = new Registry(ctx.home);
+  if (out.resumeError && !retried) {
+    // FR-03.5: the engine cannot resume the session; replace the entry and fork the new base.
+    ctx.log(`session ${from} can no longer be resumed; rebuilding the base`);
+    reg.forget(p.key);
+    const rebuilt = await ensureBase(ctx, p, req, true);
+    if ('fallback' in rebuilt) return runNoBase(ctx, p, req, task, rebuilt.fallback);
+    return runFork(ctx, p, req, task, rebuilt.entry, true);
+  }
+  if (out.ok) reg.touch(p.key, ctx.now());
+  const share = out.first && entry.refPrefix ? Math.round((out.first.cacheRead / entry.refPrefix) * 1000) / 1000 : null;
+  const miss = out.ok && share !== null && share < ctx.config.bar;
+  if (miss) ctx.log(`cache miss: the fork read ${out.first?.cacheRead} of ${entry.refPrefix} prefix tokens (${Math.round((share ?? 0) * 100)}%)`);
+  const rec = record(ctx, p, {
+    kind: 'run',
+    base: 'with-base',
+    fromSession: from,
+    session: out.session,
+    first: out.first,
+    total: out.total,
+    refPrefix: entry.refPrefix,
+    readShare: share,
+    ownTokens: out.first ? out.first.input + out.first.cacheWrite : null,
+    cacheMiss: miss,
+    outcome: out.ok ? 'ok' : out.stopped ? 'stopped' : 'error',
+    error: out.error,
+    task: task.slice(0, 120),
+  });
+  return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec };
+}
+
+/** One task (FR-05.1): fork a fresh base, build one when it pays, or run with the packet in front. */
+export async function runTask(ctx: Context, req: TaskRequest, task: string): Promise<TaskResult> {
+  const p = prepare(ctx, req);
+  const reg = new Registry(ctx.home);
+  const entry = reg.get(p.key);
+  if (isFresh(ctx, entry)) return runFork(ctx, p, req, task, entry);
+
+  let build: boolean;
+  if (req.uses !== undefined) {
+    build = req.uses >= p.breakEven;
+  } else if (p.breakEven <= 1) {
+    build = true;
+  } else {
+    const seen = reg.seenAt(p.key);
+    build = seen !== undefined && ctx.now() - seen <= ctx.config.lifetimeMin * 60_000;
+    if (!build) reg.markSeen(p.key, ctx.now());
+  }
+  if (!build) return runNoBase(ctx, p, req, task, 'no-base');
+  const got = await ensureBase(ctx, p, req);
+  if ('fallback' in got) return runNoBase(ctx, p, req, task, got.fallback);
+  return runFork(ctx, p, req, task, got.entry);
+}
+
+/** A fan-out (FR-05.3): build and warm once, then fork every task with a parallel limit. */
+export async function runTasks(ctx: Context, req: TaskRequest, tasks: string[]): Promise<TaskResult[]> {
+  if (tasks.length === 0) return [];
+  const p = prepare(ctx, req);
+  const got = await ensureBase(ctx, p, req);
+  const results: TaskResult[] = new Array(tasks.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < tasks.length) {
+      const i = next++;
+      results[i] = 'fallback' in got
+        ? await runNoBase(ctx, p, req, tasks[i], got.fallback)
+        : await runFork(ctx, p, req, tasks[i], got.entry);
+    }
+  };
+  const width = Math.max(1, Math.min(ctx.config.limits.parallel, tasks.length));
+  await Promise.all(Array.from({ length: width }, worker));
+  return results;
+}
+
+/** `faber-cache warm` (FR-04.5): one build ahead of a batch, never a schedule. */
+export async function warm(ctx: Context, req: TaskRequest): Promise<BaseEntry> {
+  const p = prepare(ctx, req, 'fixed');
+  const got = await ensureBase(ctx, p, req);
+  if ('fallback' in got) throw new CacheError(`no base built: ${got.fallback}`);
+  return got.entry;
+}
+
+function shellQuote(s: string): string {
+  return /^[A-Za-z0-9_./:=,@+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+export interface OpenPlan {
+  cwd: string;
+  bin: string;
+  args: string[];
+  command: string;
+  entry: BaseEntry;
+  prepared: Prepared;
+}
+
+function refuseNoFork(engine: string | undefined): void {
+  if (engine === 'agy') throw new CacheError('agy has no fork, so there is no interactive open for it (FR-06.4)');
+  if (engine === 'codex') throw new CacheError('the Codex adapter is not in v0.1; interactive open needs its fork, unverified until measured');
+}
+
+/** The interactive fork of the warm default-prompt base, built first if needed (FR-06.1). */
+export async function planOpen(ctx: Context, req: TaskRequest): Promise<OpenPlan> {
+  refuseNoFork(req.engine);
+  const p = prepare(ctx, req, 'default', 'interactive');
+  const got = await ensureBase(ctx, p, req);
+  if ('fallback' in got) throw new CacheError(`no base to open: ${got.fallback}`);
+  const session = got.entry.warmSession ?? got.entry.baseSession;
+  const bin = claudeBin();
+  const args = openArgs(p.mode, p.profile, p.model, session);
+  const command = `cd ${shellQuote(p.projectDir)} && ${[bin, ...args].map(shellQuote).join(' ')}`;
+  return { cwd: p.projectDir, bin, args, command, entry: got.entry, prepared: p };
+}
+
+/** Launch the interactive fork in this terminal (FR-06.3): last read updated, one open record. */
+export async function launchOpen(ctx: Context, plan: OpenPlan): Promise<number> {
+  const reg = new Registry(ctx.home);
+  reg.touch(plan.entry.key, ctx.now());
+  record(ctx, plan.prepared, {
+    kind: 'open',
+    base: 'with-base',
+    fromSession: plan.entry.warmSession ?? plan.entry.baseSession,
+    refPrefix: plan.entry.refPrefix,
+    outcome: 'ok',
+  });
+  return new Promise((resolve) => {
+    const child = spawn(plan.bin, plan.args, { cwd: plan.cwd, stdio: 'inherit' });
+    child.on('error', () => resolve(1));
+    child.on('close', (code) => resolve(code ?? 0));
+  });
+}
+
+export interface StatusRow {
+  key: string;
+  profile: string;
+  mode: string;
+  model: string;
+  engineVersion: string;
+  fresh: boolean;
+  uses: number;
+  lastReadMinAgo: number;
+  warm: boolean;
+  current: boolean;
+}
+
+/** `faber-cache status` (FR-12.2): the current key and every registered base of the project. */
+export function status(ctx: Context, req: TaskRequest): { project: string; currentKey: string; rows: StatusRow[] } {
+  const p = prepare(ctx, req);
+  const bases = new Registry(ctx.home).load().bases;
+  const rows = Object.values(bases)
+    .filter((e) => e.project === p.projectDir)
+    .sort((a, b) => b.lastRead - a.lastRead)
+    .map((e) => ({
+      key: e.key,
+      profile: e.profile,
+      mode: e.mode,
+      model: e.model,
+      engineVersion: e.engineVersion,
+      fresh: isFresh(ctx, e),
+      uses: e.uses,
+      lastReadMinAgo: Math.round((ctx.now() - e.lastRead) / 6000) / 10,
+      warm: e.warmSession !== null,
+      current: e.key === p.key,
+    }));
+  return { project: p.projectDir, currentKey: p.key, rows };
+}
+
+export { READ_ONLY };

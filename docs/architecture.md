@@ -1,0 +1,97 @@
+---
+id: architecture
+type: architecture
+status: draft
+last_updated: 2026-11-29
+---
+
+# FaberSEP Cache — Architecture
+
+> **Purpose:** how FaberSEP Cache is built: modules, data on disk, the run flow, and how each engine is driven. What it does and why: [master-prd.md](master-prd.md) and [feature 01](features/01-shared-base-sessions/prd.md).
+
+## 1. Shape
+
+A Node package (`@fabersep/cache`, TypeScript, ESM, Node 20+, **zero runtime dependencies**) with three entry points over one core:
+
+```mermaid
+flowchart LR
+    CLI["faber-cache CLI (src/cli.ts)"] --> Core
+    MCP["faber-cache mcp (src/mcp.ts, stdio JSON-RPC)"] --> Core
+    Lib["Library (src/index.ts)"] --> Core
+    Core["Core (src/core.ts): decide, lock, build, warm, fork, record"] --> Packet["Packet (src/packet.ts + hygiene.ts)"]
+    Core --> Reg["Registry and locks (src/registry.ts, lock.ts)"]
+    Core --> Rec["Records (src/records.ts)"]
+    Core --> Ad["Engine adapter (src/engines/*)"]
+    Ad --> Claude["claude -p, stream-json"]
+```
+
+It drives the engines' own CLIs under the developer's existing logins; it never calls a model API itself (`NG-05`).
+
+## 2. Modules
+
+| Module | Role | Requirements |
+| :--- | :--- | :--- |
+| `src/config.ts` | Cache home (`$FABER_CACHE_HOME`, default `~/.faber/cache`), the config file, built-in tool profiles, defaults (lifetime 60 min, margin 5 min, bar 90%, limits) | `FR-10.3`, `FR-12.1` |
+| `src/packet.ts`, `src/hygiene.ts` | Resolve the project's packet files in order, size check, secret and machine-path scan (the same rules as `@fabersep/memory`), content hashes, the rendered first message | `FR-01.1`, `FR-01.5`, `FR-10.1` |
+| `src/key.ts` | The base key: engine, engine version, model, mode, profile, settings sources, per-machine-sections setting, packet hashes | `FR-01.4` |
+| `src/lock.ts` | Exclusive lock files holding the owner's PID; a lock whose process is gone is taken over; waiting has a timeout | `FR-03.2`, `FR-03.5` |
+| `src/registry.ts` | `registry.json`: per key the base and warm session IDs, times, uses, reference prefix and settings; "seen" marks for the second-call rule; written atomically under its own lock | `FR-03.1`, `FR-04.4` |
+| `src/records.ts` | Append-only JSON lines per month (`records/YYYY-MM.jsonl`) | `FR-09.1` |
+| `src/measured.ts`, `data/measured-modes.json` | Measured modes shipped as package data: needs warm-up, break-even inputs, engine version and date; the break-even formula | `FR-02.2`, `FR-04.3`, `FR-11.3` |
+| `src/engines/claude.ts` | Claude Code adapter: arguments per mode and profile, spawn with the packet or task on standard input, parse `stream-json`, first-request usage, resume errors | `FR-07.2` |
+| `src/core.ts` | `runTask`, `runTasks` (fan-out), `warm`, `openCommand`/`open`, `status` | `FR-02`–`FR-06` |
+| `src/stats.ts`, `src/doctor.ts` | Read the records; engines installed and logged in, measured modes, what differs for a flagged miss | `FR-09.3`, `FR-09.4`, `FR-12.5` |
+| `src/mcp.ts` | Four tools over stdio; depth marker, read-only profile, task, turn and time limits, children stopped on timeout or disconnect | `FR-08` |
+| `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `stats`, `doctor`, `mcp` | `FR-12` |
+
+## 3. Data on disk
+
+Everything lives under the cache home, outside every checkout (`FR-10.3`):
+
+```text
+~/.faber/cache/
+  config.json            projects (packet files, profiles), limits, model
+  registry.json          bases per key, "seen" marks
+  locks/<key>.lock       build lock per key (PID inside)
+  locks/registry.lock    short lock around registry writes
+  records/YYYY-MM.jsonl  one line per build, warm-up, run and open
+```
+
+Nothing deletes: an expired entry is replaced on its next build; engine sessions stay under the engine's own clean-up (`FR-08.6`).
+
+## 4. Run flow
+
+`runTask` follows the PRD's flow (`FR-05`):
+
+1. Build the packet (refuse on size or hygiene findings before any engine starts) and compute the key.
+2. Look up the registry. A fresh entry (last read within lifetime minus margin) is forked directly.
+3. Otherwise decide whether to build (`FR-04.3`, `FR-04.4`): expected uses ≥ the mode's break-even count, or break-even 1, or a second call within the lifetime ("seen" mark), or `warm`/fan-out. If not, run once with the packet in front and record a no-base run.
+4. Take the key's lock (wait up to `lockWaitSec`; on timeout run with no base, recorded as "lock timeout"). Re-check freshness under the lock, so a waiter forks what the builder made.
+5. Build: send packet + "reply ready"; record the build. If the mode needs a warm-up, fork the base once with a fixed short message (retry once on failure); record each attempt. Write the registry entry only after success; release the lock.
+6. Fork the warm session (or the base), send the task, record the run with the first request's usage, the read share against the reference prefix, and a cache-miss flag under the bar. Update the last read time.
+7. A resume error on the fork drops the entry and rebuilds once (`FR-03.5`).
+
+A fan-out (`runTasks`) does steps 1–5 once with uses = number of tasks, then runs the forks with a parallel limit.
+
+## 5. Claude Code adapter
+
+- **Fixed-prompt mode:** `claude -p --output-format stream-json --verbose --model <m> --system-prompt <fixed> --setting-sources "" --strict-mcp-config --tools <profile tools> --permission-mode <profile mode>`.
+- **Default-prompt mode:** the same without `--system-prompt`, `--setting-sources` and `--strict-mcp-config`, so the developer's own settings, hooks and MCP servers apply; refused unless `excludeDynamicSystemPromptSections` is on in the user's settings (`FR-01.6`).
+- **Fork:** `--resume <id> --fork-session`; **interactive open:** `claude --resume <warm id> --fork-session` in the project folder.
+- **Usage:** the first `assistant` event's `message.usage` is the first request (input, cache write, cache read); the `result` event gives the reply, the session ID and the totals.
+- **Resume error:** a result whose errors say "No conversation found".
+- Every child gets `FABER_CACHE_DEPTH=<n+1>`; the MCP server refuses `cache_run` at depth ≥ 1 (`FR-08.3`).
+- The binary is `claude` on `PATH`, or `$FABER_CACHE_CLAUDE_BIN` (tests use a fake engine).
+
+## 6. Break-even
+
+Costs in input-token units: input 1, cache write (1-hour) 2, cache read 0.1. For a packet of `P` tokens:
+
+- no base, `n` runs: `n · 2P`
+- base: `2P` (build) + warm-up cost (if needed) + `n` forks, each `0.1 · read + 2 · tail`
+
+The break-even count is the smallest `n` for which the base path costs at most 10% more than the no-base path; measured inputs per mode are in `data/measured-modes.json`.
+
+## 7. Testing
+
+`node:test` with a fake `claude` (`test/fake-claude.mjs`): it keeps sessions in a temp folder and reports cache reads from the shared prefix, with switches for failures, resume errors and delays. Tests cover the AC scenarios that do not need a real engine; the measurements (`FR-11`) run against the real CLI.

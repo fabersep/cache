@@ -20,13 +20,13 @@ last_updated: 2026-11-29
 
 | Capability | Target Release | Priority | Primary User / Caller | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Base key, modes, build and warm-up** | `v0.1` | `P0` | Every caller | `Planned` |
-| **Registry, locks and lifetime** | `v0.1` | `P0` | Every caller | `Planned` |
-| **Headless runs and parallel fan-out** (`faber-cache run`) | `v0.1` | `P0` | Runners, skills, test harnesses | `Planned` |
-| **Claude Code adapter** (fixed-prompt and default-prompt modes) | `v0.1` | `P0` | All of the above | `Planned` |
-| **Run records and stats** (`faber-cache stats`, `doctor`) | `v0.1` | `P0` | Developer | `Planned` |
-| **MCP server** (`faber-cache mcp`) | `v0.1` | `P1` | Agents in sessions | `Planned` |
-| **Interactive open** (`faber-cache open`) | `v0.1` | `P1` | Developer in a terminal | `Planned`, after its measurement |
+| **Base key, modes, build and warm-up** | `v0.1` | `P0` | Every caller | `Built`, measurements pending (`FR-11`) |
+| **Registry, locks and lifetime** | `v0.1` | `P0` | Every caller | `Built`, measurements pending (`FR-11`) |
+| **Headless runs and parallel fan-out** (`faber-cache run`) | `v0.1` | `P0` | Runners, skills, test harnesses | `Built`, measurements pending (`FR-11`) |
+| **Claude Code adapter** (fixed-prompt and default-prompt modes) | `v0.1` | `P0` | All of the above | `Built`, measurements pending (`FR-11`) |
+| **Run records and stats** (`faber-cache stats`, `doctor`) | `v0.1` | `P0` | Developer | `Built`, measurements pending (`FR-11`) |
+| **MCP server** (`faber-cache mcp`) | `v0.1` | `P1` | Agents in sessions | `Built`, measurements pending (`FR-11`) |
+| **Interactive open** (`faber-cache open`) | `v0.1` | `P1` | Developer in a terminal | `Built`, done after its measurement (`OQ-04`) |
 | **Antigravity adapter (prefix mode)** | `v0.2` | `P1` | Runners, discussion skills | `Planned`, unverified until measured |
 | **Codex adapter** | `v0.2` | `P2` | Developer, runners | `Planned`, after Codex is installed and measured |
 

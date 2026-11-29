@@ -1,0 +1,30 @@
+{
+  "claude": {
+    "fixed": {
+      "engineVersion": "2.1.330",
+      "date": "2026-11-28",
+      "model": "haiku",
+      "tools": "Read,Glob,Grep",
+      "complete": false,
+      "needsWarmup": false,
+      "build": { "input": 0, "cacheWrite": 13519, "cacheRead": 0 },
+      "warmup": null,
+      "fork": { "cacheRead": 12870, "tailWrite": 650 },
+      "readShare": 0.952,
+      "note": "direct forks only, at about 1 minute; the 10 and 55 minute forks and the expiry check (FR-11.2) are still to run"
+    },
+    "default": {
+      "engineVersion": "2.1.330",
+      "date": "2026-11-28",
+      "model": "haiku",
+      "tools": "all",
+      "complete": false,
+      "needsWarmup": true,
+      "build": { "input": 0, "cacheWrite": 22082, "cacheRead": 18681 },
+      "warmup": { "input": 0, "cacheWrite": 12578, "cacheRead": 28543 },
+      "fork": { "cacheRead": 40782, "tailWrite": 0 },
+      "readShare": 0.98,
+      "note": "forks of the warm-up read 98%; the timed forks and the expiry check (FR-11.2) are still to run"
+    }
+  }
+}

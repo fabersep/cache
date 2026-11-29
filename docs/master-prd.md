@@ -7,7 +7,7 @@ last_updated: 2026-11-28
 
 # FaberSEP Cache (`@fabersep/cache`) — Master Product Requirements Document (PRD)
 
-> **Purpose:** the vision, users, capabilities, workflows, boundaries and success measures of FaberSEP Cache. **What** and **why**; how it is built goes in `docs/architecture.md` ([architecture.md](architecture.md)). Facts this rests on: [research/2026-11-28-engine-cache-facts.md](research/2026-11-28-engine-cache-facts.md). Design review with a second model: [design-review.md](design-review.md).
+> **Purpose:** the vision, users, capabilities, workflows, boundaries and success measures of FaberSEP Cache. **What** and **why**; how it is built goes in [architecture.md](architecture.md). Facts this rests on: [research/2026-11-28-engine-cache-facts.md](research/2026-11-28-engine-cache-facts.md). Design review with a second model: [design-review.md](design-review.md).
 
 ---
 
@@ -96,7 +96,7 @@ flowchart LR
 
 | Capability | Status | Feature Spec | Summary |
 | :--- | :--- | :--- | :--- |
-| **Shared base sessions** | `Planned` | [01-shared-base-sessions](features/01-shared-base-sessions/prd.md) | Base key, modes and profiles, warm-up where needed, registry and locks, headless runs and parallel fan-out, interactive open, per-engine adapters (Claude first, Codex, agy prefix mode), MCP tools, run records, stats and doctor |
+| **Shared base sessions** | `In progress` (v0.1: Claude Code) | [01-shared-base-sessions](features/01-shared-base-sessions/prd.md) | Base key, modes and profiles, warm-up where needed, registry and locks, headless runs and parallel fan-out, interactive open, per-engine adapters (Claude first, Codex, agy prefix mode), MCP tools, run records, stats and doctor |
 | **Packet builder** | `Planned` (later feature) | — | Build the stable part from memory, spec and atlas outputs in a fixed order; until then the packet is a list of files from config |
 | **Benchmark card** | `Planned` (later feature) | — | An anonymized savings card, like `@fabersep/memory`'s stats (`doctor` itself is in feature 01) |
 

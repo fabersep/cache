@@ -1,0 +1,39 @@
+{
+  "name": "@fabersep/cache",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Start every agent task from a warm prompt cache: shared base sessions and forks for Claude Code, Codex and Antigravity.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fabersep/cache.git"
+  },
+  "homepage": "https://github.com/fabersep/cache#readme",
+  "bugs": {
+    "url": "https://github.com/fabersep/cache/issues"
+  },
+  "keywords": ["fabersep", "ai-agents", "prompt-caching", "claude-code", "mcp", "fork"],
+  "type": "module",
+  "bin": {
+    "faber-cache": "dist/src/cli.js"
+  },
+  "exports": {
+    ".": "./dist/src/index.js"
+  },
+  "files": ["dist/src", "data", "LICENSE", "README.md"],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepublishOnly": "npm run build",
+    "test": "npm run build && node --test dist/test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.8.3"
+  }
+}

@@ -1,0 +1,105 @@
+import { spawnSync } from 'node:child_process';
+import { claudeStatus, claudeVersion, EngineStatus, excludeDynamicOn } from './engines/claude.js';
+import { breakEven, loadMeasured, major } from './measured.js';
+import { readRecords, RunRecord } from './records.js';
+
+export interface ModeReport {
+  engine: string;
+  mode: string;
+  state: 'measured' | 'partly measured' | 'unmeasured' | 're-check';
+  needsWarmup: boolean | null;
+  breakEven: number | null;
+  measuredOn: string | null;
+  note: string;
+}
+
+export interface MissReport {
+  at: string;
+  project: string;
+  key: string;
+  readShare: number | null;
+  differs: string[];
+}
+
+export interface DoctorReport {
+  engines: EngineStatus[];
+  settings: { excludeDynamicSystemPromptSections: boolean };
+  modes: ModeReport[];
+  misses: MissReport[];
+}
+
+/** Engine adapters and their modes; agy and Codex are v0.2. */
+const MODES: Array<{ engine: string; mode: string; note: string }> = [
+  { engine: 'claude', mode: 'fixed', note: 'headless runs' },
+  { engine: 'claude', mode: 'default', note: 'headless runs with --mode default' },
+  { engine: 'claude', mode: 'open', note: 'interactive open (OQ-04)' },
+  { engine: 'agy', mode: 'prefix', note: 'adapter planned for v0.2' },
+  { engine: 'codex', mode: 'fork', note: 'adapter planned for v0.2' },
+];
+
+function otherEngine(engine: string, bin: string): EngineStatus {
+  const out = spawnSync(bin, ['--version'], { encoding: 'utf8' });
+  if (out.error || out.status !== 0) {
+    return { engine, installed: false, version: null, loggedIn: null, message: 'not installed' };
+  }
+  const version = (out.stdout.match(/\d+\.\d+\.\d+/) ?? [out.stdout.trim()])[0];
+  return { engine, installed: true, version, loggedIn: null, message: 'installed; its adapter is planned for v0.2' };
+}
+
+/** Compare a flagged run with the build of the base it forked (FR-09.4). */
+function explainMiss(miss: RunRecord, all: RunRecord[]): string[] {
+  let baseSession = miss.fromSession;
+  const warm = all.find((r) => r.kind === 'warmup' && r.session === miss.fromSession);
+  if (warm) baseSession = warm.fromSession;
+  const build = all.find((r) => r.kind === 'build' && r.session === baseSession);
+  if (!build) return ['the base build record is missing, so nothing could be compared'];
+  const differs: string[] = [];
+  const fields: Array<[keyof RunRecord, string]> = [
+    ['tools', 'tool set'],
+    ['model', 'model'],
+    ['engineVersion', 'engine version'],
+    ['mode', 'mode'],
+    ['profile', 'profile'],
+    ['key', 'base key'],
+  ];
+  for (const [field, label] of fields) {
+    if (miss[field] !== build[field]) differs.push(`${label}: base ${String(build[field])}, run ${String(miss[field])}`);
+  }
+  if (!differs.length) {
+    differs.push(
+      'no recorded setting differs; look for a session-start hook or other text that lands before the base ends, or a base past its lifetime',
+    );
+  }
+  return differs;
+}
+
+export function doctor(home: string): DoctorReport {
+  const claude = claudeStatus();
+  const engines = [claude, otherEngine('agy', process.env.FABER_CACHE_AGY_BIN || 'agy'), otherEngine('codex', process.env.FABER_CACHE_CODEX_BIN || 'codex')];
+  const measured = loadMeasured();
+  const records = readRecords(home);
+  const current = claude.installed ? claudeVersion() : null;
+  const modes: ModeReport[] = MODES.map(({ engine, mode, note }) => {
+    const m = measured[engine]?.[mode];
+    if (!m) return { engine, mode, state: 'unmeasured', needsWarmup: null, breakEven: null, measuredOn: null, note };
+    let state: ModeReport['state'] = m.complete ? 'measured' : 'partly measured';
+    let why = m.note ?? note;
+    const missOnNewVersion = records.some(
+      (r) => r.engine === engine && r.mode === mode && r.cacheMiss && r.engineVersion !== m.engineVersion,
+    );
+    if (engine === 'claude' && current && major(current) !== major(m.engineVersion)) {
+      state = 're-check';
+      why = `measured on ${m.engineVersion}, now ${current} (new major version)`;
+    } else if (missOnNewVersion) {
+      const v = records.filter((r) => r.engine === engine && r.mode === mode && r.cacheMiss && r.engineVersion !== m.engineVersion).pop();
+      state = 're-check';
+      why = `forks on ${v?.engineVersion} read under the bar; measured on ${m.engineVersion}`;
+    }
+    return { engine, mode, state, needsWarmup: m.needsWarmup, breakEven: breakEven(m), measuredOn: `${m.date}, ${m.engineVersion}`, note: why };
+  });
+  const misses = records
+    .filter((r) => r.cacheMiss)
+    .slice(-20)
+    .map((r) => ({ at: r.at, project: r.project, key: r.key, readShare: r.readShare, differs: explainMiss(r, records) }));
+  return { engines, settings: { excludeDynamicSystemPromptSections: excludeDynamicOn() }, modes, misses };
+}

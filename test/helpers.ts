@@ -1,0 +1,105 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { Config, DEFAULTS } from '../src/config.js';
+import { Context, defaultContext } from '../src/core.js';
+import { resetVersionCache } from '../src/engines/claude.js';
+import { readRecords, RunRecord } from '../src/records.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const CLI = path.resolve(here, '../src/cli.js');
+const FAKE = path.resolve(here, 'fake-claude.js');
+
+export interface Env {
+  root: string;
+  home: string;
+  project: string;
+  fakeDir: string;
+  bin: string;
+  ctx: (over?: Partial<Context>) => Context;
+  calls: () => Array<{ args: string[]; cwd: string; depth: string | null; stdin: string; pid: number }>;
+  records: () => RunRecord[];
+  writeConfig: (c: Partial<Config>) => void;
+  env: Record<string, string>;
+  cli: (args: string[], extra?: Record<string, string>, input?: string) => { code: number; stdout: string; stderr: string };
+}
+
+const FAKE_KEYS = ['FAKE_VERSION', 'FAKE_LOGGED_OUT', 'FAKE_DELAY_MS', 'FAKE_FAIL_WARMUPS', 'FAKE_BASE_GAP', 'FAKE_TURNS', 'FABER_CACHE_MEASURED', 'FABER_CACHE_DEPTH'];
+
+/** A temp home, a fake engine on a wrapper script, and a small project with a packet. */
+export function setup(opts: { excludeDynamic?: boolean; git?: boolean } = {}): Env {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'faber-cache-test-'));
+  const home = path.join(root, 'cache-home');
+  const project = path.join(root, 'project');
+  const fakeDir = path.join(root, 'fake');
+  const claudeDir = path.join(root, 'claude-config');
+  fs.mkdirSync(path.join(project, 'docs'), { recursive: true });
+  fs.mkdirSync(fakeDir, { recursive: true });
+  fs.mkdirSync(claudeDir, { recursive: true });
+  fs.writeFileSync(path.join(project, 'AGENTS.md'), `# AGENTS\n\n${'Project rule line.\n'.repeat(200)}`);
+  fs.writeFileSync(path.join(project, 'docs', 'master-prd.md'), `# PRD\n\n${'Product line.\n'.repeat(400)}`);
+  fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify({ excludeDynamicSystemPromptSections: opts.excludeDynamic ?? true }));
+  const bin = path.join(root, 'claude');
+  fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  fs.chmodSync(bin, 0o755);
+  if (opts.git) {
+    spawnSync('git', ['init', '-q'], { cwd: project });
+    spawnSync('git', ['add', '-A'], { cwd: project });
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init'], { cwd: project });
+  }
+  const env: Record<string, string> = {
+    HOME: root,
+    FABER_CACHE_HOME: home,
+    FABER_CACHE_CLAUDE_BIN: bin,
+    FABER_CACHE_AGY_BIN: path.join(root, 'no-agy'),
+    FABER_CACHE_CODEX_BIN: path.join(root, 'no-codex'),
+    CLAUDE_CONFIG_DIR: claudeDir,
+    FAKE_DIR: fakeDir,
+  };
+  for (const k of FAKE_KEYS) delete process.env[k];
+  Object.assign(process.env, env);
+  resetVersionCache();
+  const writeConfig = (c: Partial<Config>) => {
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ ...c }));
+  };
+  writeConfig({ projects: { [project]: { packet: ['AGENTS.md', 'docs/master-prd.md'] } } });
+  return {
+    root,
+    home,
+    project,
+    fakeDir,
+    bin,
+    env,
+    writeConfig,
+    ctx: (over = {}) => defaultContext({ home, log: () => undefined, ...over }),
+    calls: () => {
+      try {
+        return fs.readFileSync(path.join(fakeDir, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      } catch {
+        return [];
+      }
+    },
+    records: () => readRecords(home),
+    cli: (args, extra = {}, input = '') => {
+      const r = spawnSync(process.execPath, [CLI, ...args], { env: { ...process.env, ...env, ...extra }, encoding: 'utf8', input });
+      return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
+    },
+  };
+}
+
+export function withConfig(e: Env, over: Partial<Config>): Context {
+  return e.ctx({ config: { ...DEFAULTS, ...over, limits: { ...DEFAULTS.limits, ...(over.limits ?? {}) }, projects: { [e.project]: { packet: ['AGENTS.md', 'docs/master-prd.md'] }, ...(over.projects ?? {}) } } });
+}
+
+export function engineCalls(e: Env): number {
+  return e.calls().filter((c) => c.args[0] === '-p').length;
+}
+
+export function measuredFile(e: Env, data: unknown): string {
+  const file = path.join(e.root, 'measured.json');
+  fs.writeFileSync(file, JSON.stringify(data));
+  return file;
+}
