@@ -90,7 +90,7 @@ A fan-out (`runTasks`) does steps 1–5 once with uses = number of tasks, then r
 - **Prefix mode (`FR-07.3`):** `agy` has no fork flag, so every run starts a fresh conversation with the packet in front of the task, sent as a `stream-json` user message on standard input (`agy --input-format stream-json --output-format stream-json --disable-slash-commands`). No base session is stored in `registry.json`; `open` and `warm` are refused for `agy`.
 - **Profiles (`FR-10.2`):** read-only profiles pass `--mode plan` with `read_file(*)` allowed; `acceptEdits` passes `--mode accept-edits`; `--dangerously-skip-permissions` is passed only when the project's config explicitly sets `bypassPermissions` (never via MCP).
 - **Usage:** the first `step_update` (`step_type: "agent_response"`, `state: "DONE"`) gives the first request's usage (`input_tokens` = uncached input, `cache_read_tokens` = cache read); the `result` event gives the reply, conversation ID and totals.
-- **Verification (`OQ-02`):** measured 2026-11-29 (`FR-11.5`, 0/1/10 min) at 0% turn-1 cache read across independent runs; `doctor` reports `no cache guarantee`, and runs record `unverified: true` with `"unverified: no cache saving promised"`.
+- **Verification (`OQ-02`):** measured 2026-11-29 (`FR-11.5`, 0/1/10 min) at 0% turn-1 cache read across independent runs (cause, and the resume, rules-file and ACP checks: research note §3b); `doctor` reports `no cache guarantee`, and runs record `unverified: true` with `"unverified: no cache saving promised"`.
 - The binary is `agy` on `PATH`, or `$FABER_CACHE_AGY_BIN` (tests use `test/fake-agy.ts`).
 
 ## 6. Break-even

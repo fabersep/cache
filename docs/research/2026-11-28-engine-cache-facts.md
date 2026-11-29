@@ -84,7 +84,12 @@ Setup (`FR-11.5`): `agy 1.5.20`, `--input-format stream-json --output-format str
 Findings:
 
 1. **Independent `agy` runs do not share turn-1 prompt cache.** Turn 2+ inside a single multi-turn `agy` conversation still reads from cache, but three independent runs with the exact same packet read 0% on turn 1, with small prompt-size drift (32,519 / 32,528 / 32,513 tokens) between conversations.
-2. **Per `OQ-02`:** the `agy` adapter stays as a uniform runner and recorder marked `no cache guarantee` (`unverified: no cache saving promised` in run records and CLI output) until `agy` adds a fork flag or stable cross-conversation prefix caching.
+2. **The cause, checked in the saved conversation:** `agy` writes a per-conversation block (`Conversation ID` and the artifact folder, inside `<user_information>`) into the prompt after the rules and before `<USER_REQUEST>`. A packet sent on standard input therefore comes after a part that differs in every conversation and can never share a prefix with another conversation.
+3. **Moving the packet before that block does not help.** With the packet as the workspace's `AGENTS.md` (the rules come before the per-conversation block), two independent single-turn runs 15 seconds apart each sent about 20.8K input tokens and read 0 from cache. So the `agy` backend did not share cache across conversations even with a ~20K-token identical start. Rule files are also cut at about 24 KB (`<truncated … bytes>`), so a full packet does not fit there anyway.
+4. **Resuming the same conversation reads from cache.** `agy --conversation <id>` on the conversation from finding 3: 18,747 of about 21K first-request tokens read from cache (89%).
+5. **No fork exists.** The CLI has `--continue` and `--conversation`/`--resume` only; `agy acp` (Agent Client Protocol server) advertises `resume`, `load`, `list` and `close`, no fork; a copied conversation file under a new ID is refused by the server (`trajectory not found`).
+6. **Consequence:** on `agy`, saving only comes inside one conversation (for example the rounds of one discussion), which would mean appending to a base, and `NG-06` rules that out.
+7. **Per `OQ-02`:** the `agy` adapter stays as a uniform runner and recorder marked `no cache guarantee` (`unverified: no cache saving promised` in run records and CLI output) until `agy` adds a fork flag or stable cross-conversation prefix caching.
 
 ## 4. Codex CLI (OpenAI) — not installed on the test machine
 
