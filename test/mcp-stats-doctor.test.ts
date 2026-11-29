@@ -7,6 +7,7 @@ import { McpServer, MCP_TOOLS } from '../src/mcp.js';
 import { runTask, warm } from '../src/core.js';
 import { doctor } from '../src/doctor.js';
 import { breakEven, loadMeasured } from '../src/measured.js';
+import { computeStats, formatStatsRow } from '../src/stats.js';
 import { appendRecord, RunRecord } from '../src/records.js';
 import { Registry } from '../src/registry.js';
 import { resetVersionCache } from '../src/engines/claude.js';
@@ -134,8 +135,58 @@ test('AC-38: stats show read share, base and warm-up costs, and tokens saved', a
   assert.ok(row.buildCacheWrite > 0);
   assert.ok(row.warmupCacheWrite > 0);
   assert.ok(row.savedTokens > 0);
+  assert.ok(row.savedEquivalents > 0);
+  assert.ok(row.savedShare > 0 && row.savedShare < 1);
   const text = e.cli(['stats', '--project', e.project]);
-  assert.match(text.stdout, /5 runs/);
+  assert.match(text.stdout, /runs: +5, 5 of them started from the warm base; 1 base build, 1 warm-up/);
+  assert.match(text.stdout, /saved: +at least \d+ input-token equivalents \(\d+%\)/);
+});
+
+test('stats price the saving in dollars from the cost of runs that resume nothing', () => {
+  const e = setup();
+  // One base build of 20K written for one hour, priced by the engine at $0.004; six forks that read it.
+  appendRecord(e.home, rec({ kind: 'build', costUsd: 0.004, total: { input: 0, cacheWrite: 20000, cacheWrite1h: 20000, cacheRead: 0, output: 0 } }));
+  for (let i = 0; i < 6; i++) {
+    const u = { input: 2, cacheWrite: 1000, cacheWrite1h: 1000, cacheRead: 20000, output: 100 };
+    appendRecord(e.home, rec({ kind: 'run', readShare: 0.95, first: u, total: u }));
+  }
+  const [row] = computeStats(e.home);
+  // paid: 40,000 + 6 x (2 + 2,000 + 2,000 + 500) = 67,012; saved: 6 x 18,000 - 40,000 = 68,000.
+  assert.equal(row.paidEquivalents, 67012);
+  assert.equal(row.savedEquivalents, 68000);
+  assert.equal(row.savedShare, 0.504);
+  assert.equal(row.paidUsd, 0.0067);
+  assert.equal(row.savedUsd, 0.0068);
+  assert.match(formatStatsRow(row), /saved: +at least \$0\.0068 \(50%\)/);
+});
+
+test('stats say when one base has not paid back yet', () => {
+  const e = setup();
+  appendRecord(e.home, rec({ kind: 'build', total: { input: 0, cacheWrite: 20000, cacheWrite1h: 20000, cacheRead: 0, output: 0 } }));
+  const u = { input: 2, cacheWrite: 1000, cacheRead: 20000, output: 10 };
+  appendRecord(e.home, rec({ kind: 'run', readShare: 0.95, first: u, total: u }));
+  const [row] = computeStats(e.home);
+  assert.ok(row.savedEquivalents < 0);
+  assert.match(formatStatsRow(row), /too few runs per base so far/);
+});
+
+test('doctor judges a measurement against the configured bar', () => {
+  const e = setup();
+  const agy = (m: string | undefined) => doctor(e.home, Number(m)).modes.find((x) => x.engine === 'agy' && x.mode === 'prefix')?.state;
+  process.env.FABER_CACHE_MEASURED = measuredFile(e, {
+    agy: {
+      prefix: {
+        engineVersion: '1.5.20', date: '2026-11-29', model: 'm', tools: 'read-only', complete: true, needsWarmup: false,
+        build: { input: 20000, cacheWrite: 0, cacheRead: 0 }, warmup: null, fork: { cacheRead: 17000, tailWrite: 0 }, readShare: 0.85,
+      },
+    },
+  });
+  try {
+    assert.equal(agy('0.9'), 'no cache guarantee');
+    assert.equal(agy('0.8'), 'measured');
+  } finally {
+    delete process.env.FABER_CACHE_MEASURED;
+  }
 });
 
 function rec(over: Partial<RunRecord>): RunRecord {

@@ -102,6 +102,8 @@ Costs in input-token units: input 1, cache write (1-hour) 2, cache read 0.1. For
 
 The break-even count is the smallest `n` for which the base path costs at most 10% more than the no-base path; measured inputs per mode are in `data/measured-modes.json`.
 
+`src/cost.ts` holds the same weights (plus five-minute writes at 1.25 and output at 5) for `stats` (`FR-09.6`). Claude Code's reported `total_cost_usd` is a fresh session's own cost but, for a forked session, includes the parent's, so records keep it only for runs that resume nothing, and `stats` prices everything from tokens at the dollar rate those runs give. `bench/ab.mjs` measures the saving against fresh sessions directly (`bench/README.md`).
+
 ## 7. Testing
 
 `node:test` with a fake `claude` (`test/fake-claude.mjs`): it keeps sessions in a temp folder and reports cache reads from the shared prefix, with switches for failures, resume errors and delays. Tests cover the AC scenarios that do not need a real engine; the measurements (`FR-11`) run against the real CLI.

@@ -1,0 +1,327 @@
+{
+  "at": "2026-11-29T20:51:14.057Z",
+  "engine": "claude",
+  "engineVersion": "2.1.330",
+  "model": "haiku",
+  "mode": "default",
+  "order": "plain-first",
+  "tasks": 6,
+  "packetBytes": 45090,
+  "usdPerMillionInput": 0.1,
+  "plainPricedMinusReported": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "plain": {
+    "seconds": 22,
+    "ok": 6,
+    "tokens": {
+      "input": 12,
+      "cacheWrite": 127292,
+      "cacheRead": 64080,
+      "output": 1992
+    },
+    "steps": [
+      {
+        "kind": "run",
+        "ok": true,
+        "first": {
+          "input": 2,
+          "cacheWrite": 21220,
+          "cacheWrite1h": 21220,
+          "cacheRead": 10680,
+          "output": 7
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 21220,
+          "cacheWrite1h": 21220,
+          "cacheRead": 10680,
+          "output": 396
+        },
+        "reportedUsd": 0.004549,
+        "costUsd": 0.004549
+      },
+      {
+        "kind": "run",
+        "ok": true,
+        "first": {
+          "input": 2,
+          "cacheWrite": 21215,
+          "cacheWrite1h": 21215,
+          "cacheRead": 10680,
+          "output": 8
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 21215,
+          "cacheWrite1h": 21215,
+          "cacheRead": 10680,
+          "output": 282
+        },
+        "reportedUsd": 0.004491,
+        "costUsd": 0.004491
+      },
+      {
+        "kind": "run",
+        "ok": true,
+        "first": {
+          "input": 2,
+          "cacheWrite": 21212,
+          "cacheWrite1h": 21212,
+          "cacheRead": 10680,
+          "output": 7
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 21212,
+          "cacheWrite1h": 21212,
+          "cacheRead": 10680,
+          "output": 642
+        },
+        "reportedUsd": 0.0046704,
+        "costUsd": 0.00467
+      },
+      {
+        "kind": "run",
+        "ok": true,
+        "first": {
+          "input": 2,
+          "cacheWrite": 21213,
+          "cacheWrite1h": 21213,
+          "cacheRead": 10680,
+          "output": 6
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 21213,
+          "cacheWrite1h": 21213,
+          "cacheRead": 10680,
+          "output": 258
+        },
+        "reportedUsd": 0.0044786,
+        "costUsd": 0.004479
+      },
+      {
+        "kind": "run",
+        "ok": true,
+        "first": {
+          "input": 2,
+          "cacheWrite": 21217,
+          "cacheWrite1h": 21217,
+          "cacheRead": 10680,
+          "output": 7
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 21217,
+          "cacheWrite1h": 21217,
+          "cacheRead": 10680,
+          "output": 158
+        },
+        "reportedUsd": 0.004429400000000001,
+        "costUsd": 0.004429
+      },
+      {
+        "kind": "run",
+        "ok": true,
+        "first": {
+          "input": 2,
+          "cacheWrite": 21215,
+          "cacheWrite1h": 21215,
+          "cacheRead": 10680,
+          "output": 6
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 21215,
+          "cacheWrite1h": 21215,
+          "cacheRead": 10680,
+          "output": 256
+        },
+        "reportedUsd": 0.004478,
+        "costUsd": 0.004478
+      }
+    ],
+    "costUsd": 0.027096
+  },
+  "cache": {
+    "seconds": 24,
+    "ok": 6,
+    "tokens": {
+      "input": 16,
+      "cacheWrite": 23723,
+      "cacheRead": 236198,
+      "output": 1051
+    },
+    "steps": [
+      {
+        "kind": "build",
+        "readShare": null,
+        "first": {
+          "input": 2,
+          "cacheWrite": 21194,
+          "cacheWrite1h": 21194,
+          "cacheRead": 10680,
+          "output": 5
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 21194,
+          "cacheWrite1h": 21194,
+          "cacheRead": 10680,
+          "output": 66
+        },
+        "reportedUsd": 0.0043788,
+        "costUsd": 0.004379
+      },
+      {
+        "kind": "warmup",
+        "readShare": null,
+        "first": {
+          "input": 2,
+          "cacheWrite": 400,
+          "cacheWrite1h": 400,
+          "cacheRead": 31874,
+          "output": 4
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 400,
+          "cacheWrite1h": 400,
+          "cacheRead": 31874,
+          "output": 4
+        },
+        "reportedUsd": null,
+        "costUsd": 0.000401
+      },
+      {
+        "kind": "run",
+        "readShare": 1,
+        "first": {
+          "input": 2,
+          "cacheWrite": 362,
+          "cacheWrite1h": 362,
+          "cacheRead": 32274,
+          "output": 8
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 362,
+          "cacheWrite1h": 362,
+          "cacheRead": 32274,
+          "output": 132
+        },
+        "reportedUsd": null,
+        "costUsd": 0.000461
+      },
+      {
+        "kind": "run",
+        "readShare": 1,
+        "first": {
+          "input": 2,
+          "cacheWrite": 349,
+          "cacheWrite1h": 349,
+          "cacheRead": 32274,
+          "output": 8
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 349,
+          "cacheWrite1h": 349,
+          "cacheRead": 32274,
+          "output": 95
+        },
+        "reportedUsd": null,
+        "costUsd": 0.00044
+      },
+      {
+        "kind": "run",
+        "readShare": 1,
+        "first": {
+          "input": 2,
+          "cacheWrite": 356,
+          "cacheWrite1h": 356,
+          "cacheRead": 32274,
+          "output": 2
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 356,
+          "cacheWrite1h": 356,
+          "cacheRead": 32274,
+          "output": 376
+        },
+        "reportedUsd": null,
+        "costUsd": 0.000582
+      },
+      {
+        "kind": "run",
+        "readShare": 1,
+        "first": {
+          "input": 2,
+          "cacheWrite": 353,
+          "cacheWrite1h": 353,
+          "cacheRead": 32274,
+          "output": 2
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 353,
+          "cacheWrite1h": 353,
+          "cacheRead": 32274,
+          "output": 260
+        },
+        "reportedUsd": null,
+        "costUsd": 0.000524
+      },
+      {
+        "kind": "run",
+        "readShare": 1,
+        "first": {
+          "input": 2,
+          "cacheWrite": 356,
+          "cacheWrite1h": 356,
+          "cacheRead": 32274,
+          "output": 3
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 356,
+          "cacheWrite1h": 356,
+          "cacheRead": 32274,
+          "output": 54
+        },
+        "reportedUsd": null,
+        "costUsd": 0.000421
+      },
+      {
+        "kind": "run",
+        "readShare": 1,
+        "first": {
+          "input": 2,
+          "cacheWrite": 353,
+          "cacheWrite1h": 353,
+          "cacheRead": 32274,
+          "output": 8
+        },
+        "total": {
+          "input": 2,
+          "cacheWrite": 353,
+          "cacheWrite1h": 353,
+          "cacheRead": 32274,
+          "output": 64
+        },
+        "reportedUsd": null,
+        "costUsd": 0.000426
+      }
+    ],
+    "costUsd": 0.007634
+  },
+  "savedUsd": 0.019462,
+  "savedShare": 0.718
+}
