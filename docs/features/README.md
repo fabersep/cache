@@ -2,4 +2,4 @@
 
 | # | Feature | PRD | Acceptance Criteria | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `01` | Shared Base Sessions | [prd.md](01-shared-base-sessions/prd.md) | [acceptance_criteria.md](01-shared-base-sessions/acceptance_criteria.md) | `Approved` (2026-11-29) |
+| `01` | Shared Base Sessions | [prd.md](01-shared-base-sessions/prd.md) | [acceptance_criteria.md](01-shared-base-sessions/acceptance_criteria.md) | `Approved` (2026-11-29); v0.1 Claude Code adapter built, measurements pending |

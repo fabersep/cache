@@ -2,7 +2,7 @@
 id: research.engine-cache-facts.2026-11-28
 type: research
 status: draft
-last_updated: 2026-11-28
+last_updated: 2026-11-29
 ---
 
 # Engine cache and fork facts (2026-11-28)
@@ -42,6 +42,18 @@ Setup: `claude -p --model haiku --output-format json --setting-sources "" --syst
 | Fork of fork 1 | 658 | 13,533 | 100% |
 
 The same pattern as the default-prompt mode, with a much smaller gap: about 650 tokens of the base's tail are rewritten by each direct fork, against about 12K in default-prompt mode. Fixed-prompt mode passes the 90% bar without a warm-up.
+
+## 1c. First runs of the v0.1 CLI (2026-11-29)
+
+Claude Code `2.1.330`, haiku, this repo as the project, packet = entry file, master PRD and feature 01 PRD. One run each, not the `FR-11` measurement:
+
+| Run | First request: cache read / write | Read share |
+| :--- | ---: | ---: |
+| Fixed-prompt, read-only, two forks of the base | 16,019 / 999 | 96.1% |
+| Default-prompt, read-only profile, fork of the warm-up | 28,290 / 333 | 100% |
+| Default-prompt, all tools: warm-up fork of the base | 48,878 / 339 | — |
+
+The last line differs from §1: this time the warm-up read the base's own first request almost whole (339 tokens rewritten, against about 12K on 2026-11-28). The cause of the earlier gap stays `UNKNOWN` (`OQ-07`); the warm-up is kept until `FR-11` measures it again.
 
 ## 2. Claude Code, from `claude --help` (2.1.330)
 

@@ -16,63 +16,63 @@ last_updated: 2026-11-29
 
 | Scenario ID | Requirement | Group | Summary | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `AC-01` | `FR-01`, `FR-12` | Happy Path | Same inputs give the same key | `Pending` |
-| `AC-02` | `FR-01` | Edge Case | A changed packet file gives a new key | `Pending` |
-| `AC-03` | `FR-01` | Edge Case | A new engine version gives a new key | `Pending` |
-| `AC-04` | `FR-01`, `FR-10` | Error Handling | A packet with a secret is refused before sending | `Pending` |
-| `AC-05` | `FR-01` | Error Handling | An oversized packet is refused with sizes per file | `Pending` |
-| `AC-06` | `FR-01` | Edge Case | Two tool profiles of one project are two bases | `Pending` |
-| `AC-07` | `FR-01` | Error Handling | Default-prompt mode is refused without the per-machine-sections setting | `Pending` |
-| `AC-08` | `FR-02` | Happy Path | A default-prompt build has a warm session | `Pending` |
-| `AC-09` | `FR-02` | Happy Path | A headless run uses fixed-prompt mode with no warm session | `Pending` |
-| `AC-10` | `FR-02`, `FR-05` | Happy Path | A task on a fresh base reads at least 90% | `Pending` |
-| `AC-11` | `FR-02`, `FR-09` | Happy Path | A build records base and warm-up costs | `Pending` |
-| `AC-12` | `FR-03` | Edge Case | Two callers on a missing base build it once | `Pending` |
-| `AC-13` | `FR-03` | Error Handling | A failed warm-up is retried on the same base | `Pending` |
-| `AC-14` | `FR-03`, `FR-05` | Happy Path | A fan-out warms first, then every fork reads at least 90% | `Pending` |
-| `AC-15` | `FR-03` | Edge Case | A lock left by a dead process is taken over | `Pending` |
-| `AC-16` | `FR-03` | Edge Case | A session the engine cannot resume means a rebuild | `Pending` |
-| `AC-17` | `FR-04` | Happy Path | A fork within the lifetime reuses the base | `Pending` |
-| `AC-18` | `FR-04` | Edge Case | A base inside the safety margin is rebuilt once | `Pending` |
-| `AC-19` | `FR-04` | Edge Case | Fewer uses than break-even run without a base | `Pending` |
-| `AC-20` | `FR-04` | Happy Path | `warm` builds ahead of a batch and leaves no timer | `Pending` |
-| `AC-21` | `FR-05` | Happy Path | A headless fork runs read-only by default | `Pending` |
-| `AC-22` | `FR-05` | Error Handling | An engine error is reported and the base stays good | `Pending` |
-| `AC-23` | `FR-05`, `FR-09` | Edge Case | A low read share is a cache miss, not a failure | `Pending` |
-| `AC-24` | `FR-06` | Happy Path | `open --print` gives the interactive fork command | `Pending` |
+| `AC-01` | `FR-01`, `FR-12` | Happy Path | Same inputs give the same key | `Passing` (test) |
+| `AC-02` | `FR-01` | Edge Case | A changed packet file gives a new key | `Passing` (test) |
+| `AC-03` | `FR-01` | Edge Case | A new engine version gives a new key | `Passing` (test) |
+| `AC-04` | `FR-01`, `FR-10` | Error Handling | A packet with a secret is refused before sending | `Passing` (test) |
+| `AC-05` | `FR-01` | Error Handling | An oversized packet is refused with sizes per file | `Passing` (test) |
+| `AC-06` | `FR-01` | Edge Case | Two tool profiles of one project are two bases | `Passing` (test) |
+| `AC-07` | `FR-01` | Error Handling | Default-prompt mode is refused without the per-machine-sections setting | `Passing` (test) |
+| `AC-08` | `FR-02` | Happy Path | A default-prompt build has a warm session | `Passing` (test) |
+| `AC-09` | `FR-02` | Happy Path | A headless run uses fixed-prompt mode with no warm session | `Passing` (test) |
+| `AC-10` | `FR-02`, `FR-05` | Happy Path | A task on a fresh base reads at least 90% | `Passing` (test) |
+| `AC-11` | `FR-02`, `FR-09` | Happy Path | A build records base and warm-up costs | `Passing` (test) |
+| `AC-12` | `FR-03` | Edge Case | Two callers on a missing base build it once | `Passing` (test) |
+| `AC-13` | `FR-03` | Error Handling | A failed warm-up is retried on the same base | `Passing` (test) |
+| `AC-14` | `FR-03`, `FR-05` | Happy Path | A fan-out warms first, then every fork reads at least 90% | `Passing` (test) |
+| `AC-15` | `FR-03` | Edge Case | A lock left by a dead process is taken over | `Passing` (test) |
+| `AC-16` | `FR-03` | Edge Case | A session the engine cannot resume means a rebuild | `Passing` (test) |
+| `AC-17` | `FR-04` | Happy Path | A fork within the lifetime reuses the base | `Passing` (test) |
+| `AC-18` | `FR-04` | Edge Case | A base inside the safety margin is rebuilt once | `Passing` (test) |
+| `AC-19` | `FR-04` | Edge Case | Fewer uses than break-even run without a base | `Passing` (test) |
+| `AC-20` | `FR-04` | Happy Path | `warm` builds ahead of a batch and leaves no timer | `Passing` (test) |
+| `AC-21` | `FR-05` | Happy Path | A headless fork runs read-only by default | `Passing` (test) |
+| `AC-22` | `FR-05` | Error Handling | An engine error is reported and the base stays good | `Passing` (test) |
+| `AC-23` | `FR-05`, `FR-09` | Edge Case | A low read share is a cache miss, not a failure | `Passing` (test) |
+| `AC-24` | `FR-06` | Happy Path | `open --print` gives the interactive fork command | `Passing` (test) |
 | `AC-25` | `FR-06`, `FR-11` | Happy Path | An interactive fork's first request reads at least 90% (manual measurement) | `Pending` |
 | `AC-26` | `FR-07` | Happy Path | agy runs in prefix mode with the packet first and no base | `Pending` |
 | `AC-27` | `FR-07` | Edge Case | An unmeasured agy mode promises no saving | `Pending` |
-| `AC-28` | `FR-07` | Error Handling | A missing or logged-out engine is named by `doctor` | `Pending` |
+| `AC-28` | `FR-07` | Error Handling | A missing or logged-out engine is named by `doctor` | `Passing` (test) |
 | `AC-29` | `FR-07` | Happy Path | Codex forks when its CLI allows it, else prefix mode | `Pending` |
 | `AC-30` | `FR-08` | Happy Path | Claude Code lists the four MCP tools | `Pending` |
-| `AC-31` | `FR-08` | Happy Path | `cache_run` returns replies and records | `Pending` |
-| `AC-32` | `FR-08` | Edge Case | `cache_run` from inside a fork is refused | `Pending` |
-| `AC-33` | `FR-08`, `FR-10` | Edge Case | `cache_run` stays read-only whatever the project's config | `Pending` |
-| `AC-34` | `FR-08` | Error Handling | A timed-out `cache_run` stops its child processes | `Pending` |
-| `AC-35` | `FR-08` | Edge Case | Calling every MCP tool deletes nothing | `Pending` |
-| `AC-36` | `FR-09` | Happy Path | Every build, warm-up and run writes one record line | `Pending` |
-| `AC-37` | `FR-09` | Edge Case | A multi-turn fork's read share comes from its first request | `Pending` |
-| `AC-38` | `FR-09` | Happy Path | `stats` shows read share, base and warm-up costs, and tokens saved | `Pending` |
-| `AC-39` | `FR-09` | Edge Case | `doctor` names what differs for a cache miss | `Pending` |
-| `AC-40` | `FR-09` | Edge Case | Hook output at fork time is counted as the fork's own tokens | `Pending` |
-| `AC-41` | `FR-10` | Edge Case | No permission bypass for a headless fork unless configured | `Pending` |
-| `AC-42` | `FR-10` | Edge Case | No file is written inside a git checkout | `Pending` |
-| `AC-43` | `FR-11` | Happy Path | An unmeasured mode is listed as unmeasured | `Pending` |
-| `AC-44` | `FR-11` | Happy Path | A measurement sets the mode's warm-up flag and break-even count | `Pending` |
-| `AC-45` | `FR-01`, `FR-10` | Error Handling | A packet with a machine-specific path is refused | `Pending` |
-| `AC-46` | `FR-03` | Error Handling | Two failed warm-ups leave nothing registered and the task runs with no base | `Pending` |
-| `AC-47` | `FR-03` | Edge Case | A lock wait that times out runs the task with no base | `Pending` |
-| `AC-48` | `FR-04` | Edge Case | With no expected uses and break-even above 1, the second call builds the base | `Pending` |
-| `AC-58` | `FR-04` | Happy Path | With no expected uses and break-even of 1, the first call builds the base | `Pending` |
-| `AC-49` | `FR-06` | Happy Path | Launching `open` updates the last read time and writes an open record | `Pending` |
-| `AC-50` | `FR-06` | Error Handling | `open` with an engine that cannot fork is refused | `Pending` |
-| `AC-51` | `FR-08` | Error Handling | A `cache_run` over the task limit is refused whole | `Pending` |
-| `AC-52` | `FR-09` | Edge Case | A run with no base is never flagged as a cache miss | `Pending` |
-| `AC-53` | `FR-09` | Edge Case | A fixed-prompt fork's read share uses the base's first request | `Pending` |
+| `AC-31` | `FR-08` | Happy Path | `cache_run` returns replies and records | `Passing` (test) |
+| `AC-32` | `FR-08` | Edge Case | `cache_run` from inside a fork is refused | `Passing` (test) |
+| `AC-33` | `FR-08`, `FR-10` | Edge Case | `cache_run` stays read-only whatever the project's config | `Passing` (test) |
+| `AC-34` | `FR-08` | Error Handling | A timed-out `cache_run` stops its child processes | `Passing` (test) |
+| `AC-35` | `FR-08` | Edge Case | Calling every MCP tool deletes nothing | `Passing` (test) |
+| `AC-36` | `FR-09` | Happy Path | Every build, warm-up and run writes one record line | `Passing` (test) |
+| `AC-37` | `FR-09` | Edge Case | A multi-turn fork's read share comes from its first request | `Passing` (test) |
+| `AC-38` | `FR-09` | Happy Path | `stats` shows read share, base and warm-up costs, and tokens saved | `Passing` (test) |
+| `AC-39` | `FR-09` | Edge Case | `doctor` names what differs for a cache miss | `Passing` (test) |
+| `AC-40` | `FR-09` | Edge Case | Hook output at fork time is counted as the fork's own tokens | `Passing` (test) |
+| `AC-41` | `FR-10` | Edge Case | No permission bypass for a headless fork unless configured | `Passing` (test) |
+| `AC-42` | `FR-10` | Edge Case | No file is written inside a git checkout | `Passing` (test) |
+| `AC-43` | `FR-11` | Happy Path | An unmeasured mode is listed as unmeasured | `Passing` (test) |
+| `AC-44` | `FR-11` | Happy Path | A measurement sets the mode's warm-up flag and break-even count | `Passing` (test) |
+| `AC-45` | `FR-01`, `FR-10` | Error Handling | A packet with a machine-specific path is refused | `Passing` (test) |
+| `AC-46` | `FR-03` | Error Handling | Two failed warm-ups leave nothing registered and the task runs with no base | `Passing` (test) |
+| `AC-47` | `FR-03` | Edge Case | A lock wait that times out runs the task with no base | `Passing` (test) |
+| `AC-48` | `FR-04` | Edge Case | With no expected uses and break-even above 1, the second call builds the base | `Passing` (test) |
+| `AC-58` | `FR-04` | Happy Path | With no expected uses and break-even of 1, the first call builds the base | `Passing` (test) |
+| `AC-49` | `FR-06` | Happy Path | Launching `open` updates the last read time and writes an open record | `Passing` (test) |
+| `AC-50` | `FR-06` | Error Handling | `open` with an engine that cannot fork is refused | `Passing` (test) |
+| `AC-51` | `FR-08` | Error Handling | A `cache_run` over the task limit is refused whole | `Passing` (test) |
+| `AC-52` | `FR-09` | Edge Case | A run with no base is never flagged as a cache miss | `Passing` (test) |
+| `AC-53` | `FR-09` | Edge Case | A fixed-prompt fork's read share uses the base's first request | `Passing` (test) |
 | `AC-54` | `FR-08` | Happy Path | Antigravity lists the four MCP tools | `Pending` |
 | `AC-55` | `FR-08` | Happy Path | Codex lists the four MCP tools (v0.2) | `Pending` |
-| `AC-56` | `FR-11` | Edge Case | A new engine version whose forks miss the bar marks the mode "re-check" | `Pending` |
+| `AC-56` | `FR-11` | Edge Case | A new engine version whose forks miss the bar marks the mode "re-check" | `Passing` (test) |
 | `AC-57` | `FR-11` | Happy Path | The agy measurement runs three times and records the later two | `Pending` |
 
 ---
@@ -326,7 +326,7 @@ last_updated: 2026-11-29
 #### Scenario AC-44: Measurement sets the flags
 - **GIVEN:** a recorded measurement of a mode whose direct forks read 95% and whose forks of a fork read 100%
 - **WHEN:** `faber-cache doctor` runs
-- **THEN:** it shows the mode with "needs warm-up: no" and a break-even count that is a whole number of at least 2
+- **THEN:** it shows the mode with "needs warm-up: no" and a whole-number break-even count computed from the measured costs (1 for the fixed-prompt mode measured 2026-11-28, as `FR-04.4` and `AC-58` state)
 
 ### Group K: Added in spec review
 
