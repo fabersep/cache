@@ -1,5 +1,6 @@
 import { readRecords, RunRecord } from './records.js';
 import { resolveProject } from './config.js';
+import { forkSaving, inputEquivalents, usdPerEquivalent } from './cost.js';
 
 export interface StatsRow {
   project: string;
@@ -16,6 +17,15 @@ export interface StatsRow {
   warmupCacheWrite: number;
   /** Stable-part tokens read from cache instead of sent fresh (FR-09.3). */
   savedTokens: number;
+  /** What the group cost, in input-token equivalents: builds, warm-ups and runs. */
+  paidEquivalents: number;
+  /** Conservative saving against sending the context fresh to every run, net of builds and warm-ups. */
+  savedEquivalents: number;
+  /** savedEquivalents / (paid + saved); null with no fork. */
+  savedShare: number | null;
+  /** Dollars, priced from the engine's own cost of the runs that resume nothing; null when unknown. */
+  paidUsd: number | null;
+  savedUsd: number | null;
 }
 
 export function computeStats(home: string, opts: { project?: string; since?: string } = {}): StatsRow[] {
@@ -38,6 +48,11 @@ export function computeStats(home: string, opts: { project?: string; since?: str
     const builds = list.filter((r) => r.kind === 'build' && r.outcome === 'ok');
     const warmups = list.filter((r) => r.kind === 'warmup');
     const head = list[0];
+    const paid = list.reduce((n, r) => n + inputEquivalents(r.total), 0);
+    const overhead = [...builds, ...warmups].reduce((n, r) => n + inputEquivalents(r.total), 0);
+    const forks = runs.filter((r) => r.base === 'with-base' && r.outcome === 'ok');
+    const saved = forks.length ? forks.reduce((n, r) => n + forkSaving(r), 0) - overhead : 0;
+    const rate = usdPerEquivalent(list);
     rows.push({
       project: head.project,
       profile: head.profile,
@@ -52,6 +67,11 @@ export function computeStats(home: string, opts: { project?: string; since?: str
       warmups: warmups.length,
       warmupCacheWrite: warmups.reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
       savedTokens: withBase.reduce((n, r) => n + (r.first?.cacheRead ?? 0), 0),
+      paidEquivalents: Math.round(paid),
+      savedEquivalents: Math.round(saved),
+      savedShare: forks.length && paid + saved > 0 ? round3(saved / (paid + saved)) : null,
+      paidUsd: rate === null ? null : round4(paid * rate),
+      savedUsd: rate === null || !forks.length ? null : round4(saved * rate),
     });
   }
   return rows.sort((a, b) => a.project.localeCompare(b.project) || a.profile.localeCompare(b.profile));
@@ -59,4 +79,41 @@ export function computeStats(home: string, opts: { project?: string; since?: str
 
 function round3(x: number): number {
   return Math.round(x * 1000) / 1000;
+}
+
+function round4(x: number): number {
+  return Math.round(x * 10000) / 10000;
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+function short(n: number): string {
+  return n >= 10_000 ? `${Math.round(n / 1000)}K` : String(Math.round(n));
+}
+
+function dollars(n: number): string {
+  return `$${n.toFixed(Math.abs(n) < 1 ? 4 : 2)}`;
+}
+
+/** The plain-language stats block for one project, profile, engine and mode. */
+export function formatStatsRow(r: StatsRow): string {
+  const share = r.meanReadShare === null ? 'n/a' : `${Math.round(r.meanReadShare * 100)}%`;
+  const lines = [
+    `${r.project}  (${r.engine}, ${r.mode} mode, ${r.profile} profile)`,
+    `  runs:   ${r.runs}, ${r.runsWithBase} of them started from the warm base; ${plural(r.builds, 'base build')}, ${plural(r.warmups, 'warm-up')}`,
+    `  cache:  on average a run read ${share} of its project context from cache` +
+      (r.underBar ? `; ${r.underBar} read less than expected (faber-cache doctor says why)` : ''),
+  ];
+  const paid = r.paidUsd === null ? `${short(r.paidEquivalents)} input-token equivalents` : dollars(r.paidUsd);
+  if (r.savedShare === null) {
+    lines.push(`  cost:   paid ${paid}; no run has started from a base yet, so nothing saved`);
+  } else if (r.savedEquivalents <= 0) {
+    lines.push(`  cost:   paid ${paid}; too few runs per base so far to pay back building it`);
+  } else {
+    const saved = r.savedUsd === null ? `${short(r.savedEquivalents)} input-token equivalents` : dollars(r.savedUsd);
+    lines.push(`  saved:  at least ${saved} (${Math.round(r.savedShare * 100)}%) against sending the context fresh to every run; paid ${paid}`);
+  }
+  return lines.join('\n');
 }

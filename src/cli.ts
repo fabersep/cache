@@ -9,7 +9,7 @@ import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
 import { Mode, claudeStatus } from './engines/claude.js';
 import { serveStdio } from './mcp.js';
 import { PacketError } from './packet.js';
-import { computeStats } from './stats.js';
+import { computeStats, formatStatsRow } from './stats.js';
 import { getPackageVersion } from './version.js';
 
 const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a warm prompt cache
@@ -173,12 +173,7 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       if (!rows.length) console.log('no records');
-      for (const r of rows) {
-        console.log(
-          `${r.project}  ${r.engine} ${r.mode}/${r.profile}: ${r.runs} runs (${r.runsWithBase} on a base), mean read share ${pct(r.meanReadShare)}, ${r.underBar} under the bar; ` +
-            `${r.builds} builds (${r.buildCacheWrite} written), ${r.warmups} warm-ups (${r.warmupCacheWrite} written); ${r.savedTokens} stable-part tokens read from cache`,
-        );
-      }
+      console.log(rows.map(formatStatsRow).join('\n\n'));
       return 0;
     }
     case 'doctor': {

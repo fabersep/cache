@@ -295,6 +295,7 @@ last_updated: 2026-11-29
 - **GIVEN:** records of one build, one warm-up and five runs on one base
 - **WHEN:** `faber-cache stats --project .` runs
 - **THEN:** it shows five runs, their mean read share, the base and warm-up costs, and the stable-part tokens read from cache instead of sent fresh
+- **AND:** it shows what was paid and an "at least" saving against fresh sessions, as a share, in dollars when a run that resumes nothing reported its cost, or says the base has not paid back yet (`FR-09.6`)
 
 #### Scenario AC-39: Doctor explains a miss
 - **GIVEN:** a flagged cache miss whose run used a different tool set from its base

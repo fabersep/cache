@@ -6,6 +6,8 @@ export type RecordKind = 'build' | 'warmup' | 'run' | 'open';
 export interface Usage {
   input: number;
   cacheWrite: number;
+  /** The part of cacheWrite written with the one-hour lifetime, when the engine says. */
+  cacheWrite1h?: number;
   cacheRead: number;
   output: number;
 }
@@ -32,6 +34,11 @@ export interface RunRecord {
   total: Usage | null;
   refPrefix: number | null;
   readShare: number | null;
+  /**
+   * The run's cost as the engine reports it (US dollars). Kept only for runs that resume nothing
+   * (builds, runs with no base): Claude Code adds the parent session's cost to a fork's total.
+   */
+  costUsd?: number | null;
   /** The fork's own tokens: input + cache write of its first request (FR-09.5). */
   ownTokens: number | null;
   cacheMiss: boolean;

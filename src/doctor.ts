@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { agyStatus, agyVersion, UNVERIFIED_MESSAGE } from './engines/agy.js';
 import { claudeStatus, claudeVersion, EngineStatus, excludeDynamicOn } from './engines/claude.js';
+import { loadConfig } from './config.js';
 import { breakEven, loadMeasured, major } from './measured.js';
 import { readRecords, RunRecord } from './records.js';
 
@@ -74,7 +75,7 @@ function explainMiss(miss: RunRecord, all: RunRecord[]): string[] {
   return differs;
 }
 
-export function doctor(home: string): DoctorReport {
+export function doctor(home: string, bar = loadConfig(home).bar): DoctorReport {
   const claude = claudeStatus();
   const agy = agyStatus();
   const engines = [claude, agy, otherEngine('codex', process.env.FABER_CACHE_CODEX_BIN || 'codex')];
@@ -87,7 +88,7 @@ export function doctor(home: string): DoctorReport {
   const modes: ModeReport[] = MODES.map(({ engine, mode, note }) => {
     const m = measured[engine]?.[mode];
     if (!m) return { engine, mode, state: 'unmeasured', needsWarmup: null, breakEven: null, measuredOn: null, note };
-    let state: ModeReport['state'] = m.complete ? (m.readShare < 0.9 ? 'no cache guarantee' : 'measured') : 'partly measured';
+    let state: ModeReport['state'] = m.complete ? (m.readShare < bar ? 'no cache guarantee' : 'measured') : 'partly measured';
     let why = m.note ?? note;
     const current = currentByEngine[engine] ?? null;
     const missOnNewVersion = records.some(

@@ -22,6 +22,8 @@ export interface EngineRun {
   first: Usage | null;
   total: Usage | null;
   turns: number;
+  /** The run's cost as the engine reports it, in US dollars; for a fork it includes the parent's cost. */
+  costUsd?: number | null;
   ok: boolean;
   error?: string;
   resumeError: boolean;
@@ -150,6 +152,9 @@ function usageOf(u: Record<string, unknown> | undefined): Usage | null {
   return {
     input: Number(u.input_tokens ?? 0),
     cacheWrite: Number(u.cache_creation_input_tokens ?? 0),
+    ...(typeof (u.cache_creation as Record<string, unknown> | undefined)?.ephemeral_1h_input_tokens === 'number'
+      ? { cacheWrite1h: Number((u.cache_creation as Record<string, unknown>).ephemeral_1h_input_tokens) }
+      : {}),
     cacheRead: Number(u.cache_read_input_tokens ?? 0),
     output: Number(u.output_tokens ?? 0),
   };
@@ -235,6 +240,7 @@ export function runClaude(opts: RunOptions): Promise<EngineRun> {
         first,
         total: usageOf(r?.usage as Record<string, unknown> | undefined),
         turns,
+        costUsd: typeof r?.total_cost_usd === 'number' ? (r.total_cost_usd as number) : null,
         ok: !isError,
         error: isError ? message.slice(0, 2000) : undefined,
         resumeError: /no conversation found/i.test(`${errors} ${stderr}`),
