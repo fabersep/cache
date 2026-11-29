@@ -1,0 +1,73 @@
+---
+id: research.engine-cache-facts.2026-11-28
+type: research
+status: draft
+last_updated: 2026-11-28
+---
+
+# Engine cache and fork facts (2026-11-28)
+
+What the specs in this repo rest on: measured on a developer's Mac or read from engine help and docs. Anything not checked is marked `UNKNOWN`.
+
+## 1. Measured: Claude Code with its default system prompt (2026-11-28)
+
+Setup: Claude Code `2.1.330`, `claude -p --model haiku --output-format json`, a real project repository as the working folder, a full personal setup (all tools, MCP servers, hooks, `excludeDynamicSystemPromptSections: true`). A base session got one short message; forks used `--resume <id> --fork-session`.
+
+| Request | Cache write | Cache read | Read share of the prefix |
+| :--- | ---: | ---: | ---: |
+| Base, first request | 22,082 (1-hour entry) | 18,681 | — (18.7K came from earlier sessions: system prompt and tools) |
+| Fork 1 and fork 2 of the base, started in parallel | 12,654 / 12,577 | 28,543 | 70% |
+| Fork 3 of the base, later | 12,578 | 28,543 | 70% |
+| Fork 4 of the base, from another project's folder | 12,795 | 28,543 | 70% |
+| Plain resume of the base (no fork) | 12,266 | 28,543 | 70% |
+| **Fork 5 and fork 6 of fork 3** | **700 / 704** | **40,782** | **98%** |
+
+Findings:
+
+1. **A base's own first request is never fully reused.** Every resume or fork of the base read 28.5K and rewrote about 12.3K. The logged system prompt, tools and message blocks were identical between base and forks (same request shape hash, same message blobs), so the difference sits in how the first request is sent compared with a resumed one; the exact cause is `UNKNOWN`.
+2. **A fork of a resumed session is fully reused.** Forks of fork 3 read 40,782 tokens and wrote only their own message. So the working chain is **base → one warm-up fork → every task forks the warm-up**, paying the 12K gap once instead of once per task.
+3. **Parallel forks started before the warm-up each pay the gap** (forks 1 and 2 both wrote 12.6K). Warm first, then fan out.
+4. **The working folder does not break the cache** (fork 4 ran from another project and read the same 28.5K), with `excludeDynamicSystemPromptSections` on.
+5. **The default system prompt and the full tool set fork fine.** An earlier prototype measurement (2026-11-24) used a fixed `--system-prompt`, no tools and an empty folder: forks read 97.6% at 1, 10 and 70 minutes, and the cache lived 1 hour. Both setups work; the default one needs the warm-up fork.
+6. Things added at fork time come after the base and cost only their own tokens: a `SessionStart` hook's output (`SessionStart:fork`), the new session's scratchpad path, the new user message.
+
+## 1b. Measured: Claude Code fixed-prompt mode with read-only tools (2026-11-28)
+
+Setup: `claude -p --model haiku --output-format json --setting-sources "" --system-prompt "<fixed>" --tools "Read,Glob,Grep"`, run in this repo's folder, packet = this repo's master PRD + feature 01 PRD on standard input (about 13.5K tokens).
+
+| Request | Cache write | Cache read | Read share |
+| :--- | ---: | ---: | ---: |
+| Base | 13,519 | 0 | — |
+| Fork 1 and fork 2 of the base | 983 / 985 | 12,870 | 95.2% |
+| Fork of fork 1 | 658 | 13,533 | 100% |
+
+The same pattern as the default-prompt mode, with a much smaller gap: about 650 tokens of the base's tail are rewritten by each direct fork, against about 12K in default-prompt mode. Fixed-prompt mode passes the 90% bar without a warm-up.
+
+## 2. Claude Code, from `claude --help` (2.1.330)
+
+- `-r, --resume [value]` resumes by session ID or name, `-c, --continue` the most recent; `--fork-session` gives the resumed conversation a new session ID ("use with --resume or --continue"). Both work interactively, not only with `-p`.
+- `--system-prompt-snapshot on|off` (default on): the system prompt is rendered on the first request and "every later request and resume sends the record as-is, even when a later launch passes different text, until the conversation is compacted." This is why a fork keeps the base's system prompt.
+- `--exclude-dynamic-system-prompt-sections` moves cwd, env info, memory paths and git status into the first user message (only with the default system prompt). The settings key `excludeDynamicSystemPromptSections` does the same machine-wide.
+- `--session-id <uuid>`, `--setting-sources`, `--tools`, `--system-prompt`, `--agents <json-or-file>` exist.
+- Anthropic prompt cache: keyed by the exact prefix (tools, system, messages) per model and account, not per session; 5-minute or 1-hour entries (the `-p` runs above wrote 1-hour entries); a read restarts the timer.
+- Subagents (the Agent tool): a `fork` subagent inherits the parent's whole context; a named subagent starts its own conversation from its definition. Whether two spawns of the same named subagent share a cached prefix, and with which lifetime, is `UNKNOWN` (to measure, `OQ-03` in feature 01).
+
+## 3. Antigravity (`agy` 1.5.19), from `agy --help`
+
+- `--conversation <id>` (aliases `-r`, `--resume`) resumes a conversation; `-c, --continue` the most recent; `agy conversations list|clean`. **No fork flag.** Resuming a shared base conversation would append to it, so it cannot serve many tasks.
+- `-p` print mode, `--input-format stream-json` (one NDJSON message per line on stdin), `--output-format json|stream-json`, `--settings <json>`, `acp` (Agent Client Protocol stdio server).
+- Gemini implicit caching: on by default for Gemini 2.5 and newer, automatic, keyed by an identical prefix; minimum prefix about 2,048 tokens on 2.5 models and 4,096 on 3.x and later (docs disagree across versions; `UNKNOWN` for the exact current value). Explicit context caching (`cachedContents`, default TTL 1 hour, billed for storage) is beta and, per the docs, not supported from Gemini 4 Argon on.
+- Earlier unattended agy run records already show large cache reads (0.5–2.8M cache reads on three tasks), so prefix caching does happen through agy. The lifetime seen in a multi-round discussion run: alive after a 7-minute gap, gone after 15 minutes (Gemini 3.8 Flash, 2026-11-24).
+
+## 4. Codex CLI (OpenAI) — not installed on the test machine
+
+- From OpenAI's CLI reference and mirrors: `codex fork` (picker), `codex fork --last`, `codex fork <session-id> "<prompt>"` copy a saved session's history into a new thread and leave the original untouched; `codex resume`, `codex resume --last`; `/fork` inside the TUI. Exact flags for non-interactive forks (`codex exec`) are `UNKNOWN` until checked on an installed CLI.
+- OpenAI prompt caching: automatic for prefixes from about 1,024 tokens; `prompt_cache_key` routes requests with the same key to the same cache; retention `in_memory` (minutes, up to an hour) or `24h` on newer models, with a newer `prompt_cache_options` block. Community reports show intermittent misses even with a stable prefix and key.
+
+## Sources
+
+- Claude Code: `claude --help` (2.1.330); measurement transcripts not kept; the earlier prototype's run records (private).
+- Antigravity: `agy --help` (1.5.19).
+- Gemini: [Context caching](https://ai.google.dev/gemini-api/docs/caching), [Gemini 2.5 implicit caching](https://developers.googleblog.com/en/gemini-2-5-models-now-support-implicit-caching/).
+- Codex: [Codex CLI reference](https://developers.openai.com/codex/cli/reference), [Session management in Codex CLI](https://codex.danielvaughan.com/2026/04/13/codex-cli-session-management-resume-fork-transcripts).
+- OpenAI: [Prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching), [Prompt Caching 201](https://developers.openai.com/cookbook/examples/prompt_caching_201).
