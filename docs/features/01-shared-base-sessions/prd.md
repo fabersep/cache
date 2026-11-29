@@ -142,6 +142,14 @@ Any caller asks for "a task on project P with engine E and tool profile T" and g
 4. `faber-cache stats` (`FR-09.3`).
 5. `faber-cache doctor`: engines installed and logged in, unmeasured or "re-check" modes, and the setting that differs for a flagged cache miss. The benchmark card is a later feature.
 6. `faber-cache mcp` (`FR-08`).
+7. `faber-cache model [<name>] [--project <p>] [--unset]` (`FR-13`).
+
+### FR-13: Model setting
+1. The model of a run is the `--model` flag, else the project's `model` in the config, else the global `model` (default `sonnet`).
+2. `faber-cache model` prints the global model, the project's model (if set) and the one in effect.
+3. `faber-cache model <name>` writes the global model; with `--project <p>` it writes that project's model; with `--unset` and `--project` it removes the project's model. `--unset` without `--project` is refused.
+4. `<name>` is an alias (`opus`, `sonnet`, `haiku`) or a full model ID: letters, digits, `.`, `-`, `_`, `[` and `]` only. Anything else is refused and nothing is written.
+5. A successful write says that each model has its own base, so the first `open` or `run` with a new model builds a new base.
 
 ---
 

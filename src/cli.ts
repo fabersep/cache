@@ -2,7 +2,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
-import { DEFAULT_PACKET, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
+import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
@@ -23,6 +23,7 @@ Usage (--project defaults to the current folder):
   faber-cache open [--project <dir>] [--engine e] [--model m] [--print]
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
   faber-cache doctor [--json]
+  faber-cache model [<name>] [--project <dir>] [--unset]
   faber-cache mcp
 
 Files live in ${'$'}FABER_CACHE_HOME (default ~/.faber/cache).`;
@@ -38,6 +39,7 @@ const OPTIONS = {
   'task-file': { type: 'string' },
   since: { type: 'string' },
   print: { type: 'boolean' },
+  unset: { type: 'boolean' },
   json: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
@@ -163,6 +165,28 @@ async function main(argv: string[]): Promise<number> {
       }
       if (!rows.length) console.log('no records');
       console.log(rows.map(formatStatsRow).join('\n\n'));
+      return 0;
+    }
+    case 'model': {
+      const config = loadConfig();
+      const dir = resolveProject(values.project ?? process.cwd());
+      const name = positionals[0];
+      if (values.unset) {
+        if (!values.project) throw new CacheError('--unset needs --project <dir>');
+        if (name) throw new CacheError('--unset takes no model name');
+        if (config.projects[dir]) delete config.projects[dir].model;
+        saveConfig(config);
+      } else if (name) {
+        if (!MODEL_NAME.test(name)) throw new CacheError(`"${name}" is not a model name (letters, digits, . - _ [ ] only)`);
+        if (values.project) config.projects[dir] = { ...config.projects[dir], model: name };
+        else config.model = name;
+        saveConfig(config);
+      }
+      const own = projectConfig(config, dir).model;
+      console.log(`global: ${config.model}`);
+      console.log(`project ${dir}: ${own ?? '(not set)'}`);
+      console.log(`in effect: ${own ?? config.model}`);
+      if (name || values.unset) console.log('Each model has its own base: the first open or run with a new model builds a new base, at full price.');
       return 0;
     }
     case 'doctor': {

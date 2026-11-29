@@ -65,6 +65,10 @@ last_updated: 2026-11-29
 | `AC-47` | `FR-03` | Edge Case | A lock wait that times out runs the task with no base | `Passing` (test) |
 | `AC-48` | `FR-04` | Edge Case | With no expected uses and break-even above 1, the second call builds the base | `Passing` (test) |
 | `AC-58` | `FR-04` | Happy Path | With no expected uses and break-even of 1, the first call builds the base | `Passing` (test) |
+| `AC-59` | `FR-13` | Happy Path | `model <name>` writes the global model and `model` shows the one in effect | `Passing` (test) |
+| `AC-60` | `FR-13` | Happy Path | `model <name> --project` writes only that project's model, which wins over the global one | `Passing` (test) |
+| `AC-61` | `FR-13` | Happy Path | `model --unset --project` removes the project's model | `Passing` (test) |
+| `AC-62` | `FR-13` | Error Handling | A name with illegal characters, or `--unset` without `--project`, is refused and nothing is written | `Passing` (test) |
 | `AC-49` | `FR-06` | Happy Path | Launching `open` updates the last read time and writes an open record | `Passing` (test) |
 | `AC-50` | `FR-06` | Error Handling | `open` with an engine that cannot fork is refused | `Passing` (test) |
 | `AC-51` | `FR-08` | Error Handling | A `cache_run` over the task limit is refused whole | `Passing` (test) |
@@ -400,3 +404,23 @@ last_updated: 2026-11-29
 - **GIVEN:** no base for a project, in the fixed-prompt mode whose break-even count is 1
 - **WHEN:** `faber-cache run --project . "task A"` runs without `--uses`
 - **THEN:** its records show a build followed by a fork, and the registry holds the base
+
+#### Scenario AC-59: Global model
+- **GIVEN:** no model set in the config
+- **WHEN:** `faber-cache model opus` runs, then `faber-cache model`
+- **THEN:** the config holds `"model": "opus"`, the output shows it as the one in effect, and it warns that each model has its own base
+
+#### Scenario AC-60: Project model
+- **GIVEN:** a global model `sonnet`
+- **WHEN:** `faber-cache model haiku --project <p>` runs
+- **THEN:** the config holds `haiku` for that project only, the global model is unchanged, and `model --project <p>` shows `haiku` in effect
+
+#### Scenario AC-61: Unset the project model
+- **GIVEN:** a project with its own model
+- **WHEN:** `faber-cache model --unset --project <p>` runs
+- **THEN:** the project's model is removed and the global one is in effect again
+
+#### Scenario AC-62: Bad input
+- **GIVEN:** any config
+- **WHEN:** `faber-cache model "opus; rm"` or `faber-cache model --unset` runs
+- **THEN:** it exits with an error and the config file is unchanged
