@@ -102,6 +102,60 @@ function claudeConfigDir(): string {
   return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 }
 
+/**
+ * The latest activity (ms since epoch) of any Claude Code session forked from one of `sessions`
+ * in `projectDir`, or null. Every request of such a session reads the base's prefix and so keeps
+ * the engine's cache entry alive, though the registry never sees it. A fork's transcript names its
+ * ancestors in a `derived-from` record near the top; the file's mtime is its last request.
+ */
+export function lastForkActivity(projectDir: string, sessions: string[], since = 0): number | null {
+  const dir = path.join(claudeConfigDir(), 'projects', projectDir.replace(/[^a-zA-Z0-9]/g, '-'));
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl'));
+  } catch {
+    return null;
+  }
+  let latest: number | null = null;
+  for (const name of names) {
+    const file = path.join(dir, name);
+    let mtime: number;
+    try {
+      mtime = fs.statSync(file).mtimeMs;
+    } catch {
+      continue;
+    }
+    if (mtime <= since || (latest !== null && mtime <= latest)) continue;
+    if (derivedFromAny(file, sessions)) latest = mtime;
+  }
+  return latest;
+}
+
+function derivedFromAny(file: string, sessions: string[]): boolean {
+  let head: string;
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(16 * 1024);
+      head = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+  for (const line of head.split('\n')) {
+    if (!line.includes('"derived-from"')) continue;
+    try {
+      const rec = JSON.parse(line) as { sessions?: { id?: string }[] };
+      return (rec.sessions ?? []).some((s) => s.id !== undefined && sessions.includes(s.id));
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 /** Whether per-machine sections are moved out of the system prompt (FR-01.3, FR-01.6). */
 export function excludeDynamicOn(): boolean {
   try {

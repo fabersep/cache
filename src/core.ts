@@ -10,6 +10,7 @@ import {
   keyBits,
   modeRefusal,
   openArgs,
+  lastForkActivity,
   runClaude,
 } from './engines/claude.js';
 import { agyKeyBits, agyVersion, runAgy, UNVERIFIED_MESSAGE } from './engines/agy.js';
@@ -31,6 +32,14 @@ export interface Context {
   now: () => number;
   runner: (opts: RunOptions) => Promise<EngineRun>;
   log: (msg: string) => void;
+  /** Latest activity of sessions forked from a base outside faber-cache's own runs (open sessions). */
+  forkActivity: (entry: BaseEntry) => number | null;
+}
+
+function defaultForkActivity(entry: BaseEntry): number | null {
+  if (entry.engine !== 'claude') return null;
+  const sessions = [entry.warmSession, entry.baseSession].filter((s): s is string => !!s);
+  return lastForkActivity(entry.project, sessions, entry.lastRead);
 }
 
 function defaultRunner(opts: RunOptions): Promise<EngineRun> {
@@ -45,6 +54,7 @@ export function defaultContext(overrides: Partial<Context> = {}): Context {
     now: overrides.now ?? (() => Date.now()),
     runner: overrides.runner ?? defaultRunner,
     log: overrides.log ?? ((msg) => process.stderr.write(`faber-cache: ${msg}\n`)),
+    forkActivity: overrides.forkActivity ?? defaultForkActivity,
   };
 }
 
@@ -170,7 +180,9 @@ export function prepare(ctx: Context, req: TaskRequest, defaultMode: Mode = 'fix
 
 export function isFresh(ctx: Context, entry: BaseEntry | undefined): entry is BaseEntry {
   if (!entry) return false;
-  return ctx.now() - entry.lastRead <= (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
+  // An interactive fork reads the base on every request, so its last activity counts as a read.
+  const lastRead = Math.max(entry.lastRead, ctx.forkActivity(entry) ?? 0);
+  return ctx.now() - lastRead <= (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
 }
 
 function prefixOf(u: Usage | null): number {
