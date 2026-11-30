@@ -10,6 +10,7 @@ import {
   keyBits,
   modeRefusal,
   openArgs,
+  lastForkActivity,
   runClaude,
 } from './engines/claude.js';
 import { agyKeyBits, agyVersion, runAgy, UNVERIFIED_MESSAGE } from './engines/agy.js';
@@ -31,6 +32,14 @@ export interface Context {
   now: () => number;
   runner: (opts: RunOptions) => Promise<EngineRun>;
   log: (msg: string) => void;
+  /** Latest activity of sessions forked from a base outside faber-cache's own runs (open sessions). */
+  forkActivity: (entry: BaseEntry) => number | null;
+}
+
+function defaultForkActivity(entry: BaseEntry): number | null {
+  if (entry.engine !== 'claude') return null;
+  const sessions = [entry.warmSession, entry.baseSession].filter((s): s is string => !!s);
+  return lastForkActivity(entry.project, sessions, entry.lastRead);
 }
 
 function defaultRunner(opts: RunOptions): Promise<EngineRun> {
@@ -45,6 +54,7 @@ export function defaultContext(overrides: Partial<Context> = {}): Context {
     now: overrides.now ?? (() => Date.now()),
     runner: overrides.runner ?? defaultRunner,
     log: overrides.log ?? ((msg) => process.stderr.write(`faber-cache: ${msg}\n`)),
+    forkActivity: overrides.forkActivity ?? defaultForkActivity,
   };
 }
 
@@ -168,9 +178,16 @@ export function prepare(ctx: Context, req: TaskRequest, defaultMode: Mode = 'fix
   };
 }
 
+function effectiveLastRead(ctx: Context, entry: BaseEntry): number {
+  return Math.max(entry.lastRead, ctx.forkActivity(entry) ?? 0);
+}
+
 export function isFresh(ctx: Context, entry: BaseEntry | undefined): entry is BaseEntry {
   if (!entry) return false;
-  return ctx.now() - entry.lastRead <= (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
+  const maxAge = (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
+  if (ctx.now() - entry.lastRead <= maxAge) return true;
+  // An interactive fork reads the base on every request, so its last activity counts as a read.
+  return ctx.now() - effectiveLastRead(ctx, entry) <= maxAge;
 }
 
 function prefixOf(u: Usage | null): number {
@@ -529,22 +546,28 @@ export interface StatusRow {
 export function status(ctx: Context, req: TaskRequest): { project: string; currentKey: string; rows: StatusRow[] } {
   const p = prepare(ctx, req);
   const bases = new Registry(ctx.home).load().bases;
+  const maxAge = (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
   const rows = Object.values(bases)
     .filter((e) => e.project === p.projectDir)
-    .sort((a, b) => b.lastRead - a.lastRead)
-    .map((e) => ({
-      key: e.key,
-      engine: e.engine,
-      profile: e.profile,
-      mode: e.mode,
-      model: e.model,
-      engineVersion: e.engineVersion,
-      fresh: isFresh(ctx, e),
-      uses: e.uses,
-      lastReadMinAgo: Math.round((ctx.now() - e.lastRead) / 6000) / 10,
-      warm: e.warmSession !== null,
-      current: e.key === p.key,
-    }));
+    .map((e) => {
+      const lastRead = effectiveLastRead(ctx, e);
+      return {
+        key: e.key,
+        engine: e.engine,
+        profile: e.profile,
+        mode: e.mode,
+        model: e.model,
+        engineVersion: e.engineVersion,
+        fresh: ctx.now() - lastRead <= maxAge,
+        uses: e.uses,
+        lastReadMinAgo: Math.round((ctx.now() - lastRead) / 6000) / 10,
+        warm: e.warmSession !== null,
+        current: e.key === p.key,
+        _lastRead: lastRead,
+      };
+    })
+    .sort((a, b) => b._lastRead - a._lastRead)
+    .map(({ _lastRead: _, ...row }) => row);
   return { project: p.projectDir, currentKey: p.key, rows };
 }
 

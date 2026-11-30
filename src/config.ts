@@ -47,6 +47,9 @@ export const BUILTIN_PROFILES: Record<string, Profile> = {
   interactive: { tools: null, permissionMode: null },
 };
 
+/** A model alias or full ID; nothing a shell or a config reader could misread. */
+export const MODEL_NAME = /^[A-Za-z0-9._\-\[\]]{1,64}$/;
+
 export const DEFAULTS: Config = {
   model: 'sonnet',
   lifetimeMin: 60,

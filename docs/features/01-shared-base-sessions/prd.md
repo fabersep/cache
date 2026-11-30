@@ -142,6 +142,14 @@ Any caller asks for "a task on project P with engine E and tool profile T" and g
 4. `faber-cache stats` (`FR-09.3`).
 5. `faber-cache doctor`: engines installed and logged in, unmeasured or "re-check" modes, and the setting that differs for a flagged cache miss. The benchmark card is a later feature.
 6. `faber-cache mcp` (`FR-08`).
+7. `faber-cache model [<name>] [--project <p>] [--unset]` (`FR-13`).
+
+### FR-13: Model setting
+1. The model of a run is the `--model` flag, else the project's `model` in the config, else the global `model` (default `sonnet`).
+2. `faber-cache model` prints the global model, the project's model (if set) and the one in effect.
+3. `faber-cache model <name>` writes the global model; with `--project <p>` it writes that project's model; with `--unset` and `--project` it removes the project's model. `--unset` without `--project` is refused.
+4. `<name>` is an alias (`opus`, `sonnet`, `haiku`) or a full model ID: letters, digits, `.`, `-`, `_`, `[` and `]` only. Anything else is refused and nothing is written.
+5. A successful write says that each model has its own base, so the first `open` or `run` with a new model builds a new base.
 
 ---
 
@@ -203,4 +211,5 @@ flowchart TD
 | **OQ-06** | Codex: is there a non-interactive fork, and does it report cached tokens? | `FR-07.4` | `Open`, install and check |
 | **OQ-07** | Why a Claude Code base's own first request is not fully reused (gap about 12K in default-prompt mode, about 650 in fixed-prompt mode); ask upstream or keep the warm-up | `FR-02.2` | `Open` |
 | **OQ-08** | With no expected uses given, build on the second call within the lifetime, for modes whose break-even count is above 1 (`FR-04.4`) | Cost | `Decided` (2026-11-29) |
+| **OQ-09** | Interactive `open` prints the packet (the base's first message) when it resumes the session. Move the packet into the system prompt for default-prompt mode (`--append-system-prompt-file`, repeated on every fork) so nothing is drawn. Measured: cached the same, first fork 95% read, later forks 100% (research §1e). Needs `FR-02`, `FR-06` and `FR-11` changes and a re-measure | `FR-02`, `FR-06` | `Proposed`, awaiting approval |
 | **DEP-01** | Existing in-house fork scripts keep running until this package replaces them; their callers (runners, discussion skills, tests) are specified in their own repositories | Adoption | `Dependency` |

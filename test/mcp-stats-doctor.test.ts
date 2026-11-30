@@ -277,3 +277,24 @@ test('unbuilt engines (codex) are refused with a message', () => {
   assert.notEqual(r.code, 0);
   assert.match(r.stderr, /codex/i);
 });
+
+test('AC-59..AC-62: the model command', () => {
+  const e = setup();
+  const cfg = () => JSON.parse(fs.readFileSync(path.join(e.home, 'config.json'), 'utf8'));
+  let r = e.cli(['model', 'opus'], {}, '', e.project);
+  assert.equal(r.code, 0);
+  assert.equal(cfg().model, 'opus');
+  assert.match(r.stdout, /in effect: opus/);
+  assert.match(r.stdout, /own base/);
+  r = e.cli(['model', 'haiku', '--project', e.project]);
+  assert.equal(cfg().model, 'opus');
+  assert.equal(cfg().projects[path.resolve(e.project)].model, 'haiku');
+  assert.match(e.cli(['model', '--project', e.project]).stdout, /in effect: haiku/);
+  r = e.cli(['model', '--unset', '--project', e.project]);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /in effect: opus/);
+  const before = fs.readFileSync(path.join(e.home, 'config.json'), 'utf8');
+  assert.notEqual(e.cli(['model', 'opus; rm']).code, 0);
+  assert.notEqual(e.cli(['model', '--unset']).code, 0);
+  assert.equal(fs.readFileSync(path.join(e.home, 'config.json'), 'utf8'), before);
+});

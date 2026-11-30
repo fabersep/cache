@@ -69,6 +69,17 @@ The interactive fork read 53,166 of the warm session's 53,168-token prefix (100%
 
 Fresh sessions with the packet in front (`bench/`): every fresh `claude -p` session read from cache only the fixed head before the first message (2,644 tokens in fixed-prompt mode, 10,680 in default-prompt mode) and wrote the packet again, about 17.7K tokens per task. The cache hit of a fresh session stops at the first message, because Claude Code marks the cache at the end of that message, which holds the task.
 
+## 1e. Measured: the packet as a message or in the system prompt (2026-11-29)
+
+Claude Code 2.1.332, Haiku, default prompt, no tools, a 47 KB packet (about 30K tokens), one base and forks of it with `claude -p --resume <id> --fork-session`.
+
+| Where the packet sits | Base first request | First fork | Later forks |
+| :--- | :--- | :--- | :--- |
+| First user message (today) | wrote 30,258 | read 30,258, wrote 84 | not run |
+| `--append-system-prompt-file` (flag repeated on the fork) | wrote 30,226 | read 28,833 (95%), wrote 1,430 | read 30,263, wrote 0 (twice) |
+
+A packet in the system prompt is cached like one in the first message, and a resumed session does not draw it on screen, so the interactive `open` would not print the context files. The first fork writes about 1.4K tokens more (the warm-up gap of `OQ-07`); later forks read everything. One run per row, so treat the 1.4K as indicative.
+
 ## 2. Claude Code, from `claude --help` (2.1.330)
 
 - `-r, --resume [value]` resumes by session ID or name, `-c, --continue` the most recent; `--fork-session` gives the resumed conversation a new session ID ("use with --resume or --continue"). Both work interactively, not only with `-p`.
