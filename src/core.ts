@@ -178,11 +178,16 @@ export function prepare(ctx: Context, req: TaskRequest, defaultMode: Mode = 'fix
   };
 }
 
+function effectiveLastRead(ctx: Context, entry: BaseEntry): number {
+  return Math.max(entry.lastRead, ctx.forkActivity(entry) ?? 0);
+}
+
 export function isFresh(ctx: Context, entry: BaseEntry | undefined): entry is BaseEntry {
   if (!entry) return false;
+  const maxAge = (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
+  if (ctx.now() - entry.lastRead <= maxAge) return true;
   // An interactive fork reads the base on every request, so its last activity counts as a read.
-  const lastRead = Math.max(entry.lastRead, ctx.forkActivity(entry) ?? 0);
-  return ctx.now() - lastRead <= (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
+  return ctx.now() - effectiveLastRead(ctx, entry) <= maxAge;
 }
 
 function prefixOf(u: Usage | null): number {
@@ -541,22 +546,28 @@ export interface StatusRow {
 export function status(ctx: Context, req: TaskRequest): { project: string; currentKey: string; rows: StatusRow[] } {
   const p = prepare(ctx, req);
   const bases = new Registry(ctx.home).load().bases;
+  const maxAge = (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
   const rows = Object.values(bases)
     .filter((e) => e.project === p.projectDir)
-    .sort((a, b) => b.lastRead - a.lastRead)
-    .map((e) => ({
-      key: e.key,
-      engine: e.engine,
-      profile: e.profile,
-      mode: e.mode,
-      model: e.model,
-      engineVersion: e.engineVersion,
-      fresh: isFresh(ctx, e),
-      uses: e.uses,
-      lastReadMinAgo: Math.round((ctx.now() - e.lastRead) / 6000) / 10,
-      warm: e.warmSession !== null,
-      current: e.key === p.key,
-    }));
+    .map((e) => {
+      const lastRead = effectiveLastRead(ctx, e);
+      return {
+        key: e.key,
+        engine: e.engine,
+        profile: e.profile,
+        mode: e.mode,
+        model: e.model,
+        engineVersion: e.engineVersion,
+        fresh: ctx.now() - lastRead <= maxAge,
+        uses: e.uses,
+        lastReadMinAgo: Math.round((ctx.now() - lastRead) / 6000) / 10,
+        warm: e.warmSession !== null,
+        current: e.key === p.key,
+        _lastRead: lastRead,
+      };
+    })
+    .sort((a, b) => b._lastRead - a._lastRead)
+    .map(({ _lastRead: _, ...row }) => row);
   return { project: p.projectDir, currentKey: p.key, rows };
 }
 

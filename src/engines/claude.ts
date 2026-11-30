@@ -109,6 +109,7 @@ function claudeConfigDir(): string {
  * ancestors in a `derived-from` record near the top; the file's mtime is its last request.
  */
 export function lastForkActivity(projectDir: string, sessions: string[], since = 0): number | null {
+  if (sessions.length === 0) return null;
   const dir = path.join(claudeConfigDir(), 'projects', projectDir.replace(/[^a-zA-Z0-9]/g, '-'));
   let names: string[];
   try {
@@ -147,10 +148,11 @@ function derivedFromAny(file: string, sessions: string[]): boolean {
   for (const line of head.split('\n')) {
     if (!line.includes('"derived-from"')) continue;
     try {
-      const rec = JSON.parse(line) as { sessions?: { id?: string }[] };
+      const rec = JSON.parse(line) as { type?: string; sessions?: { id?: string }[] };
+      if (rec.type !== 'derived-from') continue;
       return (rec.sessions ?? []).some((s) => s.id !== undefined && sessions.includes(s.id));
     } catch {
-      return false;
+      continue;
     }
   }
   return false;
