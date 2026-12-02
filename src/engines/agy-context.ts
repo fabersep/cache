@@ -225,8 +225,32 @@ function hasNonZeroUsage(obj: unknown): boolean {
   return false;
 }
 
-function cleanupProbeConversation(conversationId: string): void {
-  if (!conversationId || /[/\\]/.test(conversationId) || conversationId === '.' || conversationId === '..') return;
+function isSafeName(name: string): boolean {
+  return Boolean(name) && !/[/\\]/.test(name) && name !== '.' && name !== '..';
+}
+
+function snapshotProbeConversationIds(): Set<string> {
+  const existing = new Set<string>();
+  const base = cliAppDir();
+  try {
+    for (const f of fs.readdirSync(path.join(base, 'conversations'))) {
+      if (f.endsWith('.db')) existing.add(f.slice(0, -3));
+    }
+  } catch {
+    // ignore missing
+  }
+  try {
+    for (const f of fs.readdirSync(path.join(base, 'brain'))) {
+      existing.add(f);
+    }
+  } catch {
+    // ignore missing
+  }
+  return existing;
+}
+
+function cleanupProbeConversation(conversationId: string, preExistingIds: ReadonlySet<string>): void {
+  if (!isSafeName(conversationId) || preExistingIds.has(conversationId)) return;
   const base = cliAppDir();
   try {
     fs.rmSync(path.join(base, 'conversations', `${conversationId}.db`), { force: true });
@@ -244,6 +268,7 @@ function cleanupProbeConversation(conversationId: string): void {
 export function runLiveToolsProbe(cwd: string, timeoutMs: number, version: string): Promise<string[]> {
   const args = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
   const shown = `agy ${args.join(' ')}`;
+  const preExistingIds = snapshotProbeConversationIds();
   return new Promise((resolve, reject) => {
     const child = spawn(agyBin(), args, {
       cwd,
@@ -261,7 +286,7 @@ export function runLiveToolsProbe(cwd: string, timeoutMs: number, version: strin
       settled = true;
       clearTimeout(timer);
       killProcessGroup(child);
-      if (conversationId) cleanupProbeConversation(conversationId);
+      if (conversationId) cleanupProbeConversation(conversationId, preExistingIds);
       reject(err);
     };
 
@@ -335,7 +360,8 @@ export function runLiveToolsProbe(cwd: string, timeoutMs: number, version: strin
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (conversationId) cleanupProbeConversation(conversationId);
+      killProcessGroup(child);
+      if (conversationId) cleanupProbeConversation(conversationId, preExistingIds);
       if (code !== 0) {
         const msg = (stderrBuf.trim() || stdoutBuf.trim()).split('\n').slice(-1)[0];
         reject(new CacheError(`discovery failed: ${shown}: ${msg || `exit ${code}`}; nothing written`));
@@ -461,6 +487,7 @@ interface CachedSchemas {
 }
 
 function readCachedSchemas(serverName: string, serverEntry: Json): CachedSchemas | null {
+  if (!isSafeName(serverName)) return null;
   const cliCache = path.join(cliAppDir(), 'mcp', serverName);
   const appCache = path.join(desktopAppDir(), 'mcp', serverName);
   const cacheDir = fs.existsSync(cliCache) && fs.statSync(cliCache).isDirectory()
@@ -557,9 +584,9 @@ export class AgyContextAdapter implements Adapter {
       this.lastMcpList = parseMcpList(mcpRes.stdout, version);
     }
 
-    // Read installed user plugins via `agy plugin list --json` when config.json is valid (or absent).
+    // Read installed user plugins via `agy plugin list --json`; plugins stay read-only if config.json is invalid.
     this.lastPluginList = [];
-    if (!userConfig.error) {
+    {
       const plugRes = await runAgyCmd(['plugin', 'list', '--json'], project, ms);
       if (plugRes.code !== 0) {
         const msg = (plugRes.stderr.trim() || plugRes.stdout.trim()).split('\n').slice(-1)[0];
@@ -677,7 +704,12 @@ export class AgyContextAdapter implements Adapter {
       const isEnabled = cfgEnabled !== undefined ? cfgEnabled : p.enabled;
       const pluginState: State = isEnabled ? 'on' : 'off';
       const switchable: Item['switchable'] = scope === 'user' && !userConfig.error ? true : 'no verified switch';
-      const note = scope === 'project' ? `defined in ${tilde(userConfig.file)}; use --scope user to switch` : undefined;
+      const note =
+        scope === 'project'
+          ? `defined in ${tilde(userConfig.file)}; use --scope user to switch`
+          : userConfig.error
+            ? `${tilde(userConfig.file)} is not valid (${userConfig.error}); read-only`
+            : undefined;
 
       live.push({
         kind: 'plugin',
@@ -834,6 +866,14 @@ export class AgyContextAdapter implements Adapter {
     const pluginChanges: Change[] = [];
 
     for (const c of changes) {
+      if (c.item.kind === 'mcp-server' && mcpTarget.error && mcpTarget.raw !== null) {
+        refusals.push(`${mcpTarget.file} is not valid (${mcpTarget.error}); it is read-only`);
+        continue;
+      }
+      if (c.item.kind === 'plugin' && scope === 'user' && pluginTarget.error && pluginTarget.raw !== null) {
+        refusals.push(`${pluginTarget.file} is not valid (${pluginTarget.error}); it is read-only`);
+        continue;
+      }
       if (c.item.switchable !== true) {
         refusals.push(`${c.item.name} is not switchable: ${c.item.switchable}`);
         continue;

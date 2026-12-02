@@ -146,7 +146,7 @@ export interface Adapter {
   plan(changes: Change[], scope: Scope, project: string): Plan;
   apply(plan: Plan): void;
   verify(changes: Change[], before: Discovery, project: string, scope: Scope, opts?: Pick<DiscoverOptions, 'timeoutSec'>): Promise<VerifyReport>;
-  measure?(project: string, itemId?: string): Promise<Discovery>;
+  measure?(project: string, itemId?: string, opts?: Pick<DiscoverOptions, 'timeoutSec'>): Promise<Discovery>;
 }
 
 export const PLANNED_ENGINES: Record<string, string> = {
@@ -424,6 +424,8 @@ export function toJson(d: Discovery): unknown {
     engine: d.engine,
     engineVersion: d.engineVersion,
     baseTotal: d.baseTotal,
+    ...(d.baseTotalEstimated ? { baseTotalEstimated: true } : {}),
+    ...(d.totalNote ? { totalNote: d.totalNote } : {}),
     at: d.at,
     items: d.items.map((i) => ({
       engine: i.engine,

@@ -46,7 +46,7 @@ export async function runContext(o: ContextOptions, out: (s: string) => void = c
   let d;
   if (o.measure !== undefined) {
     if (!a.measure || !a.capabilities.canMeasure) throw new CacheError(`context: ${a.engine} sizes cannot be measured`);
-    d = await a.measure(o.project, o.measure === true ? undefined : o.measure);
+    d = await a.measure(o.project, o.measure === true ? undefined : o.measure, { timeoutSec: o.timeoutSec });
   } else {
     d = await a.discover(o.project, scope, { liveTools: o.liveTools, timeoutSec: o.timeoutSec });
   }

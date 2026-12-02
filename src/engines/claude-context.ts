@@ -491,8 +491,8 @@ export class ClaudeContextAdapter implements Adapter {
   }
 
   /** FR-06: size CLI-visible built-in tools by the drop a `--disallowedTools` run shows. */
-  async measure(project: string, itemId?: string): Promise<Discovery> {
-    const base = await runDiscovery(project);
+  async measure(project: string, itemId?: string, opts?: Pick<DiscoverOptions, 'timeoutSec'>): Promise<Discovery> {
+    const base = await runDiscovery(project, [], opts?.timeoutSec);
     const d = this.build(project, base);
     const version = d.engineVersion;
     let targets: Item[];
@@ -512,7 +512,7 @@ export class ClaudeContextAdapter implements Adapter {
     const queue = [...targets];
     const worker = async () => {
       for (let t = queue.shift(); t; t = queue.shift()) {
-        const r = await runDiscovery(project, [`--disallowedTools=${t.id}`]);
+        const r = await runDiscovery(project, [`--disallowedTools=${t.id}`], opts?.timeoutSec);
         store.tools[t.id] = { tokens: Math.max(0, sys - (category(r, 'System tools') ?? 0)), deferred: Math.max(0, def - (category(r, 'System tools (deferred)') ?? 0)) };
       }
     };

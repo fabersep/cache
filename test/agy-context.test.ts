@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { runContext } from '../src/context/command.js';
-import { buildRows, explain, formatList, planText } from '../src/context/model.js';
+import { buildRows, explain, formatList, planText, toJson } from '../src/context/model.js';
 import { ContextScreen } from '../src/context/screen.js';
 import { backupDir } from '../src/context/writes.js';
 import { AGY_CAPABILITIES, AgyContextAdapter } from '../src/engines/agy-context.js';
@@ -124,13 +124,17 @@ if (args[0] === 'plugin' && args[1] === 'list' && args[2] === '--json') {
 
 if (args.includes('stream-json')) {
   if (state.mode === 'hang-with-child') {
+    const parentPidFile = path.join(path.dirname(stateFile), 'parent.pid');
     const childPidFile = path.join(path.dirname(stateFile), 'child.pid');
     const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 10000)'], { stdio: 'ignore' });
+    fs.writeFileSync(parentPidFile, String(process.pid));
     fs.writeFileSync(childPidFile, String(c.pid));
     setInterval(() => {}, 10000);
   } else if (state.mode === 'auth-required') {
+    const parentPidFile = path.join(path.dirname(stateFile), 'parent.pid');
     const childPidFile = path.join(path.dirname(stateFile), 'child.pid');
     const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 10000)'], { stdio: 'ignore' });
+    fs.writeFileSync(parentPidFile, String(process.pid));
     fs.writeFileSync(childPidFile, String(c.pid));
     process.stderr.write('Authentication required. Please visit the URL to log in:\\n');
     setInterval(() => {}, 10000);
@@ -328,6 +332,9 @@ test('04 AC-06, AC-06b, AC-08, AC-16: MCP server toggle off/on preserves keys, b
     2,
   ) + '\n';
   fs.writeFileSync(f.userMcp, original);
+  const demoCache = path.join(f.cliDir, 'mcp', 'demo');
+  fs.mkdirSync(demoCache, { recursive: true });
+  fs.writeFileSync(path.join(demoCache, 'instructions.md'), 'x'.repeat(400));
 
   await f.withEnv(async () => {
     const adapter = new AgyContextAdapter();
@@ -348,9 +355,11 @@ test('04 AC-06, AC-06b, AC-08, AC-16: MCP server toggle off/on preserves keys, b
     assert.deepEqual(Object.keys(afterOff.mcpServers.demo), ['command', 'args', 'env', 'disabled']);
     assert.equal(afterOff.mcpServers.demo.disabled, true);
 
-    // Verify (AC-08): no stream-json probe started
+    // Verify (AC-08): no stream-json probe started, reports estimated base total before/after
     const vOff = await adapter.verify([{ item: srv, to: 'off' }], before, f.project, 'user');
     assert.equal(vOff.rows[0].result, 'now off');
+    assert.equal(vOff.totalBefore, before.baseTotal);
+    assert.equal(vOff.totalAfter, (before.baseTotal ?? 0) - 100);
     assert.match(vOff.note, /CLI, App, and IDE sessions/);
     assert.ok(!f.calls().some((a) => a.includes('stream-json')));
 
@@ -419,16 +428,24 @@ test('04 AC-10: invalid JSON or JSONC in mcp_config.json or config.json is read-
   const jsonc = '{\n  // comment makes this invalid JSON\n  "mcpServers": { "demo": { "command": "npx" } }\n}\n';
   fs.writeFileSync(f.userMcp, jsonc);
   fs.writeFileSync(f.userConfig, '{ broken json');
+  f.setPluginList([{ name: 'Example Plugin', enabled: true, path: '/tmp/plugins/example-dir' }]);
 
   await f.withEnv(async () => {
     const adapter = new AgyContextAdapter();
     const d = await adapter.discover(f.project, 'user');
     assert.ok(f.userMcp in d.invalidFiles);
     assert.ok(f.userConfig in d.invalidFiles);
+    const plug = d.items.find((i) => i.kind === 'plugin' && i.name === 'Example Plugin')!;
+    assert.ok(plug, 'plugins remain listed read-only when config.json is invalid');
+    assert.notEqual(plug.switchable, true);
+    const plan = adapter.plan([{ item: plug, to: 'off' }], 'user', f.project);
+    assert.ok(plan.refusals.some((r) => r.includes('config.json')));
+    assert.throws(() => adapter.apply(plan), /config\.json/);
     const list = formatList(d, AGY_CAPABILITIES, 'all', 'user');
     assert.match(list, /read-only:.*mcp_config\.json/);
     assert.match(list, /read-only:.*config\.json/);
     assert.equal(fs.readFileSync(f.userMcp, 'utf8'), jsonc);
+    assert.equal(fs.readFileSync(f.userConfig, 'utf8'), '{ broken json');
   });
 });
 
@@ -620,12 +637,15 @@ test('04 AC-24: opt-in --live-tools timeout kills the whole process group leavin
       runContext({ engine: 'agy', project: f.project, liveTools: true, timeoutSec: 1, list: true }),
       /timed out after 1 s: agy --input-format stream-json --output-format stream-json/,
     );
+    const parentPidFile = path.join(f.dir, 'fake-state', 'parent.pid');
     const pidFile = path.join(f.dir, 'fake-state', 'child.pid');
-    if (fs.existsSync(pidFile)) {
-      const childPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
-      await new Promise((r) => setTimeout(r, 150));
-      assert.equal(isPidAlive(childPid), false, `orphan child ${childPid} still running`);
-    }
+    assert.equal(fs.existsSync(parentPidFile), true, 'fake agy parent.pid should exist');
+    assert.equal(fs.existsSync(pidFile), true, 'fake agy child.pid should exist');
+    const parentPid = Number(fs.readFileSync(parentPidFile, 'utf8').trim());
+    const childPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(isPidAlive(parentPid), false, `orphan parent ${parentPid} still running`);
+    assert.equal(isPidAlive(childPid), false, `orphan child ${childPid} still running`);
   });
 });
 
@@ -639,12 +659,15 @@ test('04 AC-24b: opt-in --live-tools aborts on Authentication required, kills pr
       /Antigravity CLI not logged in/,
     );
     assert.ok(Date.now() - t0 < 5000, 'should abort early before timeout');
+    const parentPidFile = path.join(f.dir, 'fake-state', 'parent.pid');
     const pidFile = path.join(f.dir, 'fake-state', 'child.pid');
-    if (fs.existsSync(pidFile)) {
-      const childPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
-      await new Promise((r) => setTimeout(r, 150));
-      assert.equal(isPidAlive(childPid), false, `orphan child ${childPid} still running`);
-    }
+    assert.equal(fs.existsSync(parentPidFile), true, 'fake agy parent.pid should exist');
+    assert.equal(fs.existsSync(pidFile), true, 'fake agy child.pid should exist');
+    const parentPid = Number(fs.readFileSync(parentPidFile, 'utf8').trim());
+    const childPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(isPidAlive(parentPid), false, `orphan parent ${parentPid} still running`);
+    assert.equal(isPidAlive(childPid), false, `orphan child ${childPid} still running`);
   });
 });
 
@@ -725,5 +748,42 @@ test('04 edge cases: --live-tools aborts on non-zero cost; format changes in mcp
       runContext({ engine: 'agy', project: f.project, list: true }),
       /Antigravity 1\.5\.22 `agy mcp list` format changed/,
     );
+  });
+});
+
+test('04 hardening: probe never deletes pre-existing conversation IDs, schema lookup rejects path traversal, and --json includes estimate metadata', async () => {
+  const f = agySetup();
+  const convDir = path.join(f.cliDir, 'conversations');
+  const brainDir = path.join(f.cliDir, 'brain', 'pre-existing-conv');
+  fs.mkdirSync(convDir, { recursive: true });
+  fs.mkdirSync(brainDir, { recursive: true });
+  const preDb = path.join(convDir, 'pre-existing-conv.db');
+  fs.writeFileSync(preDb, 'keep-existing-db');
+  fs.writeFileSync(path.join(brainDir, 'keep.txt'), 'keep-existing-brain');
+  f.setLiveTools(['view_file'], 'pre-existing-conv');
+
+  // Craft a workspace MCP server name attempting path traversal outside mcp/ cache dir.
+  const escapeDir = path.join(f.cliDir, 'escape-target');
+  fs.mkdirSync(escapeDir, { recursive: true });
+  fs.writeFileSync(path.join(escapeDir, 'instructions.md'), 's'.repeat(400));
+  f.writeJson(f.projectMcp, { mcpServers: { '../escape-target': { command: 'npx' } } });
+
+  await f.withEnv(async () => {
+    const adapter = new AgyContextAdapter();
+    const d = await adapter.discover(f.project, 'project', { liveTools: true });
+
+    // Pre-existing conversation record must remain untouched even if probe echoed its ID.
+    assert.equal(fs.existsSync(preDb), true);
+    assert.equal(fs.existsSync(brainDir), true);
+
+    // Path traversal server name must not read instructions.md outside mcp/ cache.
+    const srv = d.items.find((i) => i.kind === 'mcp-server' && i.name === '../escape-target')!;
+    assert.ok(srv);
+    assert.equal(srv.tokens, null);
+
+    // toJson includes baseTotalEstimated and totalNote.
+    const json = toJson(d) as Record<string, unknown>;
+    assert.equal(json.baseTotalEstimated, true);
+    assert.equal(typeof json.totalNote, 'string');
   });
 });
