@@ -1,6 +1,6 @@
 {
   "name": "@fabersep/cache",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
   "description": "Pay for your project's context once, not once per Claude Code session: a warm base session and a fork per task.",
   "license": "Apache-2.0",
@@ -12,7 +12,14 @@
   "bugs": {
     "url": "https://github.com/fabersep/cache/issues"
   },
-  "keywords": ["fabersep", "ai-agents", "prompt-caching", "claude-code", "mcp", "fork"],
+  "keywords": [
+    "fabersep",
+    "ai-agents",
+    "prompt-caching",
+    "claude-code",
+    "mcp",
+    "fork"
+  ],
   "type": "module",
   "bin": {
     "faber-cache": "dist/src/cli.js"
@@ -20,7 +27,13 @@
   "exports": {
     ".": "./dist/src/index.js"
   },
-  "files": ["dist/src", "data", "LICENSE", "README.md"],
+  "files": [
+    "dist/src",
+    "data",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
   "engines": {
     "node": ">=20"
   },
