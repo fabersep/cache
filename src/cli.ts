@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
+import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
 import { Mode, claudeStatus } from './engines/claude.js';
@@ -23,6 +24,8 @@ Usage (--project defaults to the current folder):
   faber-cache open [--project <dir>] [--engine e] [--model m] [--print]
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
   faber-cache doctor [--json]
+  faber-cache context [--engine claude] [--scope user|project|local] [--surface all|cli|desktop]
+                      [--project <dir>] [--list | --json | --measure [<tool>]]
   faber-cache model [<name>] [--project <dir>] [--unset]
   faber-cache mcp
 
@@ -41,6 +44,10 @@ const OPTIONS = {
   print: { type: 'boolean' },
   unset: { type: 'boolean' },
   json: { type: 'boolean' },
+  list: { type: 'boolean' },
+  measure: { type: 'boolean' },
+  scope: { type: 'string' },
+  surface: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 } as const;
@@ -189,6 +196,17 @@ async function main(argv: string[]): Promise<number> {
       if (name || values.unset) console.log('Each model has its own base: the first open or run with a new model builds a new base, at full price.');
       return 0;
     }
+    case 'context':
+      return runContext({
+        engine: values.engine,
+        scope: values.scope,
+        surface: values.surface,
+        project: resolveProject(req.project),
+        list: values.list,
+        json: values.json,
+        measure: values.measure ? (positionals[0] ?? true) : undefined,
+        tty: Boolean(process.stdout.isTTY && process.stdin.isTTY),
+      });
     case 'doctor': {
       const d = doctor(ctx.home);
       if (values.json) {

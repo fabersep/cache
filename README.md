@@ -133,6 +133,19 @@ claude -p --resume <id> "Round 2: here are my answers to your findings ..."
 
 Later rounds of one session are already cached by Claude Code, so the saving is in the first round. It grows when you start several discussions or reviewers on the same project in the same hour, because they all fork one base. This only helps a Claude Code reviewer: an Antigravity reviewer cannot fork the base.
 
+## 5. See and trim what loads into every session
+
+```bash
+faber-cache context
+```
+
+Lists everything Claude Code loads before your first message (settings, built-in tools, MCP servers and their tools, plugins, skills, agents, memory files) with its size, largest first, read from a `/context` run that makes no model call and costs nothing. Space turns an item off or on, enter shows the exact change to your settings file and saves it after you confirm; a backup goes to faber-cache's own folder first, and the command checks the result by reading Claude Code again.
+
+- `--list` and `--json` print the same content and change nothing; `--scope user|project|local` picks the settings file a save writes (default `user`); `--surface cli|desktop` hides the other surface's items.
+- Items only the desktop app adds (for now `Artifact`, about 12K tokens) are marked `(desktop only)`; turning them off is written to your settings but cannot be checked from the CLI.
+- `--measure [<tool>]` sizes built-in tools by running discovery once without each one (still no model call); sizes are kept per Claude Code version.
+- Skills are shown with their sizes but cannot be switched yet.
+
 ## See what you saved
 
 ```bash
