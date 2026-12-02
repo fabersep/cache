@@ -2,7 +2,7 @@
 id: feature.agy-context-adapter.prd
 type: prd
 feature: agy-context-adapter
-status: draft
+status: approved
 last_updated: 2026-12-02
 ---
 
@@ -10,7 +10,7 @@ last_updated: 2026-12-02
 
 > **Purpose:** the Antigravity (`agy`) adapter of [feature 02, Context Control](../02-context-control/prd.md): what it shows of an `agy` session's base, what it switches, and how it verifies changes. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [../../research/2026-12-02-agy-context-surface.md](../../research/2026-12-02-agy-context-surface.md). Angle brackets in paths (such as `<workspace>`, `<serverName>`) denote path variables.
 >
-> **Draft, 2026-12-02.** Research gates `R-01`–`R-04` and `R-05b` completed on `agy 1.5.22` at zero cost; revised after second-model design review (`F-1`–`F-16` closed). Awaiting owner approval by name before building.
+> **Approved by the owner, 2026-12-02.** Research gates `R-01`–`R-04` and `R-05b` completed on `agy 1.5.22` at zero cost; cross-model design and spec review completed (`F-1`–`F-25` closed); `OQ-1`–`OQ-6` decided. Ready for `v0.4` implementation.
 
 ---
 

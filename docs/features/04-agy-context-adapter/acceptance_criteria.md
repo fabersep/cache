@@ -2,7 +2,7 @@
 id: feature.agy-context-adapter.acceptance_criteria
 type: acceptance_criteria
 feature: agy-context-adapter
-status: draft
+status: approved
 last_updated: 2026-12-02
 ---
 

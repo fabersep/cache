@@ -58,9 +58,9 @@ last_updated: 2026-12-02
 | `AC-40` | Edge cases | Error Handling | A discovery time-out exits without writing | `Draft` |
 | `AC-41` | Edge cases | Edge Case | A switched-off name known to nothing is shown as unknown | `Draft` |
 | `AC-42` | Edge cases | Edge Case | Without a terminal the command behaves as `--list` | `Draft` |
-| `AC-43` | `FR-03` | Edge Case | A catalog-only always-loaded item shows `on`, never `inactive` (proposed `v0.4` amendment) | `Draft` |
-| `AC-44` | `FR-01`, `FR-04` | Error Handling | `--live-tools` on an engine without a live probe exits with a plain line (proposed `v0.4` amendment) | `Draft` |
-| `AC-45` | `FR-01` | Happy Path | `--timeout` applies to a fake adapter's engine CLI call (proposed `v0.4` amendment) | `Draft` |
+| `AC-43` | `FR-03` | Edge Case | A catalog-only always-loaded item shows `on`, never `inactive` | `Draft` |
+| `AC-44` | `FR-01`, `FR-04` | Error Handling | `--live-tools` on an engine without a live probe exits with a plain line | `Draft` |
+| `AC-45` | `FR-01` | Happy Path | `--timeout` applies to a fake adapter's engine CLI call | `Draft` |
 
 ---
 
