@@ -58,6 +58,9 @@ last_updated: 2026-12-02
 | `AC-40` | Edge cases | Error Handling | A discovery time-out exits without writing | `Draft` |
 | `AC-41` | Edge cases | Edge Case | A switched-off name known to nothing is shown as unknown | `Draft` |
 | `AC-42` | Edge cases | Edge Case | Without a terminal the command behaves as `--list` | `Draft` |
+| `AC-43` | `FR-03` | Edge Case | A catalog-only always-loaded item shows `on`, never `inactive` (proposed `v0.4` amendment) | `Draft` |
+| `AC-44` | `FR-01`, `FR-04` | Error Handling | `--live-tools` on an engine without a live probe exits with a plain line (proposed `v0.4` amendment) | `Draft` |
+| `AC-45` | `FR-01` | Happy Path | `--timeout` applies to a fake adapter's engine CLI call (proposed `v0.4` amendment) | `Draft` |
 
 ---
 
@@ -311,3 +314,19 @@ last_updated: 2026-12-02
 **Given** stdout is a pipe
 **When** the command runs without `--list`
 **Then** the output equals the `--list` output.
+
+### AC-43: A catalog-only always-loaded item shows `on`, never `inactive`
+**Given** a catalog entry for a CLI tool marked as always loaded and without a switch, which discovery does not report
+**When** the adapter merges discovery and catalog
+**Then** the tool appears as `on` with its source naming the catalog and verified version, shows marker `[-]`, and is not marked `inactive`.
+
+### AC-44: `--live-tools` on an engine without a live probe exits with a plain line
+**Given** an adapter that does not support live tool probing (such as Claude Code)
+**When** the command runs with `--live-tools`
+**Then** it exits with a non-zero code
+**And** prints one line saying live tool probing is not supported for that engine.
+
+### AC-45: `--timeout` applies to a fake adapter's engine CLI call
+**Given** a fake adapter whose engine CLI call waits longer than 1 second
+**When** the command runs with `--timeout 1`
+**Then** the call is aborted after 1 second and exits non-zero naming the timeout and the command that ran.
