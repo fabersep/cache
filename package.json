@@ -1,6 +1,6 @@
 {
   "name": "@fabersep/cache",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": false,
   "description": "Pay for your project's context once, not once per Claude Code session: a warm base session and a fork per task.",
   "license": "Apache-2.0",

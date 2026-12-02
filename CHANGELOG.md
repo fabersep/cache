@@ -2,6 +2,13 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0](https://github.com/fabersep/cache/compare/v0.2.0...v0.3.0) (2026-12-02)
+
+
+### Features
+
+* context command to see and toggle what loads into every session (features 02, 03) ([#9](https://github.com/fabersep/cache/issues/9)) ([346f4e1](https://github.com/fabersep/cache/commit/346f4e1c730f988c2d6a369e5964b5f2ca4d439b))
+
 ## 0.2.0 (2026-12-02)
 
 ### Added
