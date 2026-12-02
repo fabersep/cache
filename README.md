@@ -191,6 +191,16 @@ Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `r
 
 v0.1, measured on Claude Code 2.1.330: headless forks and interactive forks within a few minutes of the build. Still to measure: forks 10 and 55 minutes after the build, and the cache's expiry. `faber-cache doctor` shows what is measured for your Claude Code version.
 
+## Updating
+
+```bash
+npm install -g @fabersep/cache@latest
+faber-cache --version
+faber-cache doctor
+```
+
+Your `~/.faber/cache` configuration, registry, and records stay untouched. If you registered the MCP server (`faber-cache mcp`), start a new Claude Code session so it picks up the new version.
+
 ## License
 
 Apache-2.0
