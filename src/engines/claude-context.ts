@@ -14,6 +14,7 @@ import {
   Capabilities,
   Catalog,
   Change,
+  DiscoverOptions,
   Discovery,
   Item,
   Kind,
@@ -38,6 +39,7 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   scopes: ['user', 'project', 'local'],
   surfaceLabels: { cli: '(CLI only)', desktop: '(desktop only)' },
   canMeasure: true,
+  liveProbe: false,
 };
 
 const SCOPE_ORDER: Scope[] = ['local', 'project', 'user']; // highest precedence first
@@ -142,14 +144,14 @@ export function parseDiscovery(stdout: string): RawDiscovery {
   return { init, usage };
 }
 
-export function runDiscovery(project: string, extra: string[] = []): Promise<RawDiscovery> {
+export function runDiscovery(project: string, extra: string[] = [], timeoutSec?: number): Promise<RawDiscovery> {
   const args = discoveryArgs(extra);
   const shown = `claude ${args.join(' ')}`;
   return new Promise((resolve, reject) => {
     const child = spawn(claudeBin(), args, { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
-    const ms = discoveryTimeoutMs();
+    const ms = timeoutSec !== undefined ? timeoutSec * 1000 : discoveryTimeoutMs();
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new CacheError(`discovery timed out after ${ms / 1000} s: ${shown}; nothing written`));
@@ -268,9 +270,9 @@ export class ClaudeContextAdapter implements Adapter {
     return this.reads.find((r) => r.scope === scope)!;
   }
 
-  async discover(project: string, scope: Scope): Promise<Discovery> {
+  async discover(project: string, scope: Scope, opts?: DiscoverOptions): Promise<Discovery> {
     this.checkScope(scope);
-    const raw = await runDiscovery(project);
+    const raw = await runDiscovery(project, [], opts?.timeoutSec);
     return this.build(project, raw);
   }
 
@@ -476,8 +478,8 @@ export class ClaudeContextAdapter implements Adapter {
     applyPlan(plan);
   }
 
-  async verify(changes: Change[], before: Discovery, project: string, scope: Scope): Promise<VerifyReport> {
-    const after = await this.discover(project, scope);
+  async verify(changes: Change[], before: Discovery, project: string, scope: Scope, opts?: Pick<DiscoverOptions, 'timeoutSec'>): Promise<VerifyReport> {
+    const after = await this.discover(project, scope, opts);
     const rows = changes.map((c) => {
       if (c.item.surface === 'desktop') return { item: c.item, to: c.to, result: 'written, not verifiable from the CLI' as const };
       const now = after.items.find((i) => i.kind === c.item.kind && i.id === c.item.id);
@@ -489,8 +491,8 @@ export class ClaudeContextAdapter implements Adapter {
   }
 
   /** FR-06: size CLI-visible built-in tools by the drop a `--disallowedTools` run shows. */
-  async measure(project: string, itemId?: string): Promise<Discovery> {
-    const base = await runDiscovery(project);
+  async measure(project: string, itemId?: string, opts?: Pick<DiscoverOptions, 'timeoutSec'>): Promise<Discovery> {
+    const base = await runDiscovery(project, [], opts?.timeoutSec);
     const d = this.build(project, base);
     const version = d.engineVersion;
     let targets: Item[];
@@ -510,7 +512,7 @@ export class ClaudeContextAdapter implements Adapter {
     const queue = [...targets];
     const worker = async () => {
       for (let t = queue.shift(); t; t = queue.shift()) {
-        const r = await runDiscovery(project, [`--disallowedTools=${t.id}`]);
+        const r = await runDiscovery(project, [`--disallowedTools=${t.id}`], opts?.timeoutSec);
         store.tools[t.id] = { tokens: Math.max(0, sys - (category(r, 'System tools') ?? 0)), deferred: Math.max(0, def - (category(r, 'System tools (deferred)') ?? 0)) };
       }
     };

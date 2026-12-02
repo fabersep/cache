@@ -41,6 +41,7 @@ export class ContextScreen {
     readonly project: string,
     readonly scope: Scope,
     public surface: 'all' | Surface = 'all',
+    readonly timeoutSec?: number,
   ) {}
 
   rows(): Row[] {
@@ -132,21 +133,22 @@ export class ContextScreen {
 
   async save(): Promise<void> {
     const changes = this.pending.changes();
+    const opts = this.timeoutSec !== undefined ? { timeoutSec: this.timeoutSec } : undefined;
     try {
       this.adapter.apply(this.plan!);
     } catch (e) {
       if (e instanceof StaleFileError) {
         this.message = e.message;
-        this.discovery = await this.adapter.discover(this.project, this.scope);
+        this.discovery = await this.adapter.discover(this.project, this.scope, opts);
         this.pending.clear();
         this.mode = 'done';
         return;
       }
       throw e;
     }
-    const report = await this.adapter.verify(changes, this.discovery, this.project, this.scope);
+    const report = await this.adapter.verify(changes, this.discovery, this.project, this.scope, opts);
     this.message = verifyText(report, this.adapter.capabilities);
-    this.discovery = await this.adapter.discover(this.project, this.scope);
+    this.discovery = await this.adapter.discover(this.project, this.scope, opts);
     this.pending.clear();
     this.mode = 'done';
   }
@@ -181,7 +183,10 @@ export class ContextScreen {
     const start = Math.max(0, Math.min(curLine - Math.floor(body / 2), lines.length - body));
     const view = lines.slice(start, start + body);
     const f = footerTotals(d, this.pending.changes());
-    const footer = `base ${f.now ?? '?'} now, ${f.after ?? '?'} after${f.desktopSaving ? `; desktop-only saving ~${f.desktopSaving}` : ''}${this.pending.size ? `; ${this.pending.size} unsaved` : ''}`;
+    const prefix = d.baseTotalEstimated ? '~' : '';
+    const nowStr = f.now === null ? '?' : `${prefix}${f.now}`;
+    const afterStr = f.after === null ? '?' : `${prefix}${f.after}`;
+    const footer = `base ${nowStr} now, ${afterStr} after${d.totalNote ? ` (${d.totalNote})` : ''}${f.desktopSaving ? `; desktop-only saving ~${f.desktopSaving}` : ''}${this.pending.size ? `; ${this.pending.size} unsaved` : ''}`;
     const out = [...head, ...view, '', cur ? explain(cur, caps) : '', footer];
     if (this.mode === 'quit') out.push('unsaved changes: quit anyway? y/n');
     if (this.message) out.push(this.message);

@@ -55,6 +55,10 @@ export interface CatalogEntry {
   verifiedVersion: string;
   /** How the item is switched; adapter-specific, `none` when it cannot be. */
   switch: string;
+  /** Reason when `switch === 'none'`; defaults by kind if omitted. */
+  notSwitchableReason?: NotSwitchable;
+  /** True when the engine always loads this CLI/both item even without a live probe. */
+  alwaysLoaded?: boolean;
   referenceTokens?: number;
   referenceVersion?: string;
   /** Settings only. */
@@ -77,6 +81,12 @@ export interface Capabilities {
   scopes: Scope[];
   surfaceLabels: { cli: string; desktop: string };
   canMeasure: boolean;
+  liveProbe?: boolean;
+}
+
+export interface DiscoverOptions {
+  liveTools?: boolean;
+  timeoutSec?: number;
 }
 
 export interface Discovery {
@@ -84,9 +94,11 @@ export interface Discovery {
   engineVersion: string;
   /** The live base total, or null when the engine gives none. */
   baseTotal: number | null;
+  /** True when `baseTotal` is an estimate from readable local files. */
+  baseTotalEstimated?: boolean;
   /** Category totals the engine reports, by item kind (FR-02.4). */
   groupTotals: Partial<Record<string, number>>;
-  /** A warning on the total (an MCP server still connecting). */
+  /** A warning on the total (an MCP server still connecting, or omitted kinds). */
   totalNote?: string;
   items: Item[];
   at: string;
@@ -116,7 +128,7 @@ export interface Plan {
 export interface VerifyRow {
   item: Item;
   to: 'on' | 'off';
-  result: 'now on' | 'now off' | 'not changed' | 'written, not verifiable from the CLI';
+  result: 'now on' | 'now off' | 'not changed' | 'written, not verifiable from the CLI' | 'written, not confirmed';
 }
 
 export interface VerifyReport {
@@ -130,15 +142,14 @@ export interface VerifyReport {
 export interface Adapter {
   engine: string;
   capabilities: Capabilities;
-  discover(project: string, scope: Scope): Promise<Discovery>;
+  discover(project: string, scope: Scope, opts?: DiscoverOptions): Promise<Discovery>;
   plan(changes: Change[], scope: Scope, project: string): Plan;
   apply(plan: Plan): void;
-  verify(changes: Change[], before: Discovery, project: string, scope: Scope): Promise<VerifyReport>;
-  measure?(project: string, itemId?: string): Promise<Discovery>;
+  verify(changes: Change[], before: Discovery, project: string, scope: Scope, opts?: Pick<DiscoverOptions, 'timeoutSec'>): Promise<VerifyReport>;
+  measure?(project: string, itemId?: string, opts?: Pick<DiscoverOptions, 'timeoutSec'>): Promise<Discovery>;
 }
 
 export const PLANNED_ENGINES: Record<string, string> = {
-  agy: 'docs/features/04-agy-context-adapter/prd.md',
   codex: 'a spec of its own, after Codex is installed',
 };
 
@@ -159,8 +170,9 @@ export function badge(item: Item, caps: Capabilities): string {
 }
 
 export function marker(state: State, switchable: Item['switchable']): string {
+  if (state === 'inactive') return '[.]';
   if (switchable !== true) return '[-]';
-  return state === 'on' ? '[x]' : state === 'off' ? '[ ]' : state === 'inactive' ? '[.]' : '[?]';
+  return state === 'on' ? '[x]' : state === 'off' ? '[ ]' : '[?]';
 }
 
 export function fmtTokens(n: number | null | undefined, source: TokensSource, version?: string): string {
@@ -202,6 +214,8 @@ export interface MergeInput {
   switchableFor: (id: string, kind: Kind) => Item['switchable'];
   /** Kind of a switched-off id known to nothing. */
   kindOf: (id: string) => Kind;
+  /** True when live built-in tool discovery ran, so omitted `alwaysLoaded` CLI entries become `inactive`. */
+  liveProbeRan?: boolean;
 }
 
 /** FR-03.4: merge discovery, configuration and catalog per item. */
@@ -241,11 +255,15 @@ export function mergeItems(m: MergeInput): Item[] {
     } else if (cat.surface === 'desktop') {
       state = 'unknown';
       stateSource = ['default'];
+    } else if (cat.alwaysLoaded && !m.liveProbeRan) {
+      state = 'on';
+      stateSource = [`catalog (verifiedVersion ${cat.verifiedVersion})`];
     } else {
       state = 'inactive';
       stateSource = ['default'];
     }
     const sized = cat.referenceTokens !== undefined;
+    const noSwitchReason: NotSwitchable = cat.notSwitchableReason ?? (cat.kind === 'builtin-tool' ? 'built into the engine' : 'no verified switch');
     const it: Item = {
       engine: m.engine,
       kind: cat.kind,
@@ -257,7 +275,7 @@ export function mergeItems(m: MergeInput): Item[] {
       tokens: sized ? cat.referenceTokens! : null,
       tokensSource: sized ? 'catalog-measured' : 'unknown',
       tokensVersion: sized ? cat.referenceVersion : undefined,
-      switchable: cat.switch === 'none' ? 'no verified switch' : m.switchableFor(cat.id, cat.kind),
+      switchable: cat.switch === 'none' ? noSwitchReason : m.switchableFor(cat.id, cat.kind),
       summary: cat.summary,
     };
     out.push(finish(it, cat));
@@ -352,14 +370,17 @@ export function buildRows(d: Discovery, surface: 'all' | Surface = 'all'): Row[]
   for (const s of visible.filter((i) => i.kind === 'setting')) rows.push({ type: 'item', item: s, depth: 1 });
   rows.push({ type: 'rule', depth: 0 });
   rows.push({ type: 'heading', text: 'Context', depth: 0, total: d.baseTotal });
+  const pluginNames = new Set(visible.filter((i) => i.kind === 'plugin').map((i) => i.name));
   for (const g of GROUP_ORDER) {
     const own = visible.filter((i) => i.kind === g.kind);
     let children: Item[] = [];
-    if (g.kind === 'mcp-server') children = visible.filter((i) => i.kind === 'mcp-tool');
-    if (g.kind === 'plugin') children = visible.filter((i) => i.kind === 'skill' && i.group);
+    if (g.kind === 'mcp-server') {
+      children = visible.filter((i) => i.kind === 'mcp-tool');
+      own.splice(0, own.length, ...own.filter((i) => !i.group || !pluginNames.has(i.group)));
+    }
+    if (g.kind === 'plugin') children = visible.filter((i) => (i.kind === 'skill' || i.kind === 'mcp-server') && i.group);
     if (g.kind === 'skill') {
-      const pluginIds = new Set(visible.filter((i) => i.kind === 'plugin').map((i) => i.name));
-      own.splice(0, own.length, ...own.filter((i) => !i.group || !pluginIds.has(i.group)));
+      own.splice(0, own.length, ...own.filter((i) => !i.group || !pluginNames.has(i.group)));
     }
     if (!own.length) continue;
     rows.push({ type: 'heading', text: g.title, depth: 0, total: groupTotal(d, g.kind, own) });
@@ -386,7 +407,8 @@ export function rowLine(item: Item, caps: Capabilities, state: State = item.stat
 
 /** The `--list` table (FR-01.2). */
 export function formatList(d: Discovery, caps: Capabilities, surface: 'all' | Surface = 'all', scope?: Scope): string {
-  const lines = [`${d.engine} ${d.engineVersion}${scope ? `, scope ${scope}` : ''}, base ${d.baseTotal ?? '?'} tokens${d.totalNote ? ` (${d.totalNote})` : ''}`];
+  const baseStr = d.baseTotal === null ? '?' : `${d.baseTotalEstimated ? '~' : ''}${d.baseTotal}`;
+  const lines = [`${d.engine} ${d.engineVersion}${scope ? `, scope ${scope}` : ''}, base ${baseStr} tokens${d.totalNote ? ` (${d.totalNote})` : ''}`];
   for (const [file, err] of Object.entries(d.invalidFiles)) lines.push(`read-only: ${file}: ${err}`);
   for (const r of buildRows(d, surface)) {
     if (r.type === 'rule') lines.push('─'.repeat(40));
@@ -402,6 +424,8 @@ export function toJson(d: Discovery): unknown {
     engine: d.engine,
     engineVersion: d.engineVersion,
     baseTotal: d.baseTotal,
+    ...(d.baseTotalEstimated ? { baseTotalEstimated: true } : {}),
+    ...(d.totalNote ? { totalNote: d.totalNote } : {}),
     at: d.at,
     items: d.items.map((i) => ({
       engine: i.engine,
@@ -488,6 +512,7 @@ export function explain(item: Item, caps: Capabilities): string {
   }
   if (item.surface === 'desktop') parts.push(`Turning it off has no effect on CLI sessions.`);
   if (item.switchable !== true) parts.push(`Not switchable: ${item.switchable}.`);
+  if (item.note) parts.push(item.note);
   if (item.unknownItem) parts.push('Switched off, but known to neither the engine nor the catalog: a stale rule you may remove.');
   if (!parts.length) parts.push(`${item.kind} ${item.id}`);
   void caps;
