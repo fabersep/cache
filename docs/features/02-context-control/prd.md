@@ -54,12 +54,13 @@ One command shows the whole base of the chosen engine, sized and sorted, with ea
 ## 4. Functional Requirements
 
 ### FR-01: Command surface
-1. `faber-cache context [--engine claude|agy|codex] [--scope user|project|local] [--surface all|cli|desktop] [--project <dir>]` opens the interactive screen when stdout is a terminal.
+1. `faber-cache context [--engine claude|agy|codex] [--scope user|project|local] [--surface all|cli|desktop] [--project <dir>] [--timeout <seconds>] [--live-tools]` opens the interactive screen when stdout is a terminal.
 2. `--list` prints the same content as a table and exits; `--json` prints the item list (`FR-02`) as JSON and exits. Both write nothing.
 3. `--engine` defaults to `claude`. An engine with no adapter yet exits with a non-zero code and one line: which engine, that it is planned, and where its spec is.
 4. `--scope` picks where writes go; the default is `user`. The screen shows the chosen scope in its header.
 5. `--surface` defaults to `all`: every item is shown, with a badge for items that belong to one surface only. `cli` or `desktop` hides the other surface's items; it changes the view only, never what is written.
 6. `--measure [<item>]` runs the adapter's zero-cost size measurement (`FR-04.5`) for all unknown sizes or for one item (`FR-02.4`). With an adapter that has no measure step it exits with a non-zero code and one line saying the engine's sizes cannot be measured.
+7. `--live-tools` requests an adapter's optional live built-in tool probe (`FR-04.6`). With an adapter that does not support a separate live probe it exits with a non-zero code and one line saying live tool probing is not supported for that engine. `--timeout <seconds>` overrides the default time-out applied to every engine CLI call the adapter makes.
 
 ### FR-02: Item model
 Every adapter returns a list of items. Each item has:
@@ -79,10 +80,10 @@ Every adapter returns a list of items. Each item has:
 4. Discovery and catalog are merged per item:
    1. In both: live state and size, catalog surface, summary and switch mapping.
    2. In the catalog only, and switched off in the configuration: `state: off`, from the configuration.
-   3. In the catalog only, `surface: desktop`, not switched off: `state: unknown` (a headless run cannot see it), switchable.
-   4. In the catalog only, `surface: cli` or `both`, not switched off: `state: inactive`.
+   3. In the catalog only, `surface: desktop`, not switched off: `state: unknown` (a headless run cannot see it), switchable when the catalog defines a switch mapping, else `switchable: no` with its catalog reason.
+   4. In the catalog only, `surface: cli` or `both`, not switched off: `state: inactive` — unless the catalog entry sets optional `alwaysLoaded: true`, in which case `state: on` with `stateSource: catalog (verifiedVersion <version>)` (live discovery still wins whenever live discovery runs).
    5. In discovery only: shown with live data and no summary.
-   6. Catalog `verifiedVersion` older than the running engine: the row shows `checked on <version>`; live discovery wins for items it can see; desktop-only items stay switchable and their reference size is shown with its version (for example `~12.4K (2.1.332)`).
+   6. Catalog `verifiedVersion` older than the running engine: the row shows `checked on <version>`; live discovery wins for items it can see; desktop-only items with a switch mapping stay switchable and their reference size is shown with its version (for example `~12.4K (2.1.332)`).
 
 ### FR-04: Adapter contract
 An adapter implements four steps:
@@ -91,7 +92,7 @@ An adapter implements four steps:
 3. **apply(plan):** the writes of `FR-07`.
 4. **verify(changes):** discover again and report, per change, whether the item now has the expected state, and the base total before and after. A change discovery cannot see (a desktop-only item) is reported as "written, not verifiable from the CLI".
 5. **measure(item?)** (optional): the zero-cost size measurement of `FR-01.6`, for one item or all unknown sizes.
-6. **capabilities:** whether the engine's sessions share a prompt cache across sessions (`sharedCache`), whether it has warm bases in [feature 01](../01-shared-base-sessions/prd.md), the scopes it supports, and its surface labels.
+6. **capabilities:** whether the engine's sessions share a prompt cache across sessions (`sharedCache`), whether it has warm bases in [feature 01](../01-shared-base-sessions/prd.md), the scopes it supports, its surface labels, and whether it supports an optional `--live-tools` probe (`liveProbe`).
 An adapter that cannot do a step for a kind marks those items `switchable: no` with the reason; it never guesses. A scope the adapter does not support is refused with a non-zero exit and one line.
 
 ### FR-05: Interactive screen
