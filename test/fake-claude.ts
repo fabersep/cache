@@ -169,7 +169,101 @@ async function main(): Promise<void> {
   });
 }
 
+/**
+ * `/context` discovery (feature 03): a fixed setup filtered by the settings files' bare deny rules,
+ * `enabledPlugins: false` and `--disallowedTools=<name>`, as Claude Code 2.1.332 does (research §5).
+ * Switches: FAKE_CTX_COST (report a cost), FAKE_CTX_CONNECTING (the MCP server is still connecting).
+ */
+async function contextMode(): Promise<void> {
+  log({ args, cwd: process.cwd(), depth: null, stdin: '', pid: process.pid, at: Date.now() });
+  const delay = Number(process.env.FAKE_DELAY_MS ?? 0);
+  if (delay) await new Promise((r) => setTimeout(r, delay));
+  const configDir = process.env.CLAUDE_CONFIG_DIR ?? '';
+  const files = [
+    process.env.FABER_CACHE_CLAUDE_MANAGED ?? '',
+    path.join(process.cwd(), '.claude', 'settings.local.json'),
+    path.join(process.cwd(), '.claude', 'settings.json'),
+    path.join(configDir, 'settings.json'),
+  ];
+  const deny = new Set<string>();
+  const plugins = new Map<string, boolean>();
+  for (const f of files) {
+    let j: { permissions?: { deny?: string[] }; enabledPlugins?: Record<string, boolean> } = {};
+    try {
+      j = JSON.parse(fs.readFileSync(f, 'utf8'));
+    } catch {
+      continue;
+    }
+    for (const r of j.permissions?.deny ?? []) if (/^[A-Za-z0-9_.:@-]+$/.test(r)) deny.add(r);
+    for (const [k, v] of Object.entries(j.enabledPlugins ?? {})) if (!plugins.has(k)) plugins.set(k, v !== false);
+  }
+  for (const a of args) if (a.startsWith('--disallowedTools=')) deny.add(a.slice('--disallowedTools='.length));
+  const builtins: Record<string, [number, number]> = { Bash: [800, 0], Read: [600, 0], WebSearch: [0, 235] };
+  const tools = Object.keys(builtins).filter((t) => !deny.has(t));
+  const mcp = [
+    { name: 'mcp__docs__read', server_name: 'docs', tokens: 300 },
+    { name: 'mcp__docs__write', server_name: 'docs', tokens: 200 },
+  ].filter((t) => !deny.has(t.name) && !deny.has('mcp__docs'));
+  const allPlugins = [
+    { name: 'kit', path: '/plugins/kit', source: 'kit@market', version: '1.0.0' },
+    { name: 'core', path: 'builtin', source: 'core@builtin' },
+  ].filter((p) => plugins.get(p.source) !== false);
+  const skills = [
+    { name: 'kit:plan', source: 'plugin', plugin_name: 'kit', tokens: 150 },
+    { name: 'solo', source: 'userSettings', tokens: 90 },
+  ].filter((s) => !s.plugin_name || allPlugins.some((p) => p.name === s.plugin_name));
+  const sys = tools.reduce((n, t) => n + builtins[t][0], 0);
+  const def = tools.reduce((n, t) => n + builtins[t][1], 0);
+  const mcpTokens = mcp.reduce((n, t) => n + t.tokens, 0);
+  const skillTokens = skills.reduce((n, t) => n + t.tokens, 0);
+  const categories = [
+    { name: 'System prompt', tokens: 2000, kind: 'used' },
+    { name: 'System tools', tokens: sys, kind: 'used' },
+    { name: 'MCP tools', tokens: mcpTokens, kind: 'used' },
+    { name: 'System tools (deferred)', tokens: def, kind: 'deferred' },
+    { name: 'Custom agents', tokens: 40, kind: 'used' },
+    { name: 'Memory files', tokens: 100, kind: 'used' },
+    { name: 'Skills', tokens: skillTokens, kind: 'used' },
+    { name: 'Messages', tokens: 50, kind: 'used' },
+    { name: 'Free space', tokens: 100000, kind: 'free' },
+  ];
+  const version = process.env.FAKE_VERSION ?? '2.1.332';
+  out({
+    type: 'system',
+    subtype: 'init',
+    claude_code_version: version,
+    tools: [...tools, ...mcp.map((t) => t.name)],
+    mcp_servers: [{ name: 'docs', status: process.env.FAKE_CTX_CONNECTING ? 'pending' : 'connected', source: 'user' }],
+    plugins: allPlugins,
+    skills: skills.map((s) => s.name),
+    agents: ['helper'],
+  });
+  out({
+    type: 'assistant',
+    context_usage: {
+      total_tokens: categories.filter((c) => c.kind === 'used').reduce((n, c) => n + c.tokens, 0),
+      categories,
+      mcp_tools: process.env.FAKE_CTX_CONNECTING ? [] : mcp,
+      skills,
+      memory_files: [{ path: path.join(configDir, 'CLAUDE.md'), type: 'User', tokens: 100 }],
+      agents: [{ agent_type: 'helper', source: 'userSettings', tokens: 40 }],
+    },
+  });
+  const cost = process.env.FAKE_CTX_COST ? 0.01 : 0;
+  out({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: cost, usage: { input_tokens: cost ? 10 : 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } });
+}
+
+if (args.includes('/context')) {
+  contextMode().then(
+    () => process.exit(0),
+    (err) => {
+      process.stderr.write(String(err));
+      process.exit(2);
+    },
+  );
+} else {
 main().catch((err) => {
   process.stderr.write(String(err));
   process.exit(2);
 });
+}

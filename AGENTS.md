@@ -4,7 +4,7 @@ Entry file for AI coding agents working on `@fabersep/cache` (`fabersep/cache`).
 
 ## Project
 
-FaberSEP Cache keeps a project's stable context warm in each engine's prompt cache and starts tasks as forks of a shared base session (CLI `faber-cache`, library, stdio MCP server). Status: feature 01 approved; v0.1 (Claude Code adapter) in progress.
+FaberSEP Cache keeps a project's stable context warm in each engine's prompt cache and starts tasks as forks of a shared base session (CLI `faber-cache`, library, stdio MCP server). Status: feature 01 approved, v0.1 (Claude Code adapter) in progress; features 02 and 03 (context control, Claude Code adapter) approved, v0.3 built.
 
 ## Map
 

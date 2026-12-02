@@ -1,0 +1,247 @@
+{
+  "engine": "claude",
+  "verifiedVersion": "2.1.332",
+  "entries": [
+    {
+      "id": "excludeDynamicSystemPromptSections",
+      "name": "excludeDynamicSystemPromptSections",
+      "kind": "setting",
+      "surface": "both",
+      "key": "excludeDynamicSystemPromptSections",
+      "type": "boolean",
+      "default": false,
+      "switch": "setting",
+      "verifiedVersion": "2.1.330",
+      "summary": "Moves the per-machine parts of the system prompt (folder, date, git status) into the first message, so the system prompt is the same in every folder and on every day and stays in cache.",
+      "effect": "On: the system prompt can be cached across projects and days, and FaberSEP Cache's default-prompt mode can run. Off: every folder and every day starts a new cache.",
+      "docs": "docs/reference/claude-code/exclude-dynamic-system-prompt-sections.md"
+    },
+    {
+      "id": "Task",
+      "name": "Task",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Starts a subagent for a multi-step task and returns its result.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "Bash",
+      "name": "Bash",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Runs shell commands.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "Read",
+      "name": "Read",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Reads files, images, PDFs and notebooks.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "Edit",
+      "name": "Edit",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Replaces exact text in a file.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "Write",
+      "name": "Write",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Writes or overwrites a whole file.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "NotebookEdit",
+      "name": "NotebookEdit",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Edits cells of a Jupyter notebook.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "WebSearch",
+      "name": "WebSearch",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Searches the web.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "Skill",
+      "name": "Skill",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Loads a skill's instructions into the session.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "ToolSearch",
+      "name": "ToolSearch",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Loads the full schema of deferred tools on demand.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "CronCreate",
+      "name": "CronCreate",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Schedules a prompt to run on a cron schedule in this session.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "CronDelete",
+      "name": "CronDelete",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Removes a scheduled prompt.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "CronList",
+      "name": "CronList",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Lists scheduled prompts.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "ScheduleWakeup",
+      "name": "ScheduleWakeup",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Schedules the next step of a self-paced loop.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "Monitor",
+      "name": "Monitor",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Waits on a condition or a background process.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "TaskStop",
+      "name": "TaskStop",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Stops a background task.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "EnterWorktree",
+      "name": "EnterWorktree",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Moves the session into a new git worktree.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "ExitWorktree",
+      "name": "ExitWorktree",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Leaves a git worktree session.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "ListAgents",
+      "name": "ListAgents",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Lists agents and sessions the session can message.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "SendMessage",
+      "name": "SendMessage",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Sends a message to another agent or session.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "McpTaskCheck",
+      "name": "McpTaskCheck",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Checks a background MCP task.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "PushNotification",
+      "name": "PushNotification",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Sends a notification to the developer's devices.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "RemoteTrigger",
+      "name": "RemoteTrigger",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Starts a cloud scheduled task.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "ReportFindings",
+      "name": "ReportFindings",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Reports code-review findings as a typed list.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "DesignSync",
+      "name": "DesignSync",
+      "kind": "builtin-tool",
+      "surface": "both",
+      "summary": "Syncs a design system with the session.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332"
+    },
+    {
+      "id": "Artifact",
+      "name": "Artifact",
+      "kind": "builtin-tool",
+      "surface": "desktop",
+      "summary": "The desktop app's page-publishing tool; with it go the tools that only serve it.",
+      "switch": "deny",
+      "verifiedVersion": "2.1.332",
+      "referenceTokens": 12400,
+      "referenceVersion": "2.1.332"
+    }
+  ]
+}

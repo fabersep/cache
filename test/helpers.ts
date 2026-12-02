@@ -44,6 +44,9 @@ const FAKE_KEYS = [
   'FAKE_AGY_DELAY_MS',
   'FABER_CACHE_MEASURED',
   'FABER_CACHE_DEPTH',
+  'FAKE_CTX_COST',
+  'FAKE_CTX_CONNECTING',
+  'FABER_CACHE_CONTEXT_TIMEOUT_SEC',
 ];
 
 /** A temp home, a fake engine on a wrapper script, and a small project with a packet. */
@@ -79,6 +82,7 @@ export function setup(opts: { excludeDynamic?: boolean; git?: boolean; agy?: boo
     FABER_CACHE_AGY_BIN: opts.agy ? agyBinPath : path.join(root, 'no-agy'),
     FABER_CACHE_CODEX_BIN: path.join(root, 'no-codex'),
     CLAUDE_CONFIG_DIR: claudeDir,
+    FABER_CACHE_CLAUDE_MANAGED: path.join(root, 'managed-settings.json'),
     FAKE_DIR: fakeDir,
   };
   for (const k of FAKE_KEYS) delete process.env[k];
