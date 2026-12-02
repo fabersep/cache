@@ -9,6 +9,7 @@ import {
   Capabilities,
   Catalog,
   Change,
+  DiscoverOptions,
   Discovery,
   Item,
   Plan,
@@ -21,6 +22,7 @@ import {
 } from '../src/context/model.js';
 import { ContextScreen } from '../src/context/screen.js';
 import { applyPlan, backupDir, fileEdit } from '../src/context/writes.js';
+import { AGY_CATALOG } from '../src/engines/agy-context.js';
 import { CLAUDE_CATALOG, ClaudeContextAdapter, scopeFile } from '../src/engines/claude-context.js';
 import { setup } from './helpers.js';
 
@@ -73,7 +75,7 @@ class FakeAdapter implements Adapter {
     }
   }
   measure?: Adapter['measure'];
-  async discover(): Promise<Discovery> {
+  async discover(_project?: string, _scope?: Scope, _opts?: DiscoverOptions): Promise<Discovery> {
     return this.d;
   }
   plan(changes: Change[], scope: Scope): Plan {
@@ -226,7 +228,12 @@ test('02 AC-14: a catalog older than the engine says so and keeps desktop sizes 
 const PERSONAL = [/\/Users\/[^/\s]+/, /\/home\/[^/\s]+/, /~\//, /[\w.+-]+@[\w-]+\.[\w.]+/, /[A-Z]:\\Users\\/];
 export function catalogProblems(cat: Catalog, root: string): string[] {
   const problems: string[] = [];
+  const seenIds = new Set<string>();
   for (const e of cat.entries) {
+    if (e.id) {
+      if (seenIds.has(e.id)) problems.push(`${e.id}: duplicate id`);
+      seenIds.add(e.id);
+    }
     for (const f of ['id', 'name', 'kind', 'surface', 'summary', 'switch', 'verifiedVersion'] as const) if (!e[f]) problems.push(`${e.id ?? '?'}: missing ${f}`);
     for (const [k, v] of Object.entries(e)) {
       if (typeof v !== 'string') continue;
@@ -240,21 +247,82 @@ export function catalogProblems(cat: Catalog, root: string): string[] {
   return problems;
 }
 
-test('02 AC-15, AC-16, AC-36: the shipped catalog is valid; bad entries are named', () => {
+test('02 AC-15, AC-16, AC-36: the shipped catalogs are valid; bad entries and duplicate IDs are named', () => {
   assert.deepEqual(catalogProblems(CLAUDE_CATALOG, REPO), []);
+  assert.deepEqual(catalogProblems(AGY_CATALOG, REPO), []);
+  assert.equal(AGY_CATALOG.verifiedVersion, '1.5.22');
+  assert.equal(AGY_CATALOG.entries.filter((e) => e.kind === 'builtin-tool' && e.surface === 'cli' && e.alwaysLoaded).length, 60);
+  assert.equal(AGY_CATALOG.entries.filter((e) => e.kind === 'builtin-tool' && e.surface === 'desktop' && !e.alwaysLoaded).length, 6);
+  assert.ok(AGY_CATALOG.entries.some((e) => e.id === 'tool:swarm' && e.surface === 'desktop'));
+  assert.ok(AGY_CATALOG.entries.some((e) => e.id === 'plugin:swarm' && e.kind === 'plugin'));
   const bad: Catalog = {
     engine: 'claude',
     verifiedVersion: '1',
     entries: [
       { id: 'A', name: 'A', kind: 'builtin-tool', surface: 'both', summary: 'reads /Users/someone/x', switch: 'deny', verifiedVersion: '1' },
+      { id: 'A', name: 'A2', kind: 'plugin', surface: 'both', summary: 'dup', switch: 'none', verifiedVersion: '1' },
       { id: 'B', name: 'B', kind: 'builtin-tool', surface: undefined as never, summary: 'b', switch: 'deny', verifiedVersion: '1' },
       { id: 'C', name: 'C', kind: 'setting', surface: 'both', summary: 'c', switch: 'setting', verifiedVersion: '1', key: 'c', effect: 'e', docs: 'docs/reference/none.md' },
     ],
   };
   const p = catalogProblems(bad, REPO);
   assert.ok(p.some((x) => x.startsWith('A:') && x.includes('/Users/someone')));
+  assert.ok(p.includes('A: duplicate id'));
   assert.ok(p.includes('B: missing surface'));
   assert.ok(p.some((x) => x.startsWith('C: reference page')));
+});
+
+test('02 AC-43: a catalog-only always-loaded item shows on and [-], never inactive', () => {
+  const cat: Catalog = {
+    engine: 'agy',
+    verifiedVersion: '1.5.22',
+    entries: [
+      {
+        id: 'tool:view_file',
+        name: 'view_file',
+        kind: 'builtin-tool',
+        surface: 'cli',
+        alwaysLoaded: true,
+        summary: 'Reads a file.',
+        switch: 'none',
+        notSwitchableReason: 'built into the engine',
+        verifiedVersion: '1.5.22',
+      },
+    ],
+  };
+  const items = mergeItems({
+    engine: 'agy',
+    engineVersion: '1.5.22',
+    catalog: cat,
+    live: [],
+    off: new Map(),
+    managed: new Set(),
+    switchableFor: () => 'built into the engine',
+    kindOf: () => 'builtin-tool',
+  });
+  const t = items.find((i) => i.id === 'tool:view_file')!;
+  assert.equal(t.state, 'on');
+  assert.deepEqual(t.stateSource, ['catalog (verifiedVersion 1.5.22)']);
+  assert.equal(t.switchable, 'built into the engine');
+  const list = formatList(discovery(items, { engine: 'agy', engineVersion: '1.5.22' }), { ...CAPS, surfaceLabels: { cli: '(CLI only)', desktop: '(IDE only)' } });
+  assert.match(list, /\[-\] view_file \(CLI only\)/);
+  assert.doesNotMatch(list, /\[\.\] view_file/);
+});
+
+test('02 AC-44: --live-tools on an engine without a live probe exits with a plain line', async () => {
+  const a = new FakeAdapter(SAMPLE(), { ...CAPS, liveProbe: false });
+  await assert.rejects(runContext({ project: '.', liveTools: true, list: true }, () => undefined, a), /live tool probing is not supported for claude/);
+});
+
+test('02 AC-45: --timeout applies to a fake adapter engine CLI call', async () => {
+  let seenTimeout: number | undefined;
+  const a = new FakeAdapter(SAMPLE());
+  a.discover = async (_p, _s, opts) => {
+    seenTimeout = opts?.timeoutSec;
+    throw new Error(`discovery timed out after ${opts?.timeoutSec} s: fake-cli --slow; nothing written`);
+  };
+  await assert.rejects(runContext({ project: '.', timeoutSec: 1, list: true }, () => undefined, a), /timed out after 1 s: fake-cli --slow/);
+  assert.equal(seenTimeout, 1);
 });
 
 test('02 AC-17 to AC-20: sections, size order, category and summed totals, deferred apart', () => {

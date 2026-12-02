@@ -24,8 +24,9 @@ Usage (--project defaults to the current folder):
   faber-cache open [--project <dir>] [--engine e] [--model m] [--print]
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
   faber-cache doctor [--json]
-  faber-cache context [--engine claude] [--scope user|project|local] [--surface all|cli|desktop]
-                      [--project <dir>] [--list | --json | --measure [<tool>]]
+  faber-cache context [--engine claude|agy] [--scope user|project|local] [--surface all|cli|desktop]
+                      [--project <dir>] [--timeout <seconds>] [--live-tools]
+                      [--list | --json | --measure [<tool>]]
   faber-cache model [<name>] [--project <dir>] [--unset]
   faber-cache mcp
 
@@ -48,6 +49,8 @@ const OPTIONS = {
   measure: { type: 'boolean' },
   scope: { type: 'string' },
   surface: { type: 'string' },
+  timeout: { type: 'string' },
+  'live-tools': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 } as const;
@@ -205,6 +208,8 @@ async function main(argv: string[]): Promise<number> {
         list: values.list,
         json: values.json,
         measure: values.measure ? (positionals[0] ?? true) : undefined,
+        liveTools: values['live-tools'],
+        timeoutSec: values.timeout !== undefined ? Number(values.timeout) : undefined,
         tty: Boolean(process.stdout.isTTY && process.stdin.isTTY),
       });
     case 'doctor': {
