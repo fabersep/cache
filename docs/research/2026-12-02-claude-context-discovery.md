@@ -38,3 +38,21 @@ claude -p "/context" --output-format stream-json --verbose
 
 1. The desktop app adds tools of its own to Code-tab sessions (artifact publishing, session and view control, computer use, inline widgets). They are absent from a headless `claude -p` run, so headless discovery does not see them.
 2. A desktop session's `/context` output (Markdown tables) lists the MCP tools, skills and memory files of that session with tokens; it is the only source seen so far for the app-added items.
+
+## 5. Switch and size checks (research gates R-01 to R-03)
+
+Claude Code `2.1.332`, CLI, one `/context` run per case in an empty folder whose `.claude/settings.local.json` held only the switch under test. Every run reported `total_cost_usd: 0` and zero tokens.
+
+| Case | Switch | Result |
+| :--- | :--- | :--- |
+| Baseline | none | System tools 8,586; deferred system tools 14,439; MCP tools 2,606; Skills 6,775 |
+| `R-01` deny rule | `permissions.deny: ["WebSearch"]` | `WebSearch` gone from `init.tools`; deferred system tools 14,439 → 14,204 |
+| `R-01` flag | `--disallowedTools=WebSearch` | Same: gone, deferred system tools 14,439 → 14,204. The flag takes the `=` form; a space-separated value is read as a list and swallows nothing useful |
+| `R-02` server | `permissions.deny: ["mcp__<server>"]` (a 9-tool server) | All 9 tools gone from `init.tools` and `context_usage.mcp_tools`; MCP tools 2,606 → 751 |
+| `R-02` tool | `permissions.deny: ["mcp__<server>__<tool>"]` | That one tool gone; MCP tools 2,606 → 2,147 |
+| `R-03` plugin | `enabledPlugins: {"<name>@<marketplace>": false}` | Plugin gone from `init.plugins`, its skills gone; Skills 6,775 → 5,630 |
+
+1. `--disallowedTools` removes a tool from the base exactly as a deny rule does, so it can size a CLI-visible tool by difference (feature 03 `FR-06`).
+2. Deny rules for MCP servers and tools and `enabledPlugins: false` remove the items from the base, not just block calls; these kinds are switchable.
+3. `disabledMcpjsonServers` was not measured; v0.3 switches every MCP server with a deny rule.
+4. `context_usage.total_tokens` includes the `Messages` category (the `/context` call itself, about 1.7K) and excludes the deferred categories. The base total is the sum of the `used` categories other than `Messages`.

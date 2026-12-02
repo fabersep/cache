@@ -2,7 +2,7 @@
 id: feature.context-control.prd
 type: prd
 feature: context-control
-status: draft
+status: approved
 last_updated: 2026-12-02
 ---
 
@@ -10,7 +10,7 @@ last_updated: 2026-12-02
 
 > **Purpose:** an engine-neutral command, `faber-cache context`, that shows everything an engine loads into every session before the first message (settings, built-in tools, MCP servers and tools, plugins, skills, agents, memory files) with its size and the surface it belongs to (CLI, desktop app or both), and turns each switchable item on or off in the engine's own configuration. Each engine has an adapter: Claude Code is [feature 03](../03-claude-context-adapter/prd.md), Antigravity is [feature 04](../04-agy-context-adapter/prd.md). Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [../../research/2026-12-02-claude-context-discovery.md](../../research/2026-12-02-claude-context-discovery.md).
 >
-> **Draft, 2026-12-02,** revised the same day after a design review with a second model (11 findings, all accepted). Not approved; nothing is built before approval.
+> **Approved by the owner, 2026-12-02,** after a design review with a second model (11 findings, all accepted). Phase 1 (`v0.3`) builds everything below except two items the owner moved to phase 2: desktop-only items beyond those already verified (`OQ-01`, feature 03 `R-04`) and a switch for single skills (`OQ-04`).
 
 ---
 
@@ -18,12 +18,12 @@ last_updated: 2026-12-02
 
 | Capability | Target Release | Priority | Primary User / Caller | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Item model, catalog and adapter contract** | `v0.3` | `P0` | Adapters | `Draft` |
-| **Interactive screen** (`faber-cache context`) | `v0.3` | `P0` | Developer in a terminal | `Draft` |
-| **List and JSON output** (`--list`, `--json`) | `v0.3` | `P0` | Developer, scripts | `Draft` |
-| **Safe two-way writes** (read, plan, backup, write, verify) | `v0.3` | `P0` | Every adapter | `Draft` |
-| **Settings section and reference pages** | `v0.3` | `P0` | Developer | `Draft` |
-| **Claude Code adapter** | `v0.3` | `P0` | All of the above | `Draft` ([feature 03](../03-claude-context-adapter/prd.md)) |
+| **Item model, catalog and adapter contract** | `v0.3` | `P0` | Adapters | `Approved` |
+| **Interactive screen** (`faber-cache context`) | `v0.3` | `P0` | Developer in a terminal | `Approved` |
+| **List and JSON output** (`--list`, `--json`) | `v0.3` | `P0` | Developer, scripts | `Approved` |
+| **Safe two-way writes** (read, plan, backup, write, verify) | `v0.3` | `P0` | Every adapter | `Approved` |
+| **Settings section and reference pages** | `v0.3` | `P0` | Developer | `Approved` |
+| **Claude Code adapter** | `v0.3` | `P0` | All of the above | `Approved` ([feature 03](../03-claude-context-adapter/prd.md)) |
 | **Antigravity adapter** | `v0.4` | `P1` | All of the above | `Draft`, research gate first ([feature 04](../04-agy-context-adapter/prd.md)) |
 | **Codex adapter** | later | `P2` | All of the above | `Planned`, own spec, after Codex is installed |
 
@@ -156,7 +156,7 @@ This requirement applies only to adapters whose capabilities say the engine's se
 
 | ID | Question | Affects | Status |
 | :--- | :--- | :--- | :--- |
-| **OQ-01** | Desktop-only items not in the catalog: import a desktop session's `/context` output (`--from <file>`) as a read-only source | `FR-03` | `Planned` P2 |
+| **OQ-01** | Desktop-only items not in the catalog: import a desktop session's `/context` output (`--from <file>`) as a read-only source | `FR-03` | `Phase 2` (owner, 2026-12-02) |
 | **OQ-02** | Sizes stay zero-cost: live reports, catalog figures with their version, estimates from readable files, else unknown; no paid measuring | `FR-02.4` | `Decided` (2026-12-02): no paid measuring |
-| **OQ-03** | Command name `context`; default write scope `user`; warn-only for default-prompt warm bases | `FR-01`, `FR-08` | `Open`, owner (recommended: yes) |
-| **OQ-04** | No verified engine switch removes one skill from the listing; skills are shown with sizes and `switchable: no` until one is verified | `FR-02.5` | `Open`, research |
+| **OQ-03** | Command name `context`; default write scope `user`; warn-only for default-prompt warm bases | `FR-01`, `FR-08` | `Decided` (2026-12-02): yes to all three |
+| **OQ-04** | No verified engine switch removes one skill from the listing; skills are shown with sizes and `switchable: no` until one is verified | `FR-02.5` | `Phase 2` (owner, 2026-12-02); v0.3 shows skills read-only |

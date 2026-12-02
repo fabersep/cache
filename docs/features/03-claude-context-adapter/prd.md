@@ -2,7 +2,7 @@
 id: feature.claude-context-adapter.prd
 type: prd
 feature: claude-context-adapter
-status: draft
+status: approved
 last_updated: 2026-12-02
 ---
 
@@ -10,7 +10,7 @@ last_updated: 2026-12-02
 
 > **Purpose:** the Claude Code adapter of [feature 02, Context Control](../02-context-control/prd.md): how it discovers a Claude Code session's base, what its catalog holds (including items only the desktop app adds), how each item kind is switched in Claude Code's settings files, and which settings it lists. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [../../research/2026-12-02-claude-context-discovery.md](../../research/2026-12-02-claude-context-discovery.md).
 >
-> **Draft, 2026-12-02,** revised the same day after a design review with a second model. Not approved; nothing is built before approval.
+> **Approved by the owner, 2026-12-02,** after a design review with a second model. Research gates `R-01` to `R-03` were measured the same day (research §5). Phase 2 (owner, 2026-12-02): the desktop app's own tools beyond `Artifact` (`R-04`) and a switch for single skills.
 
 ---
 
@@ -18,12 +18,12 @@ last_updated: 2026-12-02
 
 | Capability | Target Release | Priority | Status |
 | :--- | :--- | :--- | :--- |
-| **Live discovery** through a zero-cost `/context` run | `v0.3` | `P0` | `Draft` |
-| **Catalog** of known Claude Code items, CLI and desktop app | `v0.3` | `P0` | `Draft` |
-| **Switches**: built-in tools (verified); MCP servers and tools, plugins (after research) | `v0.3` | `P0` | `Draft` |
-| **Settings list** (`excludeDynamicSystemPromptSections` first) | `v0.3` | `P0` | `Draft` |
-| **Built-in tool sizes** measured by difference | `v0.3` | `P1` | `Draft`, research gate `R-01` |
-| **Skills** shown with sizes, read-only | `v0.3` | `P1` | `Draft`; switch pending feature 02 `OQ-04` |
+| **Live discovery** through a zero-cost `/context` run | `v0.3` | `P0` | `Approved` |
+| **Catalog** of known Claude Code items, CLI and desktop app | `v0.3` | `P0` | `Approved`; desktop tools beyond `Artifact` in phase 2 |
+| **Switches**: built-in tools, MCP servers and tools, plugins (all verified) | `v0.3` | `P0` | `Approved` |
+| **Settings list** (`excludeDynamicSystemPromptSections` first) | `v0.3` | `P0` | `Approved` |
+| **Built-in tool sizes** measured by difference | `v0.3` | `P1` | `Approved`; `R-01` verified |
+| **Skills** shown with sizes, read-only | `v0.3` | `P1` | `Approved`; switch in phase 2 |
 | **Import of a desktop session's `/context` output** | later | `P2` | feature 02 `OQ-01` |
 
 ---
@@ -67,9 +67,9 @@ Each kind maps to one settings key. A mapping counts as switchable only after it
 | Kind | Off means | Verified |
 | :--- | :--- | :--- |
 | Built-in tool (CLI or desktop) | `permissions.deny` has the tool's name | Yes, `2.1.332`, desktop session (research §2) |
-| MCP server | `permissions.deny` has `mcp__<server>` (all its tools); for a project `.mcp.json` server, `disabledMcpjsonServers` has its name | To verify (`R-02`) |
-| MCP tool | `permissions.deny` has `mcp__<server>__<tool>` | To verify (`R-02`) |
-| Plugin | `enabledPlugins["<name>@<marketplace>"]` is `false` | To verify (`R-03`) |
+| MCP server | `permissions.deny` has `mcp__<server>` (all its tools); for a project `.mcp.json` server, `disabledMcpjsonServers` has its name | Yes, `2.1.332`, `mcp__<server>` (research §5); `disabledMcpjsonServers` not yet measured |
+| MCP tool | `permissions.deny` has `mcp__<server>__<tool>` | Yes, `2.1.332` (research §5) |
+| Plugin | `enabledPlugins["<name>@<marketplace>"]` is `false` | Yes, `2.1.332` (research §5) |
 | Built-in plugin (path `builtin`) | not switchable: `built into the engine` | — |
 | Skill | not switchable: `no verified switch` (feature 02 `OQ-04`) | — |
 | Agent, memory file | not switchable in v0.3: `shown for its size only` | — |
@@ -118,8 +118,8 @@ The adapter reports (feature 02 `FR-04.6`): sessions share a prompt cache (yes);
 
 | ID | Question | Affects | Status |
 | :--- | :--- | :--- | :--- |
-| **R-01** | Does `--disallowedTools <name>` remove a tool from the base exactly as a `permissions.deny` entry does (same drop in System and deferred tools)? | `FR-06` | `Open`, measure before building `FR-06` |
-| **R-02** | Does `permissions.deny` with `mcp__<server>` (or `mcp__<server>__<tool>`) remove the server's tools from the base? Does `disabledMcpjsonServers` remove a project `.mcp.json` server, and from which scopes? | `FR-03`, `FR-04` | `Open`, measure |
-| **R-03** | Does `enabledPlugins: false` remove a plugin's skills, agents and MCP servers from the base? | `FR-03` | `Open`, measure |
-| **R-04** | The exact names of the desktop app's own tools, from a desktop session's `/context` output | `FR-02.2` | `Open`, read before the catalog is filled |
+| **R-01** | Does `--disallowedTools <name>` remove a tool from the base exactly as a `permissions.deny` entry does (same drop in System and deferred tools)? | `FR-06` | `Verified` 2.1.332: same drop (research §5) |
+| **R-02** | Does `permissions.deny` with `mcp__<server>` (or `mcp__<server>__<tool>`) remove the server's tools from the base? Does `disabledMcpjsonServers` remove a project `.mcp.json` server, and from which scopes? | `FR-03`, `FR-04` | `Verified` 2.1.332 for deny rules (research §5); `disabledMcpjsonServers` stays unswitchable until measured |
+| **R-03** | Does `enabledPlugins: false` remove a plugin's skills, agents and MCP servers from the base? | `FR-03` | `Verified` 2.1.332 (research §5) |
+| **R-04** | The exact names of the desktop app's own tools, from a desktop session's `/context` output | `FR-02.2` | `Phase 2` (owner, 2026-12-02); v0.3 catalog holds only `Artifact` |
 | **OQ-01** | Can one discovery run ignore a deny rule from the settings files, to size a tool that is off? | `FR-06` | `Open`; until then a tool that is off keeps its last measured or catalog size |

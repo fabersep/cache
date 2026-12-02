@@ -2,7 +2,7 @@
 id: feature.context-control.acceptance_criteria
 type: acceptance_criteria
 feature: context-control
-status: draft
+status: approved
 last_updated: 2026-12-02
 ---
 

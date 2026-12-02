@@ -2,7 +2,7 @@
 id: feature.claude-context-adapter.acceptance_criteria
 type: acceptance_criteria
 feature: claude-context-adapter
-status: draft
+status: approved
 last_updated: 2026-12-02
 ---
 
