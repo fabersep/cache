@@ -1,0 +1,60 @@
+---
+id: project.faber-cache.research.findings
+type: research
+status: draft
+last_updated: 2026-12-09
+---
+
+# Findings ledger
+
+Every measurement made for FaberSEP Cache, one row each, so the whole picture is in one place. The details (setup, commands, every request) stay in the dated notes this ledger links to.
+
+**How to add a row:** when a measurement is done, add one row to its engine's table (newest first), with the date, the question in a few words, the answer, the numbers that carry it, and the note. A result whose note is not merged yet says `PR open`. A later result that changes an earlier one adds a new row and marks the old row `superseded`; rows are not deleted.
+
+Cache terms used below: **read** = input tokens read from the prompt cache (0.1x the input price), **write** = tokens written to the cache (2x for a one-hour entry), **share** = read / (read + write + input) of one request.
+
+---
+
+## What we can claim today (Claude Code)
+
+1. A fresh session rewrites the project's `CLAUDE.md` every time; only the fixed head (system prompt and tools) is read from cache.
+2. A fork of a warm base reads 95 to 100% of it, headless or interactive, and writes only its own task.
+3. Six short tasks cost 63 to 72% less as forks of one base than as six fresh sessions with the same context.
+4. A long session kept warm by one small message before the hour ends costs about 5% of writing its context again.
+5. Named subagents carry no project context and share almost nothing between spawns; fork subagents read their parent like a faber-cache fork does.
+
+Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry (feature 01 `FR-11`); context in the system prompt for fresh sessions; the desktop app's fork and the CLI-to-desktop handoff.
+
+---
+
+## Claude Code
+
+| Date | Question | Answer | Key numbers | Source |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-09 | Does a small message before the hour ends keep a long session's cache? | Yes | Desktop session of about 143K tokens, 61 minutes from the last request to the return, one ping at minute 42 (app's `/loop`). First request after the return: read 143,081, write 67. Ping cost about 15K input-equivalents against about 286K to write the context again: about 95% saved | Measured in a desktop-app session; numbers from its session file |
+| 2026-12-09 | Can the desktop app start a session from a warm base? | Not documented for local sessions; `claude --desktop --resume <id>` opens a CLI session in the app as the same session. The app's manual Fork action exists (seen in the app), cache match unmeasured | No paid run | [desktop-warm-base-path](2026-12-09-desktop-warm-base-path.md) (PR open) |
+| 2026-12-09 | Do fresh sessions read an auto-loaded `CLAUDE.md` from cache? | No: only the fixed head | ~14K `CLAUDE.md`: second and third session write 14,256 to 14,260, read 14,096 (the head) | [claude-native-caching §1](2026-12-09-claude-native-caching.md) (PR open) |
+| 2026-12-09 | Does `excludeDynamicSystemPromptSections` save per session? | No: moves about 1.1K from read to write, total unchanged | Head read 14.1K off, 13.0K on; total about 28.3K both | [claude-native-caching §1](2026-12-09-claude-native-caching.md) (PR open) |
+| 2026-12-09 | What does a named subagent start with, and is it cached? | Own system prompt, its tools and the task only (no parent conversation, no `CLAUDE.md`). Reads only the shared head; parallel spawns of one type do not share a prefix (`OQ-03`: no) | First spawn write 4,467 / read 958; second spawn write 3,946 / read 1,479; identical repeat prompt read 4,766 | [claude-native-caching §2](2026-12-09-claude-native-caching.md) (PR open) |
+| 2026-12-09 | Does a fork subagent read its parent from cache? | Yes, like a faber-cache fork | Forks write about 450, read 28,070 to 29,708 (98 to 99%), flag on or off | [claude-native-caching §3](2026-12-09-claude-native-caching.md) (PR open) |
+| 2026-12-02 | Does denying a tool shrink every new session? | Yes, `permissions.deny` removes the tool from the list | Code-tab session base 61.2K to 48.8K after denying `Artifact` | [claude-context-discovery §2](2026-12-02-claude-context-discovery.md) |
+| 2026-11-29 | Packet as the first message or in the system prompt (`--append-system-prompt-file`), forks | Both cache; the system prompt is not drawn on screen | 30K packet. Message: first fork read 30,258, write 84. System prompt: first fork read 28,833 (95%), write 1,430; later forks read 30,263, write 0 | [engine-cache-facts §1e](2026-11-28-engine-cache-facts.md) |
+| 2026-11-29 | Six tasks: fresh sessions with the packet in front vs forks of one base | Forks 63 to 72% cheaper | Haiku, ~20K packet. Fixed mode $0.0222 vs $0.0067 (70%); default mode $0.0271 vs $0.0076 to $0.0099 (63 to 72%). Wall clock 14 to 23 s plain vs 19 to 26 s with cache (build included) | [bench/](../../bench/README.md) |
+| 2026-11-29 | Does an interactive `faber-cache open` fork read the base? (`OQ-04`) | Yes | Interactive fork first request read 53,166 of 53,168 (100%), write 5,234 (its own session additions) | [engine-cache-facts §1d](2026-11-28-engine-cache-facts.md) |
+| 2026-11-29 | First v0.1 CLI runs | Forks pass the 90% bar | Fixed mode forks 96.1%; default mode fork of the warm-up 100% | [engine-cache-facts §1c](2026-11-28-engine-cache-facts.md) |
+| 2026-11-28 | Fixed-prompt mode, read-only tools, forks of a base | No warm-up needed | 13.5K packet: forks of the base read 12,870 (95.2%), write about 985; fork of a fork 100% | [engine-cache-facts §1b](2026-11-28-engine-cache-facts.md) |
+| 2026-11-28 | Default prompt, forks of a base | Forks of the base read 70%; forks of a warm-up fork 98% | Forks of the base write about 12.6K, read 28,543; forks of the warm-up write about 700, read 40,782. Working folder does not break the match | [engine-cache-facts §1](2026-11-28-engine-cache-facts.md) |
+
+## Antigravity (`agy`) (paused: Claude first)
+
+| Date | Question | Answer | Key numbers | Source |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-09 | Does `agy` 1.5.26 add a non-interactive fork? | No (`--help`: only `--continue`, `--conversation`, `conversations list/clean/compact`) | none | `agy --help` |
+| 2026-11-29 | Does an interactive `/fork` read the base's cache? | No: a fork starts cold; the cache follows the conversation ID | Fork's first request 21,489 input, 0 read; the base resumed 20 s later still read from cache | Branch `claude/agy-fork-check` (not merged) |
+| 2026-11-29 | Do separate `agy` conversations share a cached prefix? | No | Three runs, ~32.5K packet, 0 / 1 / 10 min: 0 read each. Packet as `AGENTS.md`: 0 read. Resuming the same conversation: 89% read | [engine-cache-facts §3b](2026-11-28-engine-cache-facts.md) |
+
+## Codex (paused: Claude first)
+
+| Date | Question | Answer | Key numbers | Source |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-09 | Does a Codex fork read the base from cache? (`OQ-06`) | Fork exists (`codex exec fork`), but no saving: fork and fresh runs read only Codex's fixed prefix, never the packet | `gpt-6-luna` low, ~26K packet in a 39.4K request: base, forks at 8 s and 5.5 min, and fresh runs all read 13,056 (33%) or less | [codex-fork-cache](2026-12-09-codex-fork-cache.md) (PR open) |
