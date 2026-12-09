@@ -23,10 +23,10 @@ Cache terms used below: **read** = input tokens read from the prompt cache (0.1x
 4. A long session kept warm by one small message before the hour ends costs about 5% of writing its context again.
 5. In the CLI, project context passed with `--append-system-prompt-file` is read from cache by every later fresh session, headless or interactive, with no fork; with `claudeMdExcludes` the auto-loaded files are not sent twice. A custom output style is not cached.
 6. A cache read refreshes the 1-hour lifetime, so context used at least once an hour stays warm; a packet edit or a Claude Code update costs one full rewrite.
-7. In the desktop app, the app's own Fork action reads the whole parent from cache; a base built in the CLI does not carry over to the app.
+7. In the desktop app, the app's own Fork action reads the whole parent from cache, including a base loaded by a skill; any fork inside the hour refreshes the base, and a skill can start its own ping loop with a stop time. A base built in the CLI does not carry over to the app.
 8. Named subagents carry no project context and share almost nothing between spawns; fork subagents read their parent like a faber-cache fork does.
 
-Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry (feature 01 `FR-11`); the system-prompt route with a real project over a working day; a short desktop base forked by hand (only large Opus sessions were seen).
+Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry (feature 01 `FR-11`); the system-prompt route with a real project over a working day.
 
 ---
 
@@ -34,6 +34,10 @@ Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry
 
 | Date | Question | Answer | Key numbers | Source |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-09 | Do forks of a desktop base loaded by Read calls or by a skill read the whole base? | Yes; the skill call does not break the match | Haiku, ~78K base: forks read 78,186 (Read-loaded) and 78,335 (skill-loaded), write 618 to 697 | [desktop-morning-base-tests §2](2026-12-09-desktop-morning-base-tests.md) (PR open) |
+| 2026-12-09 | Does a fork refresh the desktop base's 1-hour lifetime? | Yes: forks at +55 and +106 min, no pings, both read the base; a lone fork at +122 min missed | Both forks read 77,505, write about 1K. Miss: read 20,012 (shared head), write 58,038 | [desktop-morning-base-tests §3](2026-12-09-desktop-morning-base-tests.md) (PR open) |
+| 2026-12-09 | Can a skill start its own keep-warm ping with a stop time, and do forks read the pings? | Yes (`CronCreate` job that deletes itself at the stop time); forks read the ping turns too, but inherit the job and ping until the stop time | Ping reads 81.1K to 82.1K, writes about 190 per cycle; fork after pings read 81,719, write 663 | [desktop-morning-base-tests §4](2026-12-09-desktop-morning-base-tests.md) (PR open) |
+| 2026-12-09 | What does a desktop fork show, and does making one cost anything in the base? | Only a 'Forked from' line; the base shows 'Received N messages', UI only, no request | none | [desktop-morning-base-tests §5](2026-12-09-desktop-morning-base-tests.md) (PR open) |
 | 2026-12-09 | Does a cache read refresh the 1-hour lifetime? | Yes: a packet used at least once an hour stays warm | Base at 0 min wrote 49,151; reads at 50 and 100 min each read 34,910 (the entry from 0 could not survive 100 min without the refresh) | [cli-route-small-tests §6](2026-12-09-cli-route-small-tests.md) (PR open) |
 | 2026-12-09 | Does a Claude Code update keep the cache? | No: the first request after an update rewrites everything once | 2.1.332 to 2.1.340 mid-test: unchanged packet, fresh session wrote 51,030, read 0 | [cli-route-small-tests §1](2026-12-09-cli-route-small-tests.md) (PR open) |
 | 2026-12-09 | Does an interactive CLI session read the system-prompt packet? | Yes | Second interactive session: write 14,751, read 36,344 | [cli-route-small-tests §5](2026-12-09-cli-route-small-tests.md) (PR open) |
