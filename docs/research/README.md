@@ -21,11 +21,12 @@ Cache terms used below: **read** = input tokens read from the prompt cache (0.1x
 2. A fork of a warm base reads 95 to 100% of it, headless or interactive, and writes only its own task.
 3. Six short tasks cost 63 to 72% less as forks of one base than as six fresh sessions with the same context.
 4. A long session kept warm by one small message before the hour ends costs about 5% of writing its context again.
-5. In the CLI, project context passed with `--append-system-prompt-file` is read from cache by every later fresh session, with no fork; a custom output style is not.
-6. In the desktop app, the app's own Fork action reads the whole parent from cache; a base built in the CLI does not carry over to the app.
-7. Named subagents carry no project context and share almost nothing between spawns; fork subagents read their parent like a faber-cache fork does.
+5. In the CLI, project context passed with `--append-system-prompt-file` is read from cache by every later fresh session, headless or interactive, with no fork; with `claudeMdExcludes` the auto-loaded files are not sent twice. A custom output style is not cached.
+6. A cache read refreshes the 1-hour lifetime, so context used at least once an hour stays warm; a packet edit or a Claude Code update costs one full rewrite.
+7. In the desktop app, the app's own Fork action reads the whole parent from cache; a base built in the CLI does not carry over to the app.
+8. Named subagents carry no project context and share almost nothing between spawns; fork subagents read their parent like a faber-cache fork does.
 
-Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry (feature 01 `FR-11`); the system-prompt route in interactive sessions with a real project; a short desktop base forked by hand (only large Opus sessions were seen).
+Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry (feature 01 `FR-11`); the system-prompt route with a real project over a working day; a short desktop base forked by hand (only large Opus sessions were seen).
 
 ---
 
@@ -33,6 +34,12 @@ Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry
 
 | Date | Question | Answer | Key numbers | Source |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-09 | Does a cache read refresh the 1-hour lifetime? | Yes: a packet used at least once an hour stays warm | Base at 0 min wrote 49,151; reads at 50 and 100 min each read 34,910 (the entry from 0 could not survive 100 min without the refresh) | [cli-route-small-tests §6](2026-12-09-cli-route-small-tests.md) (PR open) |
+| 2026-12-09 | Does a Claude Code update keep the cache? | No: the first request after an update rewrites everything once | 2.1.332 to 2.1.340 mid-test: unchanged packet, fresh session wrote 51,030, read 0 | [cli-route-small-tests §1](2026-12-09-cli-route-small-tests.md) (PR open) |
+| 2026-12-09 | Does an interactive CLI session read the system-prompt packet? | Yes | Second interactive session: write 14,751, read 36,344 | [cli-route-small-tests §5](2026-12-09-cli-route-small-tests.md) (PR open) |
+| 2026-12-09 | What does a packet change cost? | One full packet rewrite, wherever the edit is; the next session reads again | ~37K written after an edit at the end or the start; next session reads ~34.5K | [cli-route-small-tests §4](2026-12-09-cli-route-small-tests.md) (PR open) |
+| 2026-12-09 | Runner fan-out: 5 parallel tasks with the same system-prompt packet | All read it after one warm-up; without the warm-up all write it | Warmed: 5 x read 34,854, write ~14,230. Cold: 5 x write ~37,790, read 11,284 | [cli-route-small-tests §3](2026-12-09-cli-route-small-tests.md) (PR open) |
+| 2026-12-09 | Can the double load (packet plus auto-loaded `CLAUDE.md`/`AGENTS.md`) be switched off? | Yes, with `claudeMdExcludes`; `--setting-sources ""` removes more but also drops user MCP servers, plugins and skills | Second session write: double load 25,920; project files excluded 14,230; all memory files excluded 11,007; no setting sources 5,903 | [cli-route-small-tests §2](2026-12-09-cli-route-small-tests.md) (PR open) |
 | 2026-12-09 | Does a fork made with the desktop app's Fork action read the parent from cache? | Yes, the whole prefix | Four app forks (Opus): read 61,176 / 284,651 / 284,651 / 168,582, equal to the parent's prefix; write 6K to 13K of their own | [desktop-fork-cache-check §1](2026-12-09-desktop-fork-cache-check.md) (PR open) |
 | 2026-12-09 | Does a CLI-built base warm a session opened in the app (`claude --desktop --resume <id>`)? | No: the app adds its own tools and prompt, so the first app request rewrites everything | Warm CLI fork read 48,419; first app message read 0, wrote 89,247 (CLI 2.1.332 vs app 2.1.335, version not separated) | [desktop-fork-cache-check §2](2026-12-09-desktop-fork-cache-check.md) (PR open) |
 | 2026-12-09 | Do fresh sessions read project context from cache when it sits in the system prompt? | Yes with `--append-system-prompt-file` (CLI); no with a custom output style (cached like `CLAUDE.md`, i.e. rewritten). No setting appends to the system prompt, so the desktop app has no route yet | ~14K context, two fresh sessions. `CLAUDE.md`: second session write 28,267, read 14,083. Append file: write 14,231, read 28,044. Output style: write about 28-29K, read about 13-14K. `excludeDynamicSystemPromptSections` does not change the result | [system-prompt-context](2026-12-09-system-prompt-context.md) (PR open) |
