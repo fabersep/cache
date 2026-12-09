@@ -22,9 +22,10 @@ Cache terms used below: **read** = input tokens read from the prompt cache (0.1x
 3. Six short tasks cost 63 to 72% less as forks of one base than as six fresh sessions with the same context.
 4. A long session kept warm by one small message before the hour ends costs about 5% of writing its context again.
 5. In the CLI, project context passed with `--append-system-prompt-file` is read from cache by every later fresh session, with no fork; a custom output style is not.
-6. Named subagents carry no project context and share almost nothing between spawns; fork subagents read their parent like a faber-cache fork does.
+6. In the desktop app, the app's own Fork action reads the whole parent from cache; a base built in the CLI does not carry over to the app.
+7. Named subagents carry no project context and share almost nothing between spawns; fork subagents read their parent like a faber-cache fork does.
 
-Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry (feature 01 `FR-11`); the system-prompt route in interactive sessions with a real project; the desktop app's fork and the CLI-to-desktop handoff.
+Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry (feature 01 `FR-11`); the system-prompt route in interactive sessions with a real project; a short desktop base forked by hand (only large Opus sessions were seen).
 
 ---
 
@@ -32,6 +33,8 @@ Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry
 
 | Date | Question | Answer | Key numbers | Source |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-09 | Does a fork made with the desktop app's Fork action read the parent from cache? | Yes, the whole prefix | Four app forks (Opus): read 61,176 / 284,651 / 284,651 / 168,582, equal to the parent's prefix; write 6K to 13K of their own | [desktop-fork-cache-check §1](2026-12-09-desktop-fork-cache-check.md) (PR open) |
+| 2026-12-09 | Does a CLI-built base warm a session opened in the app (`claude --desktop --resume <id>`)? | No: the app adds its own tools and prompt, so the first app request rewrites everything | Warm CLI fork read 48,419; first app message read 0, wrote 89,247 (CLI 2.1.332 vs app 2.1.335, version not separated) | [desktop-fork-cache-check §2](2026-12-09-desktop-fork-cache-check.md) (PR open) |
 | 2026-12-09 | Do fresh sessions read project context from cache when it sits in the system prompt? | Yes with `--append-system-prompt-file` (CLI); no with a custom output style (cached like `CLAUDE.md`, i.e. rewritten). No setting appends to the system prompt, so the desktop app has no route yet | ~14K context, two fresh sessions. `CLAUDE.md`: second session write 28,267, read 14,083. Append file: write 14,231, read 28,044. Output style: write about 28-29K, read about 13-14K. `excludeDynamicSystemPromptSections` does not change the result | [system-prompt-context](2026-12-09-system-prompt-context.md) (PR open) |
 | 2026-12-09 | Does a small message before the hour ends keep a long session's cache? | Yes | Desktop session of about 143K tokens, 61 minutes from the last request to the return, one ping at minute 42 (app's `/loop`). First request after the return: read 143,081, write 67. Ping cost about 15K input-equivalents against about 286K to write the context again: about 95% saved | Measured in a desktop-app session; numbers from its session file |
 | 2026-12-09 | Can the desktop app start a session from a warm base? | Not documented for local sessions; `claude --desktop --resume <id>` opens a CLI session in the app as the same session. The app's manual Fork action exists (seen in the app), cache match unmeasured | No paid run | [desktop-warm-base-path](2026-12-09-desktop-warm-base-path.md) (PR open) |
