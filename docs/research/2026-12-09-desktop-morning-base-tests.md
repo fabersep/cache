@@ -56,7 +56,7 @@ Base built by reading files at t0 (15:11), then no message to the base. Forks we
 
 ## 4. D4: keep-warm started by the skill
 
-1. A second skill `keep-warm` told the model to schedule a recurring job (every 4 minutes) with the `CronCreate` tool, whose prompt says: if the time is 14:10 or later, delete the job with `CronDelete` and reply `warm stopped`, otherwise reply `ping`. The user typed `/keep-warm`; the model created the job itself ("every 4 minutes, session-only, auto-expires after 30 days", stops by deleting itself). The app asked for no extra confirmation.
+1. A second skill `keep-warm` told the model to schedule a recurring job (every 4 minutes) with the `CronCreate` tool, whose prompt says: if the time is 14:10 or later, delete the job with `CronDelete` and reply `warm stopped`, otherwise reply `ping`. The user typed `/keep-warm`; the model created the job itself ("every 4 minutes, session-only, auto-expires after 30 days", stops by deleting itself).
 2. Pings arrived at 13:56, 14:00, 14:04, 14:08 and 14:12; the 14:12 run stopped the job. Each ping is two requests (about 4 and 117 write tokens) and reads the whole prefix (81.1K to 82.1K).
 
 | Request | in | write | read |
@@ -66,7 +66,7 @@ Base built by reading files at t0 (15:11), then no message to the base. Forks we
 | fork made at 14:08 (after pings) | 2 | 663 | 81,719 |
 
 3. A fork made after pings includes the ping turns in its prefix and reads all of it. The recurring job also fired in the fork at 14:12 (both sessions show a ping at 14:12:09), so a fork inherits the base's schedule and pings on its own until the stop time. A skill that starts a ping should therefore say so, or name the job so forks can delete it.
-4. Pings add about 190 write tokens per cycle to the prefix; a working day of pings every 30 minutes would grow the base by roughly 4K tokens.
+4. Pings add about 190 write tokens per cycle to the prefix; a working day of pings every 30 minutes would grow the base by roughly 3K tokens.
 
 ## 5. D5: what the fork shows
 
@@ -76,5 +76,5 @@ Base built by reading files at t0 (15:11), then no message to the base. Forks we
 ## 6. What this means
 
 1. The plan works: skill-loaded base (or Read-loaded) plus app Fork gives forks that read the whole base at cache price.
-2. The skill must keep the first message short and the base idle; the one-hour limit is the only thing that kills the base, and any fork read inside the hour refreshes it.
+2. In these runs the one-hour limit was the only thing that lost the base, and any fork read inside the hour refreshed it.
 3. A ping loop is optional for busy days and needed for idle gaps over an hour; it can be started from a skill with `CronCreate` and a clock stop, but forks inherit it.
