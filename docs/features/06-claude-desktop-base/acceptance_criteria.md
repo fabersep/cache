@@ -37,7 +37,7 @@ last_updated: 2026-12-10
 | `AC-19` | `FR-03` | Happy Path | Turning keep-warm on shows the estimated cost first | `Draft` |
 | `AC-20` | `FR-02` | Edge Case | A new session without Fork does not read the base (manual measurement) | `Draft` |
 | `AC-21` | `FR-02` | Edge Case | The desktop packet leaves out the files the app already loads | `Draft` |
-| `AC-22` | `FR-03` | Happy Path | A job run skips the ping after a fork prompt within 45 minutes | `Draft` |
+| `AC-22` | `FR-03`, `FR-04` | Happy Path | Status shows a fork's recent prompt and keeps pinging | `Draft` |
 | `AC-23` | `FR-03` | Edge Case | A session without the fork note is not counted as fork activity | `Draft` |
 | `AC-24` | `FR-03` | Edge Case | The command answers stop in a session whose ID is not the base's | `Draft` |
 
@@ -124,15 +124,15 @@ last_updated: 2026-12-10
 - **WHEN:** the developer answers 18:00 as the end time
 - **THEN:** before the job is scheduled, the skill shows the estimated cost of one ping and of the pings up to 18:00, next to the cost of writing the base again, marked as estimated
 
-#### Scenario AC-22: A job run skips the ping after a fork prompt within 45 minutes
+#### Scenario AC-22: Status shows a fork's recent prompt and keeps pinging
 - **GIVEN:** a base with keep-warm until 18:00, and the hook recorded a prompt from a fork of that base at 14:20
-- **WHEN:** the job's command is called in the base at 14:50
-- **THEN:** the command answers "skip", a skipped ping is recorded, and no ping attempt is recorded
+- **WHEN:** the developer runs `faber-cache status` at 14:30, and the job's command is called in the base at 14:50
+- **THEN:** status shows the fork's prompt at 14:20 and "likely warm until 15:20" marked not confirmed, and the command answers "ping"
 
 #### Scenario AC-23: A session without the fork note is not counted as fork activity
 - **GIVEN:** a base, and a new session in the same project whose first prompt has no fork note
 - **WHEN:** that session submits prompts and the base's job runs 30 minutes later
-- **THEN:** no fork activity is recorded for the base and the command answers "ping"
+- **THEN:** no fork activity is recorded for the base
 
 #### Scenario AC-24: The command answers stop in a session whose ID is not the base's
 - **GIVEN:** a base recorded with its session ID, and the job's command called with that base ID from a session with another session ID
