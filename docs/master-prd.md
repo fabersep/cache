@@ -2,7 +2,7 @@
 id: project.faber-cache.master-prd
 type: master_prd
 status: draft
-last_updated: 2026-11-28
+last_updated: 2026-12-10
 ---
 
 # FaberSEP Cache (`@fabersep/cache`) — Master Product Requirements Document (PRD)
@@ -14,7 +14,10 @@ last_updated: 2026-11-28
 ## 1. Executive Summary & Vision
 
 ### 1.1 What is FaberSEP Cache?
-A local CLI (`faber-cache`), a small library and a stdio MCP server that keep the **stable start of an agent's context** warm in each AI engine's prompt cache and start every new task from it. The stable start is what is the same for many sessions while its files do not change: the memory index, the rules, and the project's documents (master PRD, architecture). FaberSEP Cache sends it once into a **base session**, warms it when the engine needs that, and starts each task, test, review round or interactive session as a fork of that base, so each one reads the stable part from cache instead of paying for it again.
+A local CLI (`faber-cache`), a small library and a stdio MCP server that keep the **stable start of an agent's context** warm in each AI engine's prompt cache and start every new task from it. The stable start is what is the same for many sessions while its files do not change: the memory index, the rules, and the project's documents (master PRD, architecture). FaberSEP Cache renders it into a byte-stable **packet** and puts it where the engine can reuse it, so each later session, task, test or review round reads the stable part from cache instead of paying for it again. On Claude Code that place depends on the surface (measured 2026-12-09, [research/README.md](research/README.md)):
+- **Terminal and runners:** the packet is added to the system prompt of every session this tool starts; any fresh session in the hour reads it, with no base session and no fork. Parallel tasks get one small warm-up request first.
+- **Desktop app:** the app accepts no addition to its system prompt, so a morning **base session** loads the packet through a skill and each task is started with the app's own Fork action, which reads the whole base from cache. The base can keep itself warm until a time the developer chooses.
+- **Fork route (feature 01):** a base session forked headlessly, kept as an option for tools that want it.
 
 It is the warm-start layer of the FaberSEP context stack: `@fabersep/memory` (what the agent remembers) → `@fabersep/spec` (what is being built) → `@fabersep/atlas` (where it is in the code) → **`@fabersep/cache` (paying for all of that once an hour, not once a session)**.
 
@@ -40,7 +43,7 @@ Every new agent session pays again for the same start. In a typical setup with m
 - **Pay once per lifetime:** the stable part is written once per cache lifetime (1 hour on Claude Code) per project, tool profile and engine, and read by every task after it.
 - **One contract, many engines:** the same base definition and the same commands for Claude Code, Codex and Antigravity; each engine gets the best mechanism it has (a real fork, or the same prefix every run).
 - **Measured, not assumed:** every run records its cache write and read; a run that reads less than the bar is flagged, and its cause is shown.
-- **Thin and local:** no server, no database, no API key, no timers that keep a cache warm by pinging. Files in a cache folder and the engines' own CLIs.
+- **Thin and local:** no server, no database, no API key, no daemon of its own. Files in a cache folder and the engines' own CLIs. The only keep-warm is a job the developer starts inside a desktop base session, with a stop time they chose.
 
 ---
 
@@ -61,7 +64,7 @@ flowchart LR
 
 | Persona / Role | Context | Primary Goal | Key Touchpoints |
 | :--- | :--- | :--- | :--- |
-| **Developer with many agents** | Claude Code Desktop and terminal, Antigravity, a server running tasks | Start sessions and tasks cheaply, see what the cache saved | `faber-cache warm`, `open`, `stats` |
+| **Developer with many agents** | Claude Code Desktop and terminal, Antigravity, a server running tasks | Start sessions and tasks cheaply, see what the cache saved | `faber-cache open`, `status`, `stats`; in the desktop app the `faber-base` skill and status line |
 | **Orchestrating tool** | A board runner, a multi-round discussion skill, a test harness that starts several runs at once | Fan out many tasks on one base without managing forks | `faber-cache run`, the library API |
 | **AI agent in a session** | An interactive Claude, agy or Codex session | Hand a sub-task to a cheap, warm worker and get the answer back | MCP tools `cache_run`, `cache_status` |
 | **Maintainer** | FaberSEP contributor | Add an engine adapter, keep measurements honest | adapter contract, records, tests |
@@ -80,13 +83,14 @@ flowchart LR
 2. **Execution:** the first call builds the base (and warms it when the mode needs it) under a lock; the others wait for the warm base, then fork it in parallel. Each fork adds only its own task.
 3. **Outcome:** each task's answer, plus a record per run (engine, model, base, cache write, cache read, read share).
 
-### Journey 3: An interactive session from a warm base
-1. **Trigger:** the developer wants a normal, interactive session that starts from the project's warm base.
-2. **Execution:** `faber-cache open --project .` launches (or prints, for a terminal panel) a Claude Code session that resumes the warm base as a new session in the project folder. Engines without a fork have no interactive equivalent in v0.1.
-3. **Outcome:** the session's first request reads the stable part from cache. A session the app starts by itself (a new Claude Desktop chat) is not covered: its start is the app's, not this tool's.
+### Journey 3: Interactive sessions in the terminal and the desktop app
+1. **Terminal:** `faber-cache open --project .` starts a normal interactive Claude Code session with the packet in its system prompt and the packet's own auto-loaded files left out for that session (an alias can make it the developer's `claude`). The first session of the hour writes the packet; every later one reads it. Details: [feature 05](features/05-claude-usage/prd.md).
+2. **Desktop app, morning:** in a new session the developer runs the `faber-base` skill of the desktop plugin. The session loads the packet and becomes the project's base; the skill asks whether to keep it warm and until when (for example 18:00).
+3. **Desktop app, each task:** the developer forks the base with the app's Fork action. A fork reads the whole base from cache and writes only its own part, and any fork inside the hour also keeps the base warm. A new session opened without Fork does not start from the base: it reads only the app's shared head, not the packet. Details: [feature 06](features/06-claude-desktop-base/prd.md).
+4. **Outcome:** `faber-cache status` and the desktop status line show the packet, the recorded runs and pings, "likely warm until" (not confirmed) and the cost. Engines without a fork or a system-prompt addition have no interactive equivalent yet.
 
 ### Journey 4: Failure and recovery
-1. **Expired or changed base:** a base not read within its lifetime, or one whose files changed, is rebuilt on the next call (one write), never kept alive by pings.
+1. **Expired or changed base:** a base or packet not read within its lifetime, or one whose files changed, is written again on the next use (one write). The only exception is a desktop base whose developer turned keep-warm on (feature 06).
 2. **Engine without fork (agy):** the run falls back to "same prefix every run" and says so in its record.
 3. **Broken prefix:** a run that reads less than the bar is flagged with its read share, and `faber-cache doctor` names the likely cause (changed settings, tools, folder, engine version).
 
@@ -97,6 +101,8 @@ flowchart LR
 | Capability | Status | Feature Spec | Summary |
 | :--- | :--- | :--- | :--- |
 | **Shared base sessions** | `In progress` (v0.1: Claude Code) | [01-shared-base-sessions](features/01-shared-base-sessions/prd.md) | Base key, modes and profiles, warm-up where needed, registry and locks, headless runs and parallel fan-out, interactive open, per-engine adapters (Claude first, Codex, agy prefix mode), MCP tools, run records, stats and doctor |
+| **Claude Code usage and integration** | `Draft` (v0.5) | [05-claude-usage](features/05-claude-usage/prd.md) | Terminal and runner side on Claude Code: packet in the system prompt for `run` and `open`, warm-up before a parallel fan-out, packet stability and churn warning, `status`, fork mode in `context` |
+| **Desktop base plugin** | `Draft` (v0.5) | [06-claude-desktop-base](features/06-claude-desktop-base/prd.md) | A separate Claude plugin for the desktop app: `faber-base` skill for a morning base, optional keep-warm until a chosen time, status line; calls the same `faber-cache` commands |
 | **Packet builder** | `Planned` (later feature) | — | Build the stable part from memory, spec and atlas outputs in a fixed order; until then the packet is a list of files from config |
 | **Benchmark card** | `Planned` (later feature) | — | An anonymized savings card, like `@fabersep/memory`'s stats (`doctor` itself is in feature 01) |
 
@@ -114,8 +120,8 @@ flowchart LR
 
 ## 7. Explicit Non-Goals
 
-- **NG-01 (No change to sessions an app starts by itself):** a new Claude Desktop chat, an IDE chat or an Antigravity window builds its own start. An MCP server cannot change a host's system prompt or first message, so FaberSEP Cache does not try; it covers sessions it starts or launches.
-- **NG-02 (No keep-alive pings):** no timer re-reads a base to keep it warm. A scheduled warm-up, if ever wanted, is a job of the caller's own automation system with its own on/off switch, not a daemon here.
+- **NG-01 (removed 2026-12-10):** was "no change to sessions an app starts by itself". The owner removed it: the desktop app is covered through a base the developer starts with a skill and forks by hand (feature 06). It still holds that this tool never changes a host's system prompt and never starts or forks a desktop session from outside the app.
+- **NG-02 (removed 2026-12-10):** was "no keep-alive pings". The owner removed it: a desktop base may ping itself until a stop time the developer chose (feature 06). There is still no daemon or timer of this tool's own, and the fork route of feature 01 still sends no pings.
 - **NG-03 (No cross-engine cache):** one engine's cache is never shared with another. What is shared is the base definition, the packet and the records.
 - **NG-04 (No packet content of its own):** memory, rules and project documents come from their owners (`@fabersep/memory`, the project's docs, `@fabersep/spec`, `@fabersep/atlas`); this tool orders and sends them.
 - **NG-05 (No database or server):** JSON files and file locks in a cache folder.
@@ -127,9 +133,9 @@ flowchart LR
 
 | Metric ID | Objective | Target / Signal | Measurement Method |
 | :--- | :--- | :--- | :--- |
-| **KPI-01** | Forks read the stable part from cache | At least 90% of the base's tokens read from cache on every fork within the lifetime | Per-run record (engine usage) |
+| **KPI-01** | Forks read the stable part from cache | Fork route (feature 01) only: at least 90% of the base's tokens read from cache on every fork within the lifetime. The system-prompt route and the desktop base are proven by their release gates (feature 05 §8, feature 06), not per run, since their counters cannot tell the packet from the engine's shared head | Per-run record (engine usage); release-gate measurements |
 | **KPI-02** | Saving grows with the number of tasks | For N tasks on one base in one hour, the stable part costs `base write + warm-up (when the mode needs one) + N × fork read` instead of `N ×` sending it fresh; `stats` reports both, and no base is built below the mode's break-even count | Records + engine price table |
-| **KPI-03** | No silent breakage | 100% of runs under the bar are flagged in their record and in `stats` | Records |
+| **KPI-03** | No silent breakage | Fork route: 100% of runs under the bar are flagged in their record and in `stats`. System-prompt route: every run shows its raw numbers, and the first run of a new key is marked with the changed key part | Records |
 | **KPI-04** | Small overhead | A fork adds at most about 1K tokens of its own beyond the task (measured 700 on Claude Code) | Records |
 
 ---

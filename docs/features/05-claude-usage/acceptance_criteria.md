@@ -3,7 +3,7 @@ id: feature.claude-usage.acceptance_criteria
 type: acceptance_criteria
 feature: claude-usage
 status: draft
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 ---
 
 # Claude Code Usage and Integration — Acceptance Criteria (BDD)
@@ -38,25 +38,25 @@ last_updated: 2026-12-09
 | `AC-20` | `FR-04` | Happy Path | A changed packet file is recorded as a packet change | `Draft` |
 | `AC-21` | `FR-04` | Edge Case | Six changes in seven days give a churn warning naming the files | `Draft` |
 | `AC-22` | `FR-04` | Edge Case | Five changes in seven days give no warning | `Draft` |
-| `AC-23` | `FR-04`, `FR-06` | Edge Case | A base older than its packet is shown as stale | `Draft` |
-| `AC-24` | `FR-05` | Happy Path | Init writes the skill when the developer says yes | `Draft` |
-| `AC-25` | `FR-05` | Edge Case | Init writes no skill when the developer says no | `Draft` |
-| `AC-26` | `FR-05` | Happy Path | The skill records a base for the project | `Draft` |
-| `AC-27` | `FR-05` | Happy Path | Answering no to keep-warm schedules nothing | `Draft` |
-| `AC-28` | `FR-05` | Error Handling | A keep-warm end time in the past is refused | `Draft` |
-| `AC-29` | `FR-05` | Happy Path | A job run before the end time records a ping | `Draft` |
-| `AC-30` | `FR-05` | Happy Path | The first job run at or after the end time stops without a ping | `Draft` |
-| `AC-31` | `FR-05` | Happy Path | A stop cycle's requests are counted and none follows it (manual measurement) | `Draft` |
-| `AC-32` | `FR-05` | Edge Case | A fork stops its inherited job and its requests are counted (manual measurement) | `Draft` |
-| `AC-33` | `FR-05` | Happy Path | Forks of a skill base read the whole base (manual measurement) | `Draft` |
+| `AC-23` | `FR-04`, `FR-06` | Edge Case | A base older than its packet is shown as stale | Moved to feature 06 `AC-15` |
+| `AC-24` | `FR-05` | Happy Path | Init writes the skill when the developer says yes | Moved to feature 06 `AC-01` |
+| `AC-25` | `FR-05` | Edge Case | Init writes no skill when the developer says no | Moved to feature 06 `AC-02` |
+| `AC-26` | `FR-05` | Happy Path | The skill records a base for the project | Moved to feature 06 `AC-03` |
+| `AC-27` | `FR-05` | Happy Path | Answering no to keep-warm schedules nothing | Moved to feature 06 `AC-04` |
+| `AC-28` | `FR-05` | Error Handling | A keep-warm end time in the past is refused | Moved to feature 06 `AC-05` |
+| `AC-29` | `FR-05` | Happy Path | A job run before the end time records a ping | Moved to feature 06 `AC-06` |
+| `AC-30` | `FR-05` | Happy Path | The first job run at or after the end time stops without a ping | Moved to feature 06 `AC-07` |
+| `AC-31` | `FR-05` | Happy Path | A stop cycle's requests are counted and none follows it (manual measurement) | Moved to feature 06 `AC-08` |
+| `AC-32` | `FR-05` | Edge Case | A fork stops its inherited job and its requests are counted (manual measurement) | Moved to feature 06 `AC-09` |
+| `AC-33` | `FR-05` | Happy Path | Forks of a skill base read the whole base (manual measurement) | Moved to feature 06 `AC-10` |
 | `AC-34` | `FR-06` | Happy Path | Status shows a key's runs and an unconfirmed likely-warm time | `Draft` |
-| `AC-35` | `FR-06` | Happy Path | Status shows a desktop base with ping attempts and an unconfirmed likely-warm time | `Draft` |
-| `AC-36` | `FR-06` | Happy Path | Status shows keep-warm cost against one rewrite, estimates marked | `Draft` |
+| `AC-35` | `FR-06` | Happy Path | Status shows a desktop base with ping attempts and an unconfirmed likely-warm time | Moved to feature 06 `AC-11` |
+| `AC-36` | `FR-06` | Happy Path | Status shows keep-warm cost against one rewrite, estimates marked | Moved to feature 06 `AC-12` |
 | `AC-37` | `FR-06` | Edge Case | Status shows a key with no run in the lifetime as likely expired | `Draft` |
 | `AC-38` | `FR-06` | Edge Case | Status with no record says so | `Draft` |
 | `AC-39` | `FR-06` | Edge Case | Status says once that sessions it did not start are not seen | `Draft` |
 | `AC-40` | `FR-06`, `FR-10` | Happy Path | Fork-route bases still appear in status | `Draft` |
-| `AC-41` | `FR-07` | Happy Path | The desktop status line shows likely-warm time, pings and read share (manual check) | `Draft` |
+| `AC-41` | `FR-07` | Happy Path | The desktop status line shows likely-warm time, pings and read share (manual check) | Moved to feature 06 `AC-16` |
 | `AC-42` | `FR-08` | Happy Path | Context control shows fork mode's measured default state | `Draft` |
 | `AC-43` | `FR-08` | Edge Case | An unmeasured version shows fork mode's default as unknown | `Draft` |
 | `AC-44` | `FR-08` | Happy Path | Turning fork mode on changes only that setting | `Draft` |
@@ -69,15 +69,15 @@ last_updated: 2026-12-09
 | `AC-51` | `FR-02` | Edge Case | No run on this route is labeled hit or miss | `Draft` |
 | `AC-52` | `FR-03` | Happy Path | A warm-up on a warm cache reads the packet, against a paired control (manual measurement) | `Draft` |
 | `AC-53` | `FR-03` | Error Handling | A fan-out with a failed warm-up runs its tasks after one retry | `Draft` |
-| `AC-54` | `FR-06` | Edge Case | A desktop base past its likely-warm time is unknown, not expired | `Draft` |
-| `AC-55` | `FR-05`, `FR-06` | Error Handling | An interrupted base load stays an unconfirmed start | `Draft` |
+| `AC-54` | `FR-06` | Edge Case | A desktop base past its likely-warm time is unknown, not expired | Moved to feature 06 `AC-13` |
+| `AC-55` | `FR-05`, `FR-06` | Error Handling | An interrupted base load stays an unconfirmed start | Moved to feature 06 `AC-14` |
 | `AC-56` | `FR-02`, `FR-10` | Edge Case | A CLI run keeps the read-only profile on the new route | `Draft` |
 | `AC-57` | `FR-02` | Edge Case | An interactive session without a usage source is recorded as launched, usage unknown | `Draft` |
 | `AC-58` | `FR-02` | Edge Case | A printed command is not recorded as a run | `Draft` |
 | `AC-59` | `FR-06`, `FR-09` | Edge Case | Status says likely-warm is not scoped to the login | `Draft` |
 | `AC-60` | `FR-03` | Edge Case | A fan-out after a login change still sends its warm-up | `Draft` |
-| `AC-61` | `FR-07` | Edge Case | The desktop line shows likely warm after a ping with no later request | `Draft` |
-| `AC-62` | `FR-07` | Edge Case | The desktop line in a fork past the likely-warm time shows "unknown" | `Draft` |
+| `AC-61` | `FR-07` | Edge Case | The desktop line shows likely warm after a ping with no later request | Moved to feature 06 `AC-17` |
+| `AC-62` | `FR-07` | Edge Case | The desktop line in a fork past the likely-warm time shows "unknown" | Moved to feature 06 `AC-18` |
 | `AC-63` | `FR-09` | Edge Case | Doctor lists the login limit until the login is part of the key | `Draft` |
 | `AC-64` | `FR-02` | Happy Path | A second headless run reads the packet, against a paired control (manual measurement) | `Draft` |
 | `AC-65` | `FR-06` | Edge Case | A launch without reported usage does not move the likely-warm time | `Draft` |
@@ -213,61 +213,39 @@ last_updated: 2026-12-09
 - **THEN:** no churn warning is shown
 
 #### Scenario AC-23: A base older than its packet is shown as stale
-- **GIVEN:** a desktop base recorded with one packet hash, and a packet file edited after it
-- **WHEN:** the developer runs `faber-cache status`
-- **THEN:** the base is shown as stale with the advice to start a new base
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-15` on 2026-12-10.
 
 ### Group E: Desktop morning base
 
 #### Scenario AC-24: Init writes the skill when the developer says yes
-- **GIVEN:** no `faber-base` skill in the developer's skills
-- **WHEN:** the developer runs `faber-cache init` and answers "yes" to the skill question
-- **THEN:** the `faber-base` skill is written to the developer's user-level skills
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-01` on 2026-12-10.
 
 #### Scenario AC-25: Init writes no skill when the developer says no
-- **GIVEN:** no `faber-base` skill in the developer's skills
-- **WHEN:** the developer runs `faber-cache init` and answers "no" to the skill question
-- **THEN:** no skill file is written
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-02` on 2026-12-10.
 
 #### Scenario AC-26: The skill records a base for the project
-- **GIVEN:** the skill is installed and a new desktop session is open in a project folder
-- **WHEN:** the developer runs the skill
-- **THEN:** a base is recorded for that project with its start time, packet hash and base ID, and `faber-cache status` shows it
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-03` on 2026-12-10.
 
 #### Scenario AC-27: Answering no to keep-warm schedules nothing
-- **GIVEN:** the skill is running in a new session
-- **WHEN:** the developer answers "no" to keep-warm
-- **THEN:** no recurring job is scheduled and the base is recorded with keep-warm off
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-04` on 2026-12-10.
 
 #### Scenario AC-28: A keep-warm end time in the past is refused
-- **GIVEN:** the skill is running at 14:00
-- **WHEN:** the developer gives 13:00 as the end time
-- **THEN:** the skill says the time has passed and asks again, and no job is scheduled
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-05` on 2026-12-10.
 
 #### Scenario AC-29: A job run before the end time records a ping
-- **GIVEN:** a base with keep-warm until 18:00
-- **WHEN:** the job's command is called for that base at 15:00
-- **THEN:** the command answers "ping" and one ping attempt is recorded for the base
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-06` on 2026-12-10.
 
 #### Scenario AC-30: The first job run at or after the end time stops without a ping
-- **GIVEN:** a base with keep-warm until 18:00
-- **WHEN:** the job's command is called for that base at 18:10
-- **THEN:** the command answers "stop" and a stop is recorded, with no ping
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-07` on 2026-12-10.
 
 #### Scenario AC-31: A stop cycle's requests are counted and none follows it (manual measurement)
-- **GIVEN:** a desktop base with keep-warm until a time 100 minutes ahead
-- **WHEN:** the first job run after the end time completes and an hour passes
-- **THEN:** the number of model requests from that run's trigger to its end is recorded, and the base makes no request after it
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-08` on 2026-12-10.
 
 #### Scenario AC-32: A fork stops its inherited job and its requests are counted (manual measurement)
-- **GIVEN:** a base with keep-warm on and a fork made with the app's Fork action
-- **WHEN:** the inherited job fires in the fork
-- **THEN:** the fork deletes its job, the number of model requests from the trigger to the end is recorded, no further job run happens in the fork, and the base keeps pinging
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-09` on 2026-12-10.
 
 #### Scenario AC-33: Forks of a skill base read the whole base (manual measurement)
-- **GIVEN:** a base started by the skill
-- **WHEN:** two forks are made within the hour and each sends one message
-- **THEN:** each fork's first request reads the base's whole prefix and writes under 1K tokens
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-10` on 2026-12-10.
 
 ### Group F: Status
 
@@ -277,14 +255,10 @@ last_updated: 2026-12-09
 - **THEN:** the key shows the three runs with their cache reads and writes, and "likely warm until 10:50" marked not confirmed
 
 #### Scenario AC-35: Status shows a desktop base with ping attempts and an unconfirmed likely-warm time
-- **GIVEN:** a desktop base started at 09:00 with keep-warm until 18:00 and three recorded ping attempts, the last at 11:15
-- **WHEN:** the developer runs `faber-cache status` at 11:30
-- **THEN:** the base is shown with start 09:00, keep-warm until 18:00, `3` ping attempts, and "likely warm until 12:15" marked as not confirmed
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-11` on 2026-12-10.
 
 #### Scenario AC-36: Status shows keep-warm cost against one rewrite, estimates marked
-- **GIVEN:** a desktop base with three pings whose token counts were not reported to this tool
-- **WHEN:** the developer runs `faber-cache status`
-- **THEN:** the cost of the pings is shown as estimated from the packet size and the measured requests per ping, next to the cost of writing the packet again
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-12` on 2026-12-10.
 
 #### Scenario AC-37: Status shows a key with no run in the lifetime as likely expired
 - **GIVEN:** a key whose last completed run was 90 minutes ago
@@ -309,9 +283,7 @@ last_updated: 2026-12-09
 ### Group G: Desktop status line
 
 #### Scenario AC-41: The desktop status line shows likely-warm time, pings and read share (manual check)
-- **GIVEN:** the optional desktop add-on is on and a base with keep-warm is open
-- **WHEN:** the base session's last request was 10 minutes ago
-- **THEN:** the line shows "likely warm" for 50 more minutes marked not confirmed, the ping attempts, the keep-warm end time, and the last request's cache read and write with its read share
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-16` on 2026-12-10.
 
 ### Group H: Fork mode
 
@@ -382,14 +354,10 @@ last_updated: 2026-12-09
 - **THEN:** the warm-up is sent twice, the tasks start after the second succeeds, and no record says "warm-up failed"
 
 #### Scenario AC-54: A desktop base past its likely-warm time is unknown, not expired
-- **GIVEN:** a desktop base whose last recorded attempt was 90 minutes ago
-- **WHEN:** the developer runs `faber-cache status`
-- **THEN:** the base's state is shown as "unknown", with the note that forks may have kept it warm
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-13` on 2026-12-10.
 
 #### Scenario AC-55: An interrupted base load stays an unconfirmed start
-- **GIVEN:** the skill's command recorded a base, and the session was closed before its first reply
-- **WHEN:** the developer runs `faber-cache status`
-- **THEN:** the base is shown as started and not confirmed, and no confirmed cache event is shown for it
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-14` on 2026-12-10.
 
 #### Scenario AC-56: A CLI run keeps the read-only profile on the new route
 - **GIVEN:** the developer's own settings allow editing tools, and the project uses the default profile
@@ -417,14 +385,10 @@ last_updated: 2026-12-09
 - **THEN:** one warm-up request is sent before the tasks
 
 #### Scenario AC-61: The desktop line shows likely warm after a ping with no later request
-- **GIVEN:** the optional desktop add-on is on in a base whose last ping attempt was recorded 10 minutes ago, and the session reported no request after it
-- **WHEN:** the line is drawn
-- **THEN:** the base's state is "likely warm", marked not confirmed
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-17` on 2026-12-10.
 
 #### Scenario AC-62: The desktop line in a fork past the likely-warm time shows "unknown"
-- **GIVEN:** the optional desktop add-on is on in a fork whose own last request was 90 minutes ago, and the base's last recorded attempt was 80 minutes ago
-- **WHEN:** the line is drawn
-- **THEN:** the base's state is "unknown"
+Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-18` on 2026-12-10.
 
 #### Scenario AC-63: Doctor lists the login limit until the login is part of the key
 - **GIVEN:** an installed Claude Code version for which no documented output identifies the active login
