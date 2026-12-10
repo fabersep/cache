@@ -159,7 +159,7 @@ flowchart TD
 | **R-02** | Moved to feature 06 `R-02` | — | Moved |
 | **R-03** | Moved to feature 06 `R-03` | — | Moved |
 | **R-04** | Is fork mode on by default in headless runs? The documentation says on by default from 2.1.302; a headless run on 2.1.332 without the switch started no fork | `FR-08.2` | `Open` |
-| **R-05** | Does a different effort setting start a new cache entry for the same packet and model? | `FR-09.2` | `Open` |
+| **R-05** | Does a different effort setting start a new cache entry for the same packet and model? | `FR-09.2` | `Open` for the CLI; in the desktop app a fork with another effort read the whole base (feature 06 `R-05`, 2026-12-10) |
 | **R-06** | The per-run exclusion was measured (a per-run settings option with the two project paths). Open: does it keep the developer's own exclusions in force, and does excluding an entry file also drop the files it imports, so they must be in the packet? | `FR-01.1`, `FR-02.2` | `Open`; measure before build |
 | **R-07** | Which documented Claude Code output (status line input, hook input or other) gives an interactive session's first-request usage to this tool? | `FR-02.5`, `FR-06` | `Open`; until answered, interactive usage is unknown |
 | **R-08** | Which documented Claude Code output identifies the active login, so a key is scoped to the cache's account? | `FR-09.1`, `FR-09.3` | `Open` |
