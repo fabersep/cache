@@ -36,6 +36,7 @@ last_updated: 2026-12-10
 | `AC-18` | `FR-05` | Edge Case | The line in a fork past the likely-warm time shows "unknown" | `Draft` |
 | `AC-19` | `FR-03` | Happy Path | Turning keep-warm on shows the estimated cost first | `Draft` |
 | `AC-20` | `FR-02` | Edge Case | A new session without Fork does not read the base (manual measurement) | `Draft` |
+| `AC-21` | `FR-02` | Edge Case | The desktop packet leaves out the files the app already loads | `Draft` |
 
 ---
 
@@ -77,6 +78,11 @@ last_updated: 2026-12-10
 - **GIVEN:** a base started by the skill 10 minutes ago in a project
 - **WHEN:** a new session (not a fork) is opened in the same project and sends one message
 - **THEN:** its first request's cache read is no larger than a new session's in a project with no base, and the result is recorded in the findings ledger
+
+#### Scenario AC-21: The desktop packet leaves out the files the app already loads
+- **GIVEN:** a FaberSEP project with `CLAUDE.md` (which imports `AGENTS.md` and the memory index), master PRD and architecture
+- **WHEN:** the developer runs `faber-base`
+- **THEN:** the packet the skill prints holds master PRD and architecture only, and the output lists `CLAUDE.md`, `AGENTS.md` and the memory index as loaded by the app
 
 ### Group C: Keep-warm
 

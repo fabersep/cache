@@ -75,9 +75,10 @@ A whole day of pings costs about one rewrite. Keep-warm pays when the day has at
 3. Removing the plugin removes the skill and the line; records in the cache home stay.
 
 ### FR-02: Morning base
-1. When the developer runs `faber-base` in a new desktop session in a project folder, the session runs one `faber-cache` command that renders the packet (feature 05 `FR-01`), records a base (project, start time, packet hash, a base ID) and prints the packet; that output becomes part of the session. The record says the base was started, not that its prefix was cached.
+1. When the developer runs `faber-base` in a new desktop session in a project folder, the session runs one `faber-cache` command that renders the desktop packet, records a base (project, start time, packet hash, a base ID) and prints the packet; that output becomes part of the session. The record says the base was started, not that its prefix was cached.
 2. The skill then says, in one line, how to use the base: fork it for each task; a fork inside the hour also keeps it warm; a new session without Fork does not use it.
 3. A second `faber-base` the same day starts a new base; `status` shows the newer one as current.
+4. The desktop packet is feature 05's packet (`FR-01`) without the files the app already loads into every session by itself (the entry files `CLAUDE.md` and `AGENTS.md` with their imports, and a memory index they import). The app cannot exclude them per session, so they are already in the base's first message; sending them again would only make the base, and every fork's read, larger. For a FaberSEP project the desktop packet is therefore master PRD and architecture. The skill's output lists which files came from the app and which from the packet.
 
 ### FR-03: Keep-warm
 1. The skill asks whether to keep the base warm and until what time; it suggests the end of the working day, shows the estimated cost of one ping and of the whole span against one rewrite (`FR-04.4`), accepts "no", and refuses a time that has passed.
