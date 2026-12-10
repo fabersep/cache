@@ -23,7 +23,7 @@ last_updated: 2026-12-10
 | **Keep-warm** until a time the developer chooses | `v0.5` | `P0` | Developer in the desktop app | `Draft`; research gate `R-02` |
 | **Base in `faber-cache status`** (pings, likely warm until, cost) | `v0.5` | `P0` | Developer | `Draft` |
 | **Status line** above the prompt | `v0.5` | `P1` | Developer in the desktop app | `Draft`; research gate `R-03` |
-| **Skip a ping after recent fork activity** | later | `P2` | Developer in the desktop app | `Draft`; research gate `R-04` |
+| **Skip a ping after recent fork activity** (plugin hook) | `v0.5` | `P1` | Developer in the desktop app | `Draft`; `R-04` answered 2026-12-10 |
 
 ---
 
@@ -53,7 +53,7 @@ For a base of about 85K tokens (desktop head about 47K plus a 37K packet), one p
 | A working day, 09:00 to 18:00 every 45 minutes (12 to 13 pings) | about $0.50 |
 | One rewrite of an expired base (about 65K beyond the shared head, at the 1-hour write price) | about $0.52 |
 
-A whole day of pings costs about one rewrite. Keep-warm pays when the day has at least one gap of over an hour that is followed by a fork; on a day with forks at least hourly it is pure cost. Sonnet 5.5 halves every row. On a subscription plan the same ratios apply to the usage limit. These are estimates; `R-02` measures the real requests per ping.
+A whole day of pings costs about one rewrite, before skipped pings (`FR-03.6`) are taken off. Keep-warm pays when the day has at least one gap of over an hour that is followed by a fork; on a day with forks at least hourly it is pure cost. Sonnet 5.5 halves every row. On a subscription plan the same ratios apply to the usage limit. These are estimates; `R-02` measures the real requests per ping.
 
 ---
 
@@ -85,7 +85,8 @@ A whole day of pings costs about one rewrite. Keep-warm pays when the day has at
 2. With keep-warm on, the session schedules its own recurring job, about every 45 minutes. Each run calls one `faber-cache` command with the base ID, which records the attempt and answers "ping" or "stop". The first run at or after the end time gets "stop", deletes the job and asks for nothing more.
 3. Forks inherit the job. Only the base pings: when the inherited job first fires in a fork, the command answers "stop" (the fork is not the base), and the fork deletes its copy (research gate `R-02`).
 4. A job run is not free: each run is one or more model requests (the measured ping loop used two). The number of requests per ping, per stop and per fork stop is measured under `R-02` before release and used in `status`.
-5. Pings run on a fixed interval. Skipping a ping because a fork read the base recently is a later option (`R-04`), not part of `v0.5`.
+5. The command tells the base from a fork by the session ID in its environment (`CLAUDE_CODE_SESSION_ID`), which the skill records for the base (`R-02`, measured 2026-12-10).
+6. The plugin's `UserPromptSubmit` hook records fork activity: when a session's first prompt carries the app's fork note naming the base's host session ID, the hook records that session as a fork of the base, and it records each later prompt from a recorded fork. A job run answers "skip" (no ping) when a fork of the base submitted a prompt within the last 45 minutes, and "ping" otherwise. A missing or changed fork note means "unknown", and the base keeps pinging.
 
 ### FR-04: Base in status
 1. `faber-cache status --project <p>` shows each desktop base: started, keep-warm until, ping attempts so far, the stop if it happened, and "likely warm until" one lifetime after the last recorded attempt, marked as not confirmed (an attempt is recorded before the model's request, which may fail).
@@ -126,6 +127,8 @@ flowchart TD
 | **Mac asleep or app closed during keep-warm** | No ping is sent; `status` shows the last recorded ping and the expiry it implies |
 | **Keep-warm end time already passed when asked** | The skill refuses the time and asks again |
 | **Fork of a pinging base** | The fork's first job run stops its copy (`FR-03.3`); its requests are counted under `R-02` |
+| **Forks active within the last 45 minutes** | The job run answers "skip": no ping request beyond the job's own trigger (`FR-03.6`) |
+| **Fork note missing or worded differently after an app update** | Fork activity is "unknown"; the base pings on its interval (`FR-03.6`) |
 | **New session opened without Fork** | Not a base user: it reads only the app's shared head; the skill's usage line says so |
 | **Packet file edited during the day** | The base keeps its copy and is shown as stale; a new `faber-base` writes the new packet once |
 
@@ -136,9 +139,9 @@ flowchart TD
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
 | **R-01** | Does a base loaded through one command output give forks the whole base from cache, as bases loaded by file reads and by a skill did (78K read)? | `FR-02.1` | `Open`; measure before build (was feature 05 `R-01`) |
-| **R-02** | Can the job's command tell a fork from the base (for example by a session identifier the job can pass)? How many model requests does a ping, a stop and a fork stop take, from the job's trigger to its end? | `FR-03.2`-`FR-03.4` | `Open`; measure before build (was feature 05 `R-02`) |
+| **R-02** | Can the job's command tell a fork from the base? How many model requests does a ping, a stop and a fork stop take, from the job's trigger to its end? | `FR-03.2`-`FR-03.5` | First part `Answered` 2026-12-10: yes, by `CLAUDE_CODE_SESSION_ID` ([research](../../research/2026-12-10-desktop-fork-signal.md)); request counts `Open`, measure before build (was feature 05 `R-02`) |
 | **R-03** | Which places can a plugin's status line draw in (above the prompt is known to work), and can it read this tool's records? | `FR-05` | `Open` (was feature 05 `R-03`) |
-| **R-04** | Is there a documented signal (for example a plugin hook's input) that a fork of the base sent a request, so a ping can be skipped when a fork read the base in the last 45 minutes, without reading internal files? | `FR-03.5` | `Open`; later |
+| **R-04** | Is there a signal in documented hook input that a fork of the base sent a request, without reading internal files? | `FR-03.6` | `Answered` 2026-12-10: yes; the fork's first `UserPromptSubmit` prompt carries the app's fork note with the parent's host session ID, and `SessionStart` has `source: "resume"`. The note is app text, rechecked on each app version ([research](../../research/2026-12-10-desktop-fork-signal.md)) |
 | **OQ-01** | Keep-warm costs about one base rewrite per working day of pings (§2.3). Recommended: accept, off by default, and show the estimate when the developer turns it on and in `status` | `FR-03`, `FR-04.4` | `Open`; owner |
 
 ---
