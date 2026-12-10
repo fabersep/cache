@@ -79,6 +79,7 @@ A whole day of pings costs about one rewrite, before skipped pings (`FR-03.6`) a
 2. The skill then says, in one line, how to use the base: fork it for each task; a fork inside the hour also keeps it warm; a new session without Fork does not use it.
 3. A second `faber-base` the same day starts a new base; `status` shows the newer one as current.
 4. The desktop packet is feature 05's packet (`FR-01`) without the files the app already loads into every session by itself (the entry files `CLAUDE.md` and `AGENTS.md` with their imports, and a memory index they import). The app cannot exclude them per session, so they are already in the base's first message; sending them again would only make the base, and every fork's read, larger. For a FaberSEP project the desktop packet is therefore master PRD and architecture. The skill's output lists which files came from the app and which from the packet.
+5. A base serves one model. The prompt cache is per model, so a fork switched to another model is expected to write the whole base again at that model's price; an effort change may do the same (`R-05`). The base records its model and effort; for forks on two models (for example Opus and Sonnet) the developer starts one base per model, and `status` lists them apart. The skill's usage line says to keep a fork on the base's model.
 
 ### FR-03: Keep-warm
 1. The skill asks whether to keep the base warm and until what time; it suggests the end of the working day, shows the estimated cost of one ping and of the whole span against one rewrite (`FR-04.4`), accepts "no", and refuses a time that has passed.
@@ -130,6 +131,7 @@ flowchart TD
 | **Forks active within the last 45 minutes** | The job run answers "skip": no ping request beyond the job's own trigger (`FR-03.6`) |
 | **Fork note missing or worded differently after an app update** | Fork activity is "unknown"; the base pings on its interval (`FR-03.6`) |
 | **New session opened without Fork** | Not a base user: it reads only the app's shared head; the skill's usage line says so |
+| **Fork switched to another model** | Expected to write the whole base again at that model's price (`R-05`); one base per model avoids it |
 | **Packet file edited during the day** | The base keeps its copy and is shown as stale; a new `faber-base` writes the new packet once |
 
 ---
@@ -142,6 +144,7 @@ flowchart TD
 | **R-02** | Can the job's command tell a fork from the base? How many model requests does a ping, a stop and a fork stop take, from the job's trigger to its end? | `FR-03.2`-`FR-03.5` | First part `Answered` 2026-12-10: yes, by `CLAUDE_CODE_SESSION_ID` ([research](../../research/2026-12-10-desktop-fork-signal.md)); request counts `Open`, measure before build (was feature 05 `R-02`) |
 | **R-03** | Which places can a plugin's status line draw in (above the prompt is known to work), and can it read this tool's records? | `FR-05` | `Open` (was feature 05 `R-03`) |
 | **R-04** | Is there a signal in documented hook input that a fork of the base sent a request, without reading internal files? | `FR-03.6` | `Answered` 2026-12-10: yes; the fork's first `UserPromptSubmit` prompt carries the app's fork note with the parent's host session ID, and `SessionStart` has `source: "resume"`. The note is app text, rechecked on each app version ([research](../../research/2026-12-10-desktop-fork-signal.md)) |
+| **R-05** | Does a desktop fork read the base when its model or effort is changed before its first message (for example a Sonnet medium base forked to Opus medium, or to Sonnet high)? | `FR-02.5` | `Open`; measure before build (feature 05 `R-05` asks the same for the CLI) |
 | **OQ-01** | Keep-warm costs about one base rewrite per working day of pings (§2.3). Recommended: accept, off by default, and show the estimate when the developer turns it on and in `status` | `FR-03`, `FR-04.4` | `Open`; owner |
 
 ---
