@@ -24,8 +24,9 @@ Cache terms used below: **read** = input tokens read from the prompt cache (0.1x
 5. In the CLI, project context passed with `--append-system-prompt-file` is read from cache by every later fresh session, headless or interactive, with no fork; with `claudeMdExcludes` the auto-loaded files are not sent twice. A custom output style is not cached.
 6. A cache read refreshes the 1-hour lifetime, so context used at least once an hour stays warm; a packet edit or a Claude Code update costs one full rewrite.
 7. In the desktop app, the app's own Fork action reads the whole parent from cache, including a base loaded by a skill; any fork inside the hour refreshes the base, and a skill can start its own ping loop with a stop time. A base built in the CLI does not carry over to the app, and a new session opened without Fork does not read a base either.
-8. In the desktop app, hooks and commands can tell a fork from its base: a command sees its own session ID, a fork's `SessionStart` says `resume`, and a fork's first prompt carries the app's note with the parent's session ID (app text, not a field).
-9. Named subagents carry no project context and share almost nothing between spawns; fork subagents read their parent like a faber-cache fork does.
+8. A desktop fork with another effort still reads its base; a fork switched to another model writes the whole base again, so one base serves one model.
+9. In the desktop app, hooks and commands can tell a fork from its base: a command sees its own session ID, a fork's `SessionStart` says `resume`, and a fork's first prompt carries the app's note with the parent's session ID (app text, not a field).
+10. Named subagents carry no project context and share almost nothing between spawns; fork subagents read their parent like a faber-cache fork does.
 
 Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry (feature 01 `FR-11`); the system-prompt route with a real project over a working day.
 
@@ -35,6 +36,7 @@ Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry
 
 | Date | Question | Answer | Key numbers | Source |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-10 | Does a desktop fork read its base after a model or effort change? | Effort change: yes, the whole base. Model change: no, the whole base is written again on the new model (the cache is per model) | Haiku low base. Forks: unchanged read 64,018 / write 508; effort medium read 64,018 / write 622; Sonnet read 0 / write 65,078 | [desktop-fork-model-effort](2026-12-10-desktop-fork-model-effort.md) (PR open) |
 | 2026-12-10 | Can a hook or a command tell a desktop fork from its base, and which base it came from? | Yes. Commands and hooks see `CLAUDE_CODE_SESSION_ID`; a fork gets a new ID and `SessionStart` `source: "resume"` (new session: `"startup"`); the fork's first `UserPromptSubmit` prompt holds the app's fork note naming the parent's host session ID. The note is app text and may change with an app version | Haiku, desktop app: two forks, one new session, hook logs of all four sessions | [desktop-fork-signal §1-2](2026-12-10-desktop-fork-signal.md) (PR open) |
 | 2026-12-10 | Does a new desktop session without Fork read a base in the same folder? | No: it reads only the shared head and writes its auto-loaded files again; forks read the whole base | Base 63,934. Forks: read 63,934, write 508 and 629. New session: read 29,453, write 17,663 | [desktop-fork-signal §3](2026-12-10-desktop-fork-signal.md) (PR open) |
 | 2026-12-09 | Do forks of a desktop base loaded by Read calls or by a skill read the whole base? | Yes; the skill call does not break the match | Haiku, ~78K base: forks read 78,186 (Read-loaded) and 78,335 (skill-loaded), write 618 to 697 | [desktop-morning-base-tests §2](2026-12-09-desktop-morning-base-tests.md) (PR open) |
