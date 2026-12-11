@@ -31,9 +31,9 @@ last_updated: 2026-12-11
 | `AC-13` | `FR-04` | Edge Case | A desktop base past its likely-warm time is unknown, not expired | `Draft` |
 | `AC-14` | `FR-02`, `FR-04` | Error Handling | An interrupted base load stays an unconfirmed start | `Draft` |
 | `AC-15` | `FR-04` | Edge Case | A base older than its packet is shown as stale | `Draft` |
-| `AC-16` | `FR-05` | Happy Path | The status line shows likely-warm time, pings and read share (manual check) | `Draft` |
-| `AC-17` | `FR-05` | Edge Case | The line shows likely warm after a ping with no later request | `Draft` |
-| `AC-18` | `FR-05` | Edge Case | The line in a fork past the likely-warm time shows "unknown" | `Draft` |
+| `AC-16` | `FR-05` | Happy Path | The status band shows likely-warm time, pings and read share (manual check) | `Draft` |
+| `AC-17` | `FR-05` | Edge Case | The band shows likely warm after a ping with no later request | `Draft` |
+| `AC-18` | `FR-05` | Edge Case | The band in a fork past the likely-warm time shows "unknown" | `Draft` |
 | `AC-19` | `FR-03` | Happy Path | Turning keep-warm on shows the estimated cost first | `Draft` |
 | `AC-20` | `FR-02` | Edge Case | A new session without Fork does not read the base (manual measurement) | `Draft` |
 | `AC-21` | `FR-02` | Edge Case | The desktop packet leaves out the files the app already loads | `Draft` |
@@ -57,6 +57,7 @@ last_updated: 2026-12-11
 | `AC-39` | `FR-03`, `FR-04` | Error Handling | Status shows keep-warm stopped when the watcher is gone | `Draft` |
 | `AC-40` | `FR-03` | Edge Case | A sleep that ends after the end time stops keep-warm | `Draft` |
 | `AC-41` | `FR-03` | Edge Case | A sleep longer than the lifetime that ends after the end time wakes nothing | `Draft` |
+| `AC-42` | `FR-05` | Error Handling | The band without readable records shows only the session's own numbers | `Draft` |
 
 ---
 
@@ -268,19 +269,25 @@ last_updated: 2026-12-11
 - **WHEN:** the developer runs `faber-cache status`
 - **THEN:** the base is shown as stale with the advice to start a new base
 
-### Group E: Status line
+### Group E: Status band
 
-#### Scenario AC-16: The status line shows likely-warm time, pings and read share (manual check)
-- **GIVEN:** the plugin's status line is on and a base with keep-warm is open
+#### Scenario AC-16: The status band shows likely-warm time, pings and read share (manual check)
+- **GIVEN:** the plugin's status band is on and a base with keep-warm is open
 - **WHEN:** the base session's last request was 10 minutes ago
-- **THEN:** the line shows "likely warm" for 50 more minutes marked not confirmed, the ping attempts, the keep-warm end time, and the last request's cache read and write with its read share
+- **THEN:** the band shows "likely warm" for 50 more minutes marked not confirmed, the ping attempts, the keep-warm end time, and the last request's cache read and write with its read share
 
-#### Scenario AC-17: The line shows likely warm after a ping with no later request
-- **GIVEN:** the plugin's status line is on in a base whose last ping attempt was recorded 10 minutes ago, and the session reported no request after it
-- **WHEN:** the line is drawn
+#### Scenario AC-17: The band shows likely warm after a ping with no later request
+- **GIVEN:** the plugin's status band is on in a base whose last ping attempt was recorded 10 minutes ago, and the session reported no request after it
+- **WHEN:** the band is drawn
 - **THEN:** the base's state is "likely warm", marked not confirmed
 
-#### Scenario AC-18: The line in a fork past the likely-warm time shows "unknown"
-- **GIVEN:** the plugin's status line is on in a fork whose own last request was 90 minutes ago, and the base's last recorded attempt was 80 minutes ago
-- **WHEN:** the line is drawn
+#### Scenario AC-18: The band in a fork past the likely-warm time shows "unknown"
+- **GIVEN:** the plugin's status band is on in a fork whose own last request was 90 minutes ago, and the base's last recorded attempt was 80 minutes ago
+- **WHEN:** the band is drawn
 - **THEN:** the base's state is "unknown"
+
+#### Scenario AC-42: The band without readable records shows only the session's own numbers
+- **GIVEN:** the plugin's status band is on in a base, and reading this tool's records is refused
+- **WHEN:** the band is drawn
+- **THEN:** it says the records are not available and shows only what the session reports, with no base state, pings or end time
+
