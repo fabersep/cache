@@ -3,7 +3,7 @@ id: feature.claude-desktop-base.acceptance_criteria
 type: acceptance_criteria
 feature: claude-desktop-base
 status: draft
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 
 # Claude Desktop Base Plugin — Acceptance Criteria (BDD)
@@ -21,10 +21,10 @@ last_updated: 2026-12-10
 | `AC-03` | `FR-02` | Happy Path | The skill records a base for the project | `Draft` |
 | `AC-04` | `FR-03` | Happy Path | Answering no to keep-warm schedules nothing | `Draft` |
 | `AC-05` | `FR-03` | Error Handling | A keep-warm end time in the past is refused | `Draft` |
-| `AC-06` | `FR-03` | Happy Path | A job run before the end time records a ping | `Draft` |
-| `AC-07` | `FR-03` | Happy Path | The first job run at or after the end time stops without a ping | `Draft` |
-| `AC-08` | `FR-03` | Happy Path | A stop cycle's requests are counted and none follows it (manual measurement) | `Draft` |
-| `AC-09` | `FR-03` | Edge Case | A fork stops its inherited job and its requests are counted (manual measurement) | `Draft` |
+| `AC-06` | `FR-03` | Happy Path | The watcher exits with ping after 50 idle minutes and records a ping | `Draft` |
+| `AC-07` | `FR-03` | Happy Path | The watcher exits with stop at the end time and is not restarted | `Draft` |
+| `AC-08` | `FR-03` | Happy Path | A ping and a stop wake are counted and nothing follows the stop (manual measurement) | `Draft` |
+| `AC-09` | `FR-03` | Edge Case | A fork has no watcher and a watcher outside the base stops at once | `Draft` |
 | `AC-10` | `FR-02` | Happy Path | Forks of a skill base read the whole base (manual measurement) | `Draft` |
 | `AC-11` | `FR-04` | Happy Path | Status shows a desktop base with ping attempts and an unconfirmed likely-warm time | `Draft` |
 | `AC-12` | `FR-04` | Happy Path | Status shows keep-warm cost against one rewrite, estimates marked | `Draft` |
@@ -37,9 +37,10 @@ last_updated: 2026-12-10
 | `AC-19` | `FR-03` | Happy Path | Turning keep-warm on shows the estimated cost first | `Draft` |
 | `AC-20` | `FR-02` | Edge Case | A new session without Fork does not read the base (manual measurement) | `Draft` |
 | `AC-21` | `FR-02` | Edge Case | The desktop packet leaves out the files the app already loads | `Draft` |
-| `AC-22` | `FR-03`, `FR-04` | Happy Path | Status shows a fork's recent prompt and keeps pinging | `Draft` |
+| `AC-22` | `FR-03`, `FR-04` | Happy Path | A fork's prompt holds the ping back and shows in status | `Draft` |
 | `AC-23` | `FR-03` | Edge Case | A session without the fork note is not counted as fork activity | `Draft` |
 | `AC-24` | `FR-03` | Edge Case | The command answers stop in a session whose ID is not the base's | `Draft` |
+| `AC-25` | `FR-03` | Happy Path | A prompt in the base holds the ping back | `Draft` |
 
 ---
 
@@ -92,52 +93,57 @@ last_updated: 2026-12-10
 #### Scenario AC-04: Answering no to keep-warm schedules nothing
 - **GIVEN:** the skill is running in a new session
 - **WHEN:** the developer answers "no" to keep-warm
-- **THEN:** no recurring job is scheduled and the base is recorded with keep-warm off
+- **THEN:** no watcher is started and the base is recorded with keep-warm off
 
 #### Scenario AC-05: A keep-warm end time in the past is refused
 - **GIVEN:** the skill is running at 14:00
 - **WHEN:** the developer gives 13:00 as the end time
-- **THEN:** the skill says the time has passed and asks again, and no job is scheduled
+- **THEN:** the skill says the time has passed and asks again, and no watcher is started
 
-#### Scenario AC-06: A job run before the end time records a ping
-- **GIVEN:** a base with keep-warm until 18:00
-- **WHEN:** the job's command is called for that base at 15:00
-- **THEN:** the command answers "ping" and one ping attempt is recorded for the base
+#### Scenario AC-06: The watcher exits with ping after 50 idle minutes and records a ping
+- **GIVEN:** a base with keep-warm until 18:00 whose watcher started at 14:00, and no prompt from the base or a fork since
+- **WHEN:** the clock reaches 14:50
+- **THEN:** the watcher exits with the ping exit code, one ping is recorded for the base, and the base starts a new watcher
 
-#### Scenario AC-07: The first job run at or after the end time stops without a ping
-- **GIVEN:** a base with keep-warm until 18:00
-- **WHEN:** the job's command is called for that base at 18:10
-- **THEN:** the command answers "stop" and a stop is recorded, with no ping
+#### Scenario AC-07: The watcher exits with stop at the end time and is not restarted
+- **GIVEN:** a base with keep-warm until 18:00 whose watcher started at 17:40
+- **WHEN:** the clock reaches 18:00
+- **THEN:** the watcher exits with the stop exit code, a stop is recorded with no ping, and no new watcher is started
 
-#### Scenario AC-08: A stop cycle's requests are counted and none follows it (manual measurement)
-- **GIVEN:** a desktop base with keep-warm until a time 100 minutes ahead
-- **WHEN:** the first job run after the end time completes and an hour passes
-- **THEN:** the number of model requests from that run's trigger to its end is recorded, and the base makes no request after it
+#### Scenario AC-08: A ping and a stop wake are counted and nothing follows the stop (manual measurement)
+- **GIVEN:** a desktop base with keep-warm, a short test gap and an end time 15 minutes ahead
+- **WHEN:** one ping wake and the stop wake happen and an hour passes
+- **THEN:** the number of model requests of each wake is recorded, each reads the whole base, and the base makes no request after the stop wake
 
-#### Scenario AC-09: A fork stops its inherited job and its requests are counted (manual measurement)
-- **GIVEN:** a base with keep-warm on and a fork made with the app's Fork action
-- **WHEN:** the inherited job fires in the fork
-- **THEN:** the fork deletes its job, the number of model requests from the trigger to the end is recorded, no further job run happens in the fork, and the base keeps pinging
+#### Scenario AC-09: A fork has no watcher and a watcher outside the base stops at once
+- **GIVEN:** a base with keep-warm on, a fork made with the app's Fork action, and a watcher started by hand in the fork
+- **WHEN:** the fork's first request ends and the hand-started watcher runs
+- **THEN:** the fork's `Stop` hook input lists no background task from the base, and the hand-started watcher exits with stop at once, recording a fork stop
 
 #### Scenario AC-19: Turning keep-warm on shows the estimated cost first
 - **GIVEN:** the skill is running at 09:00 with a packet of about 37K tokens
 - **WHEN:** the developer answers 18:00 as the end time
-- **THEN:** before the job is scheduled, the skill shows the estimated cost of one ping and of the pings up to 18:00, next to the cost of writing the base again, marked as estimated
+- **THEN:** before the watcher is started, the skill shows the estimated cost of one ping and of a fully idle span up to 18:00, next to the cost of writing the base again, marked as estimated
 
-#### Scenario AC-22: Status shows a fork's recent prompt and keeps pinging
-- **GIVEN:** a base with keep-warm until 18:00, and the hook recorded a prompt from a fork of that base at 14:20
-- **WHEN:** the developer runs `faber-cache status` at 14:30, and the job's command is called in the base at 14:50
-- **THEN:** status shows the fork's prompt at 14:20 and "likely warm until 15:20" marked not confirmed, and the command answers "ping"
+#### Scenario AC-22: A fork's prompt holds the ping back and shows in status
+- **GIVEN:** a base with keep-warm until 18:00 whose watcher started at 14:00, and the hook recorded a prompt from a fork of that base at 14:30
+- **WHEN:** the clock reaches 14:50, and the developer runs `faber-cache status`
+- **THEN:** the watcher is still waiting (no ping), and status shows the fork's prompt at 14:30 and "likely warm until 15:30" marked not confirmed
 
 #### Scenario AC-23: A session without the fork note is not counted as fork activity
 - **GIVEN:** a base, and a new session in the same project whose first prompt has no fork note
-- **WHEN:** that session submits prompts and the base's job runs 30 minutes later
+- **WHEN:** that session submits prompts and the base's watcher has run for 30 minutes
 - **THEN:** no fork activity is recorded for the base
 
 #### Scenario AC-24: The command answers stop in a session whose ID is not the base's
-- **GIVEN:** a base recorded with its session ID, and the job's command called with that base ID from a session with another session ID
+- **GIVEN:** a base recorded with its session ID, and the keep-warm command called with that base ID from a session with another session ID
 - **WHEN:** the command runs before the keep-warm end time
 - **THEN:** it answers "stop" and records a fork stop, with no ping
+
+#### Scenario AC-25: A prompt in the base holds the ping back
+- **GIVEN:** a base with keep-warm whose watcher started at 14:00, and the developer sent a prompt in the base at 14:40
+- **WHEN:** the clock reaches 14:50
+- **THEN:** the watcher is still waiting, and it exits with ping at 15:30 if nothing else happens
 
 ### Group D: Status
 
