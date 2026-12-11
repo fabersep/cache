@@ -45,13 +45,13 @@ So in the desktop app the saving comes only through a base that the developer fo
 - `faber-cache status` and the status line show the base, pings, "likely warm until" (not confirmed) and what keep-warm cost against one rewrite.
 
 ### 2.3 Rough cost of keep-warm (for the owner's decision, `OQ-01`)
-For a base of about 85K tokens (desktop head about 47K plus a 37K packet), one ping is two to three requests that each read the base, writing about 1K tokens in total (measured 2026-12-11: 3 requests with the watcher reading its output, 2 expected with the answer in the exit code). On Claude Opus 5.5 prices (input $4, 1-hour cache write $8, cache read $0.20, output $20 per million tokens):
+For a base of about 85K tokens (desktop head about 47K plus a 37K packet), one ping is two requests that each read the base, writing about 800 tokens in total (measured 2026-12-11, answer in the exit code). On Claude Opus 5.5 prices (input $4, 1-hour cache write $8, cache read $0.20, output $20 per million tokens):
 
 | Item | Cost |
 | :--- | ---: |
-| One ping (2 to 3 × 85K read, about 1K written, short replies) | about $0.04 to $0.06 |
+| One ping (2 × 85K read, about 800 written, short replies) | about $0.04 |
 | A busy day, forks or base work at least every 50 minutes | no ping |
-| A fully idle day, 09:00 to 18:00 (about 11 pings) | about $0.45 to $0.65 |
+| A fully idle day, 09:00 to 18:00 (about 11 pings) | about $0.45 |
 | One rewrite of an expired base (about 65K beyond the shared head, at the 1-hour write price) | about $0.52 |
 
 The watcher pings only after 50 minutes with no prompt in the base or its forks, so a ping is spent only on a real gap, and one ping costs about a tenth of a rewrite. Keep-warm pays when a gap of over an hour is followed by a fork; it costs nothing on a busy day. Sonnet 5.5 halves every row. On a subscription plan the same ratios apply to the usage limit.
@@ -85,11 +85,11 @@ The watcher pings only after 50 minutes with no prompt in the base or its forks,
 ### FR-03: Keep-warm
 1. The skill asks whether to keep the base warm and until what time; it suggests the end of the working day, shows the estimated cost of one ping and of a day of idle stretches against one rewrite (`FR-04.4`), accepts "no", and refuses a time that has passed.
 2. With keep-warm on, the skill starts a **watcher** as a background command of the base session (`run_in_background`). The watcher is a `faber-cache` command that waits outside the model: it costs no request while it waits. It exits with "ping" when neither the base nor a fork of it sent a prompt for 50 minutes, and with "stop" at the end time. Its exit wakes the base (measured 2026-12-11, [research](../../research/2026-12-11-desktop-background-watcher.md)); that wake is the ping. On "ping" the base starts the watcher again; on "stop" it starts nothing.
-3. The watcher's answer is in its exit code, so the base needs no extra request to read it (to be measured; with the output read it took 3 requests per ping and 2 per stop).
-4. A wake is not free: each request reads the whole base, and a ping wake wrote about 950 tokens in total (measured 2026-12-11). `status` uses the measured counts.
+3. The watcher's answer is its exit code (0 ping, 3 stop); the notification that wakes the base carries it, so the base does not read the watcher's output. Measured 2026-12-11: a ping wake is 2 requests (restart the watcher, reply) and a stop wake 1 ([research](../../research/2026-12-11-desktop-watcher-exit-code-and-sleep.md)).
+4. A wake is not free: each request reads the whole base, and a ping wake writes about 800 tokens to the base (measured 2026-12-11). `status` uses the measured counts.
 5. The watcher and every `faber-cache` command tell the base from a fork by the session ID in their environment (`CLAUDE_CODE_SESSION_ID`), which the skill records for the base. Forks do not inherit the watcher (measured 2026-12-11); a watcher started in a session that is not the base exits with "stop" at once.
 6. The plugin's `UserPromptSubmit` hook records activity: each prompt of the base, and each prompt of a fork of the base (a session whose first prompt carries the app's fork note naming the base's host session ID). The watcher counts the 50 minutes from the latest of its own start and these records, so forks and work in the base hold the ping back. A missing or changed fork note means fork activity "unknown": forks are not counted, and the base pings after 50 idle minutes as if no fork had run.
-7. Closing the app ends the watcher, and the Mac's sleep pauses it; `status` then shows keep-warm as interrupted at the last record. Whether a sleeping watcher resumes correctly is checked before release.
+7. Closing the app ends the watcher. The Mac's sleep pauses it; on waking it sees the gap at once and pings if the base was last read less than one lifetime ago (measured 2026-12-11 with a 7-minute sleep). If the last read is older than one lifetime, the cache is already gone and a wake would only write it again: the watcher then records keep-warm as lapsed and does not wake the base. It waits, without exiting, for the next base or fork prompt (which writes the base again anyway) and then resumes; if none comes before the end time it stays idle until the session closes, so the lapse costs no request. `status` shows the lapse.
 
 ### FR-04: Base in status
 1. `faber-cache status --project <p>` shows each desktop base: started, keep-warm until, ping attempts so far, the stop if it happened, the last recorded fork prompt (`FR-03.6`), and "likely warm until" one lifetime after the later of the last recorded attempt and the last fork prompt, marked as not confirmed (an attempt is recorded before the model's request, which may fail).
@@ -127,7 +127,7 @@ flowchart TD
 | **`faber-cache` not installed** | The skill names the install command and records nothing |
 | **Base not used or pinged for over an hour** | Shown as "unknown" after the likely-warm time, since unseen forks may have refreshed it; if it did expire, the next fork writes the base again (measured: 58K at 122 minutes) |
 | **Base load or a ping interrupted after the command recorded it** | The record stays an unconfirmed attempt; `status` never presents it as a confirmed cache event |
-| **Mac asleep or app closed during keep-warm** | Closing the app ends the watcher; sleep pauses it. `status` shows keep-warm as interrupted at the last record (`FR-03.7`) |
+| **Mac asleep or app closed during keep-warm** | Closing the app ends the watcher. After a short sleep the watcher pings at once; after a sleep longer than the lifetime it records a lapse, does not wake the base, and resumes at the next base or fork prompt (`FR-03.7`) |
 | **Keep-warm end time already passed when asked** | The skill refuses the time and asks again |
 | **Fork of a pinging base** | The fork does not inherit the watcher; its prompts hold the base's next ping back (`FR-03.5`, `FR-03.6`) |
 | **Forks or base prompts within the last 50 minutes** | The watcher keeps waiting; no ping (`FR-03.6`) |
@@ -148,7 +148,7 @@ flowchart TD
 | **R-03** | Which places can a plugin's status line draw in (above the prompt is known to work), and can it read this tool's records? | `FR-05` | `Open` (was feature 05 `R-03`) |
 | **R-04** | Is there a signal in documented hook input that a fork of the base sent a request, without reading internal files? | `FR-03.6` | `Answered` 2026-12-10: yes; the fork's first `UserPromptSubmit` prompt carries the app's fork note with the parent's host session ID, and `SessionStart` has `source: "resume"`. The note is app text, rechecked on each app version ([research](../../research/2026-12-10-desktop-fork-signal.md)) |
 | **R-05** | Does a desktop fork read the base when its model or effort is changed before its first message? | `FR-02.5` | `Answered` 2026-12-10: effort change reads the whole base (64,018); model change writes it all again (65,078, read 0) ([research](../../research/2026-12-10-desktop-fork-model-effort.md)) |
-| **R-06** | With the watcher's answer in its exit code, how many requests does a ping wake and a stop wake take? Does a watcher resume correctly after the Mac's sleep? | `FR-03.3`, `FR-03.7` | `Open`; measure before release (watcher itself measured 2026-12-11, [research](../../research/2026-12-11-desktop-background-watcher.md)) |
+| **R-06** | With the watcher's answer in its exit code, how many requests does a ping wake and a stop wake take? Does a watcher resume correctly after the Mac's sleep? | `FR-03.3`, `FR-03.7` | `Answered` 2026-12-11: ping 2, stop 1; the watcher survived a 7-minute sleep and pinged on waking ([research](../../research/2026-12-11-desktop-watcher-exit-code-and-sleep.md)). A sleep longer than the lifetime is not measured; `FR-03.7` says what the watcher does then |
 | **OQ-01** | Keep-warm costs one ping (about a tenth of a rewrite) per idle gap of 50 minutes, nothing on a busy day (§2.3). Recommended: accept, off by default, and show the estimate when the developer turns it on and in `status` | `FR-03`, `FR-04.4` | `Open`; owner |
 
 ---
@@ -159,7 +159,7 @@ Release gate (as feature 01 `FR-11`), on the released desktop app with the cheap
 1. Two forks of a `faber-base` base, each within the hour, read the base's whole prefix and write under 1K tokens (`R-01`).
 2. A base with keep-warm and no fork for 100 minutes is read in full by a fork after it; the stop wake happens once and no request follows it.
 3. With the 50-minute gap: a base whose fork sends a prompt every 30 minutes is not woken for two hours; the same base left idle is woken once per 50 minutes, each wake reading the whole base.
-4. A watcher interrupted by the Mac's sleep resumes or reports correctly in `status`.
+4. After a sleep shorter than the lifetime the watcher pings on waking; after a longer one it does not wake the base and `status` shows the lapse.
 
 Benchmark input: a `faber-base` base forked K times over a working day, with and without keep-warm, against K new sessions; total cost and the share read from cache.
 

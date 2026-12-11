@@ -41,6 +41,8 @@ last_updated: 2026-12-11
 | `AC-23` | `FR-03` | Edge Case | A session without the fork note is not counted as fork activity | `Draft` |
 | `AC-24` | `FR-03` | Edge Case | The command answers stop in a session whose ID is not the base's | `Draft` |
 | `AC-25` | `FR-03` | Happy Path | A prompt in the base holds the ping back | `Draft` |
+| `AC-26` | `FR-03` | Edge Case | After a short sleep the watcher pings at once | `Draft` |
+| `AC-27` | `FR-03` | Edge Case | After a sleep longer than the lifetime the watcher does not wake the base | `Draft` |
 
 ---
 
@@ -144,6 +146,16 @@ last_updated: 2026-12-11
 - **GIVEN:** a base with keep-warm whose watcher started at 14:00, and the developer sent a prompt in the base at 14:40
 - **WHEN:** the clock reaches 14:50
 - **THEN:** the watcher is still waiting, and it exits with ping at 15:30 if nothing else happens
+
+#### Scenario AC-26: After a short sleep the watcher pings at once
+- **GIVEN:** a base with keep-warm whose watcher started at 14:00, and the Mac asleep from 14:10 to 14:55
+- **WHEN:** the Mac wakes at 14:55
+- **THEN:** the watcher exits with the ping exit code within its first check, and a ping is recorded
+
+#### Scenario AC-27: After a sleep longer than the lifetime the watcher does not wake the base
+- **GIVEN:** a base with keep-warm until 18:00 whose watcher started at 12:00, and the Mac asleep from 12:10 to 13:30
+- **WHEN:** the Mac wakes at 13:30
+- **THEN:** the watcher records keep-warm as lapsed and does not exit, no request is sent by the base, and `faber-cache status` shows the lapse
 
 ### Group D: Status
 
