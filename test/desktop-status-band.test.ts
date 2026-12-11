@@ -45,6 +45,12 @@ function fakeHost(read: (p: string) => Promise<string>, session: { id?: string; 
   };
 }
 
+/** Records keep UTC; the band shows local HH:MM. */
+function localHHMM(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 function bandText(tree: unknown): string {
   const t = tree as { tag?: string; children?: unknown[] };
   assert.equal(t.tag, 'Text', 'the band is drawn as a Text element');
@@ -112,7 +118,7 @@ test('06 AC-17: the band shows likely warm after a ping with no later request', 
 
   assert.match(text, /likely warm \(50m left, not confirmed\)/);
   assert.match(text, /pings: 2/);
-  assert.match(text, /keep-warm until 18:00/);
+  assert.ok(text.includes(`keep-warm until ${localHHMM('2026-12-11T18:00:00.000Z')}`), text);
   assert.doesNotMatch(text, /read share/i, 'read share must be omitted when no request usage was reported');
 
   // A survey holds the band: the mod yields to it.
@@ -167,7 +173,7 @@ test('06 AC-18: the band in a fork past the likely-warm time shows unknown', asy
     { recordsPath: reg.file, now: () => now },
   );
 
-  assert.match(text, /faber-cache: unknown \| pings: 3 \| keep-warm until 18:00/);
+  assert.ok(text.includes(`faber-cache: unknown | pings: 3 | keep-warm until ${localHHMM('2026-12-11T18:00:00.000Z')}`), text);
   assert.doesNotMatch(text, /likely warm/i);
   assert.doesNotMatch(text, /expired/i);
 });

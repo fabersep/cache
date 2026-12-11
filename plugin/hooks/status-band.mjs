@@ -115,7 +115,11 @@ export function formatStatusBand({
   parts.push(`pings: ${pings}`);
 
   if (kw.enabled && kw.until) {
-    const hhmm = typeof kw.until === 'string' && kw.until.length >= 16 ? kw.until.slice(11, 16) : String(kw.until);
+    // Records keep UTC ISO times; the band shows the developer's local time.
+    const d = new Date(kw.until);
+    const hhmm = Number.isNaN(d.getTime())
+      ? String(kw.until)
+      : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     parts.push(`keep-warm until ${hhmm}`);
   }
 

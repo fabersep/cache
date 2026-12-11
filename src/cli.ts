@@ -77,6 +77,13 @@ export function parseTasks(content: string, file: string): string[] {
   return content.split('\n').map((t) => t.trim()).filter(Boolean);
 }
 
+/** A stored UTC time as the developer's local HH:MM; records keep the full UTC ISO time. */
+function localHHMM(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 function pct(x: number | null): string {
   return x === null ? '-' : `${Math.round(x * 1000) / 10}%`;
 }
@@ -148,7 +155,7 @@ async function main(argv: string[]): Promise<number> {
       if (s.printedWarning?.outdated) console.log(`warning: ${s.printedWarning.message}`);
       if (s.churnWarning) console.log(`warning: ${s.churnWarning.message}`);
       for (const k of s.systemPromptKeys) {
-        const span = k.firstRunAt && k.lastRunAt ? `, ${k.firstRunAt.slice(11, 16)}–${k.lastRunAt.slice(11, 16)}` : '';
+        const span = k.firstRunAt && k.lastRunAt ? `, ${localHHMM(k.firstRunAt)}–${localHHMM(k.lastRunAt)} local` : '';
         console.log(
           `${k.key === s.currentKey ? '*' : ' '} ${k.key}  system-prompt/${k.profile}  ${k.model}  claude ${k.engineVersion}  (${k.runCount} ${k.runCount === 1 ? 'run' : 'runs'}${span})`,
         );
@@ -164,8 +171,8 @@ async function main(argv: string[]): Promise<number> {
         if (k.likelyExpired) {
           console.log('  likely expired (next session writes the packet once)');
         } else if (k.likelyWarmUntil) {
-          const hhmm = k.likelyWarmUntil.slice(11, 16);
-          console.log(`  likely warm until ${hhmm} (${k.likelyWarmUntil}, not confirmed${k.loginScoped ? '' : '; not scoped to the login'})`);
+          const hhmm = localHHMM(k.likelyWarmUntil);
+          console.log(`  likely warm until ${hhmm} local (${k.likelyWarmUntil}, not confirmed${k.loginScoped ? '' : '; not scoped to the login'})`);
         }
         if (k.warmupCount > 0) {
           console.log(
@@ -191,8 +198,8 @@ async function main(argv: string[]): Promise<number> {
         );
         if (db.status === 'current') {
           if (db.warmState === 'likely-warm' && db.likelyWarmUntil) {
-            const hhmm = db.likelyWarmUntil.slice(11, 16);
-            console.log(`    likely warm until ${hhmm} (${db.likelyWarmUntil}, not confirmed)`);
+            const hhmm = localHHMM(db.likelyWarmUntil);
+            console.log(`    likely warm until ${hhmm} local (${db.likelyWarmUntil}, not confirmed)`);
           } else {
             console.log('    state: unknown (forks may have kept it warm)');
           }
@@ -247,7 +254,7 @@ async function main(argv: string[]): Promise<number> {
       } else if (!plan.enabled) {
         console.log(`keep-warm off for base ${plan.baseId}`);
       } else if (plan.cost) {
-        console.log(`keep-warm until ${plan.until} (estimated):`);
+        console.log(`keep-warm until ${plan.until ? localHHMM(plan.until) : '?'} local (${plan.until}) (estimated):`);
         console.log(
           `  one ping: ~${plan.cost.onePingEquivalents} input-token equivalents; idle span (${plan.cost.idleSpanPings} pings): ~${plan.cost.idleSpanEquivalents} (vs ~${plan.cost.rewriteEquivalents} to write the base again)`,
         );
