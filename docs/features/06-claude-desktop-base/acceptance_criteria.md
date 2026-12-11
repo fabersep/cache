@@ -43,6 +43,8 @@ last_updated: 2026-12-11
 | `AC-25` | `FR-03` | Happy Path | A prompt in the base holds the ping back | `Draft` |
 | `AC-26` | `FR-03` | Edge Case | After a short sleep the watcher pings at once | `Draft` |
 | `AC-27` | `FR-03` | Edge Case | After a sleep longer than the lifetime the watcher does not wake the base | `Draft` |
+| `AC-28` | `FR-03` | Happy Path | Keep-warm keeps an idle Mac awake until the end time by default | `Draft` |
+| `AC-29` | `FR-03` | Edge Case | With keep-awake off, no sleep hold is taken | `Draft` |
 
 ---
 
@@ -156,6 +158,16 @@ last_updated: 2026-12-11
 - **GIVEN:** a base with keep-warm until 18:00 whose watcher started at 12:00, and the Mac asleep from 12:10 to 13:30
 - **WHEN:** the Mac wakes at 13:30
 - **THEN:** the watcher records keep-warm as lapsed and does not exit, no request is sent by the base, and `faber-cache status` shows the lapse
+
+#### Scenario AC-28: Keep-warm keeps an idle Mac awake until the end time by default
+- **GIVEN:** a base on macOS with keep-warm until 18:00 and default settings
+- **WHEN:** the watcher is running at 14:00
+- **THEN:** an idle-sleep hold tied to the watcher's process is active, and it is gone after the watcher's stop at 18:00
+
+#### Scenario AC-29: With keep-awake off, no sleep hold is taken
+- **GIVEN:** the plugin's settings have `keepAwake: false`
+- **WHEN:** keep-warm is turned on
+- **THEN:** no sleep hold is taken, and the skill and `status` say the computer may sleep
 
 ### Group D: Status
 

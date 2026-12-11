@@ -2,7 +2,7 @@
 id: project.faber-cache.master-prd
 type: master_prd
 status: draft
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 
 # FaberSEP Cache (`@fabersep/cache`) — Master Product Requirements Document (PRD)
@@ -110,7 +110,7 @@ flowchart LR
 
 ## 6. Constraints & Operating Boundaries
 
-- **Runtime:** Node (same line as the other FaberSEP packages), macOS and Linux. Drives the engine CLIs as child processes; needs no engine SDK.
+- **Runtime:** Node (same line as the other FaberSEP packages), macOS and Linux. Drives the engine CLIs as child processes; needs no engine SDK. The desktop plugin (feature 06) follows the Claude desktop app, which runs on macOS and Windows: macOS first, Windows open.
 - **Accounts and money:** uses the developer's existing CLI logins and plans; needs no API key and starts no paid service. A cache write costs more than a normal input token (2x for a 1-hour Claude entry), so a base is built only when the expected uses reach the mode's break-even count.
 - **Privacy:** local only, no telemetry. Base sessions are normal engine sessions on the developer's machine. The packet must hold no secrets; the hygiene scan of `@fabersep/memory` is reused on packet files.
 - **Per host, per account:** the engines' caches are per account, but sessions to fork live on the host that made them; the registry is host-local.
