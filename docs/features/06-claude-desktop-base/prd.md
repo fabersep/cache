@@ -1,0 +1,186 @@
+---
+id: feature.claude-desktop-base.prd
+type: prd
+feature: claude-desktop-base
+status: approved
+last_updated: 2026-12-11
+---
+
+# Claude Desktop Base Plugin — Product Requirements Document (PRD)
+
+> **Purpose:** how a developer gets FaberSEP Cache's saving in the Claude desktop app: a separate Claude plugin with the `faber-base` skill (a morning base session that holds the packet), an optional keep-warm until a chosen time, and a status line. The plugin calls the same `faber-cache` commands as the terminal; packet, records and `status` are [feature 05](../05-claude-usage/prd.md)'s. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [../../research/README.md](../../research/README.md) (findings ledger), especially the desktop morning base tests and the desktop fork check of 2026-12-09.
+>
+> **Origin (2026-12-10):** split out of feature 05, whose `FR-05`, `FR-07`, desktop parts of `FR-04` and `FR-06`, research gates `R-01` to `R-03` and their scenarios moved here. The owner removed master PRD `NG-01` and `NG-02` the same day.
+
+---
+
+## 1. Capability Scope Matrix
+
+| Capability | Target Release | Priority | Primary User / Caller | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **Desktop plugin** (separate Claude plugin, calls `faber-cache`) | `v0.5` | `P0` | Developer in the desktop app | `Draft` |
+| **`faber-base` skill**: morning base that loads the packet | `v0.5` | `P0` | Developer in the desktop app | `Draft`; `R-01` answered 2026-12-10 |
+| **Keep-warm** until a time the developer chooses (background watcher) | `v0.5` | `P0` | Developer in the desktop app | `Draft`; `R-02` answered 2026-12-10, watcher measured 2026-12-11 |
+| **Base in `faber-cache status`** (pings, likely warm until, cost) | `v0.5` | `P0` | Developer | `Draft` |
+| **Status line** above the prompt | `v0.5` | `P1` | Developer in the desktop app | `Draft`; research gate `R-03` |
+| **Fork activity** recorded by a plugin hook; holds pings back and shows in status | `v0.5` | `P1` | Developer in the desktop app | `Draft`; `R-04` answered 2026-12-10 |
+
+---
+
+## 2. Problem Statement & Value
+
+### 2.1 Problem
+Measured on 2026-12-09 (findings ledger):
+- The desktop app takes no addition to its system prompt, and a base built in the CLI does not carry over: the first app message on an adopted CLI session read 0 and wrote 89K tokens.
+- A **new** desktop session (not a fork) reads only the app's shared head (about 20K tokens of system prompt and tools) that another session wrote. It does not start from a base and does not read the packet a base loaded, even in the same project. A packet added by a hook in each new session is a message, and is written again in every session like `CLAUDE.md`.
+- The app's own **Fork** action reads the parent's whole prefix from cache (78K read, under 700 written per fork), and a fork inside the hour refreshes the parent: a fork 106 minutes after the base, 51 minutes after an earlier fork, still read the whole base with no ping. A lone fork 122 minutes after the base wrote it again (58K).
+- A skill can start a recurring job (`CronCreate`) with a clock stop, but every run of it reads the whole base, so it pings even when forks keep the base warm. A background command started by the skill waits outside the model and wakes the base only when it exits (measured 2026-12-11).
+
+So in the desktop app the saving comes only through a base that the developer forks by hand.
+
+### 2.2 Expected Outcome
+- In the morning the developer runs `faber-base` once in a new session in the project folder. That session is the project's base.
+- Each task starts with the app's Fork action on the base. Forks read the base from cache, and keep it warm while the developer works.
+- When the developer expects gaps of over an hour (lunch, meetings), keep-warm pings the base until a stop time they chose, and then stops by itself.
+- `faber-cache status` and the status line show the base, pings, "likely warm until" (not confirmed) and what keep-warm cost against one rewrite.
+
+### 2.3 Rough cost of keep-warm (for the owner's decision, `OQ-01`)
+For a base of about 85K tokens (desktop head about 47K plus a 37K packet), one ping is two requests that each read the base, writing about 800 tokens in total (measured 2026-12-11, answer in the exit code). On Claude Opus 5.5 prices (input $4, 1-hour cache write $8, cache read $0.20, output $20 per million tokens):
+
+| Item | Cost |
+| :--- | ---: |
+| One ping (2 × 85K read, about 800 written, short replies) | about $0.04 |
+| A busy day, forks or base work at least every 50 minutes | no ping |
+| A fully idle day, 09:00 to 18:00 (about 11 pings) | about $0.45 |
+| One rewrite of an expired base (about 65K beyond the shared head, at the 1-hour write price) | about $0.52 |
+
+The watcher pings only after 50 minutes with no prompt in the base or its forks, so a ping is spent only on a real gap, and one ping costs about a tenth of a rewrite. Keep-warm pays when a gap of over an hour is followed by a fork; it costs nothing on a busy day. Sonnet 5.5 halves every row. On a subscription plan the same ratios apply to the usage limit.
+
+---
+
+## 3. Explicit Non-Goals
+
+- **NG-01:** the plugin never changes the app's system prompt and never starts or forks a desktop session from outside the app; the developer uses the app's own Fork action.
+- **NG-02:** no route for new (non-fork) desktop sessions: they do not start from the base, and nothing this plugin can add to them is read from cache.
+- **NG-03:** no daemon or timer outside the session; the only keep-warm is the watcher the skill starts as a background command of the base, with a stop time the developer chose.
+- **NG-04:** the product never reads the desktop app's or Claude Code's internal files (session files included), as feature 05 `NG-06`.
+- **NG-05:** the plugin holds no packet logic of its own; it calls `faber-cache`.
+
+---
+
+## 4. Functional Requirements
+
+### FR-01: Plugin
+1. The desktop side ships as a separate Claude plugin, apart from the npm package `@fabersep/cache`. It holds the `faber-base` skill and the optional status line, and calls `faber-cache` commands for everything else.
+2. When `faber-cache` is not installed or too old for the plugin, the skill says so with the install command and records nothing.
+3. Removing the plugin removes the skill and the line; records in the cache home stay.
+
+### FR-02: Morning base
+1. When the developer runs `faber-base` in a new desktop session in a project folder, the session runs one `faber-cache` command that renders the desktop packet into files that each fit one `Read` call, records a base (project, model, start time, packet hash, a base ID, the session ID and the app's host session ID, both from the command's environment; the model as the plugin's `SessionStart` hook reports it, `R-08`) and prints only the list of files; the skill then reads each file with `Read`, so the packet becomes part of the session. A single large command output does not: Claude Code replaces it with a short preview and a file path (`R-01`, measured 2026-12-10). The record says the base was started, not that its prefix was cached.
+2. The skill then says, in one line, how to use the base: fork it for each task; a fork inside the hour also keeps it warm; a new session without Fork does not use it.
+3. A second `faber-base` for the same project and model starts a new base that replaces the older one: `status` shows the newer one as current, and the older base's watcher, at its next check, sees that it was replaced, records "replaced", releases its sleep hold and stays idle without exiting, so the replaced base is not woken. Bases of the same project on different models are separate (`FR-02.5`).
+4. The desktop packet is feature 05's packet (`FR-01`) without the files the app already loads into every session by itself (the entry files `CLAUDE.md` and `AGENTS.md` with their imports, and a memory index they import). The app cannot exclude them per session, so they are already in the base's first message; sending them again would only make the base, and every fork's read, larger. For a FaberSEP project the desktop packet is therefore master PRD and architecture. The skill's output lists which files came from the app and which from the packet.
+5. A base serves one model (`R-05`, measured 2026-12-10 on Haiku 5.5): a fork with another effort read the whole base, a fork switched to another model writes the whole base again at that model's price. The base records its model; for forks on two models (for example Opus and Sonnet) the developer starts one base per model, and `status` lists them apart. The skill's usage line says to keep a fork on the base's model and its effort; the docs say some models keep one cache per effort, so an effort change is only free where it was measured (Haiku 5.5 so far).
+
+### FR-03: Keep-warm
+1. The skill asks whether to keep the base warm and until what time; it suggests the end of the working day, shows the estimated cost of one ping and of a day of idle stretches against one rewrite (`FR-04.4`), accepts "no", and refuses a time that has passed.
+2. With keep-warm on, the skill starts a **watcher** as a background command of the base session (`run_in_background`). The watcher is a `faber-cache` command that waits outside the model: it costs no request while it waits. It exits with "ping" when neither the base nor a fork of it sent a prompt for 50 minutes, and with "stop" at the end time. Its exit wakes the base (measured 2026-12-11, [research](../../research/2026-12-11-desktop-background-watcher.md)); that wake is the ping. On "ping" the base starts the watcher again; on "stop" it starts nothing.
+3. The watcher's answer is its exit code (0 ping, 3 stop); the notification that wakes the base carries it, so the base does not read the watcher's output. Any other exit (a crash, a kill, an error) is a failure: the base does not start the watcher again; it runs one `faber-cache` command that records the failure (the wake's only extra request) and replies that keep-warm stopped with an error. If that record is missed (the app closed first), the stale heartbeat below shows the same state. The watcher records a heartbeat while it waits; `status` shows keep-warm as running only while the heartbeat is fresh, otherwise as "stopped (no watcher)", which also covers a closed app. Measured 2026-12-11: a ping wake is 2 requests (restart the watcher, reply) and a stop wake 1 ([research](../../research/2026-12-11-desktop-watcher-exit-code-and-sleep.md)).
+4. A wake is not free: each request reads the whole base, and a ping wake writes about 800 tokens to the base (measured 2026-12-11). `status` uses the measured counts.
+5. The watcher and every `faber-cache` command tell the base from a fork by the session ID in their environment (`CLAUDE_CODE_SESSION_ID`), which the skill records for the base. Forks do not inherit the watcher (measured 2026-12-11); a watcher started in a session that is not the base exits with "stop" at once.
+6. The plugin's `UserPromptSubmit` hook records activity: each prompt of the base, and each prompt of a fork of the base (a session whose first prompt carries the app's fork note naming the base's host session ID). The watcher counts the 50 minutes from the latest of its own start and these records, so forks and work in the base hold the ping back. A missing or changed fork note means fork activity "unknown": forks are not counted, and the base pings after 50 idle minutes as if no fork had run.
+7. Closing the app ends the watcher. The Mac's sleep pauses it; on waking it applies the same checks as while waiting, in this order: (a) if the base was last read one lifetime ago or more, the cache is already gone and a wake would only write it again, so it records keep-warm as lapsed and does not wake the base; (b) at or after the end time it exits with "stop"; (c) if there was no base or fork prompt for 50 minutes or more, it exits with "ping" at once (measured 2026-12-11 with a 7-minute sleep); (d) otherwise it keeps waiting. After a lapse it waits, without exiting, for the next base or fork prompt (which writes the base again anyway) and then resumes. Any exit of a background command wakes the base, so a lapsed watcher never exits: at the end time it records keep-warm as ended and stays idle until the session closes, and the lapse costs no request. `status` shows the lapse.
+8. **Keep awake (default on, owner 2026-12-11):** while keep-warm runs, the watcher keeps the computer from sleeping when idle, until the end time or until the watcher ends, because nothing runs during sleep and the cache lapses after one lifetime. On macOS it starts `caffeinate -i` tied to its own process, so the hold ends with the watcher. It releases the hold when it records a lapse (the cache is gone, so staying awake saves nothing) and takes it again when keep-warm resumes; it never holds sleep past the end time. A setting turns it off (`keepAwake: false` in the plugin's settings); the skill says, when keep-warm is turned on, that the computer stays awake until the end time and how to turn that off. It does not stop a sleep the developer asks for or a closed laptop lid; after such a sleep `FR-03.7` applies. `status` shows whether the hold is on.
+9. Platforms: the desktop app runs on macOS and Windows and has no Linux version, so this feature targets macOS in `v0.5`. On Windows (`OQ-02`) the watcher would hold sleep through the system's documented "system required" execution state; until that is built and checked, keep-awake on Windows is shown as not available and `FR-03.7` applies.
+
+### FR-04: Base in status
+1. `faber-cache status --project <p>` shows each desktop base: started, keep-warm until, ping attempts so far, the stop if it happened, the last recorded base prompt and fork prompt (`FR-03.6`), a lapse if one was recorded (`FR-03.7`), whether the keep-awake hold is on (`FR-03.8`), the watcher state (`FR-03.3`), and "likely warm until" one lifetime after the latest of the last recorded attempt (pings and the stop wake both read the base), the last base prompt and the last fork prompt, marked as not confirmed (an attempt is recorded before the model's request, which may fail).
+2. After that time the base's state is "unknown", not "expired": forks read inside the app without this tool and may have kept it warm.
+3. A base whose packet changed after the base was started is shown as stale, with the advice to start a new base.
+4. It shows the cost of pings and stops against writing the base again, with the base model's own price ratios (Claude Opus 5.5: cache read 0.05 of input, as in §2.3); the weights of feature 01 `FR-09.6` (cache read 0.1) are the fallback when the model's prices are unknown. Requests whose token counts are not reported to this tool are estimated from the base size (the packet plus the measured desktop head, about 47K tokens, as in §2.3) and the measured requests per ping and stop (`FR-03.3`, `FR-03.4`), and marked as estimated.
+
+### FR-05: Status line
+1. The plugin's optional line shows, in a base or fork: the base's state, minutes to the end of its lifetime, ping attempts so far, keep-warm end time, and the last request's cache read share (read against read, write and input of that request, as the session reports it).
+2. The state is "likely warm until" one lifetime after the later of the session's own last request and the base's last recorded attempt, marked not confirmed, then "unknown". The line never claims a confirmed warm base; the read and write numbers are shown as reported.
+3. It only displays; it changes no prompt, tool or context. Where it can be drawn (above the prompt is known to work) and whether it can read this tool's records is research gate `R-03`. When the records cannot be read, it shows only the session's own numbers.
+
+---
+
+## 5. Primary User / Execution Flow
+
+```mermaid
+flowchart TD
+    A["Morning: new desktop session in the project"] --> B["/faber-base: packet loaded, base recorded"]
+    B --> C{"Keep warm?"}
+    C -->|"Yes, until 18:00"| D["Watcher in the background of the base: wakes it after 50 min with no base or fork prompt, stops at the end time"]
+    C -->|No| E["No watcher"]
+    D --> F["Each task: Fork the base"]
+    E --> F
+    F --> G["Fork reads the whole base, writes only its own part, refreshes the base"]
+    G --> H["faber-cache status and the status line: pings, likely warm until, cost"]
+```
+
+---
+
+## 6. Edge Cases & Failure Modes
+
+| Condition | Expected System Response |
+| :--- | :--- |
+| **`faber-cache` not installed** | The skill names the install command and records nothing |
+| **Base not used or pinged for over an hour** | Shown as "unknown" after the likely-warm time, since unseen forks may have refreshed it; if it did expire, the next fork writes the base again (measured: 58K at 122 minutes) |
+| **Base load or a ping interrupted after the command recorded it** | The record stays an unconfirmed attempt; `status` never presents it as a confirmed cache event |
+| **Mac asleep or app closed during keep-warm** | Closing the app ends the watcher; `status` shows "stopped (no watcher)" once its heartbeat is stale. After a sleep the watcher applies its checks at once: ping if 50 idle minutes passed; after a sleep longer than the lifetime it records a lapse, releases the sleep hold, does not wake the base, and resumes at the next base or fork prompt (`FR-03.7`) |
+| **Idle computer during keep-warm** | Kept awake by default until the end time (`FR-03.8`); with `keepAwake: false` it may sleep, and `FR-03.7` applies |
+| **Laptop lid closed during keep-warm** | The computer sleeps despite the hold; `FR-03.7` applies |
+| **Watcher exits with an unexpected code or is killed** | The base does not restart it; the wake reply says keep-warm stopped with an error; `status` shows the failure (`FR-03.3`) |
+| **Second base for the same project and model** | The newer base is current; the older watcher records "replaced" at its next check and stays idle without waking its base (`FR-02.3`) |
+| **Sleep ends after the end time** | If the base was read within one lifetime, the watcher stops (one stop wake); otherwise it records a lapse and the end, and stays idle without waking the base (`FR-03.7`) |
+| **Keep-warm end time already passed when asked** | The skill refuses the time and asks again |
+| **Fork of a pinging base** | The fork does not inherit the watcher; its prompts hold the base's next ping back (`FR-03.5`, `FR-03.6`) |
+| **Forks or base prompts within the last 50 minutes** | The watcher keeps waiting; no ping (`FR-03.6`) |
+| **Fork note missing or worded differently after an app update** | Forks are not counted; the base pings after 50 idle minutes (`FR-03.6`) |
+| **New session opened without Fork** | Not a base user: it reads only the app's shared head; the skill's usage line says so |
+| **Fork switched to another model** | Writes the whole base again at that model's price (`R-05`, measured); one base per model avoids it |
+| **Fork with another effort** | Reads the whole base on Haiku 5.5 (`R-05`, measured); other models not measured |
+| **Packet file edited during the day** | The base keeps its copy and is shown as stale; a new `faber-base` writes the new packet once |
+
+---
+
+## 7. Open Questions & Dependencies
+
+| ID | Question / Dependency | Impact | Status |
+| :--- | :--- | :--- | :--- |
+| **R-01** | Does a base loaded through one command output give forks the whole base from cache? | `FR-02.1` | `Answered` 2026-12-10: no for a large output (97.9 KB became a 2.2 KB preview); load by `Read` calls instead. Forks of the base read its whole prefix ([research](../../research/2026-12-10-desktop-base-load-and-ping-cost.md)) |
+| **R-02** | Can the keep-warm command tell a fork from the base? How many model requests does a ping, a stop and a fork stop take? | `FR-03.2`-`FR-03.5` | `Answered` 2026-12-10: yes by `CLAUDE_CODE_SESSION_ID`; ping 2 requests, stop 3; forks did not inherit the job in this run ([research](../../research/2026-12-10-desktop-base-load-and-ping-cost.md)) |
+| **R-03** | Which places can a plugin's status line draw in (above the prompt is known to work), and can it read this tool's records? | `FR-05` | `Open` (was feature 05 `R-03`) |
+| **R-04** | Is there a signal in documented hook input that a fork of the base sent a request, without reading internal files? | `FR-03.6` | `Answered` 2026-12-10: yes; the fork's first `UserPromptSubmit` prompt carries the app's fork note with the parent's host session ID, and `SessionStart` has `source: "resume"`. The note is app text, rechecked on each app version ([research](../../research/2026-12-10-desktop-fork-signal.md)) |
+| **R-05** | Does a desktop fork read the base when its model or effort is changed before its first message? | `FR-02.5` | `Answered` 2026-12-10: effort change reads the whole base (64,018); model change writes it all again (65,078, read 0) ([research](../../research/2026-12-10-desktop-fork-model-effort.md)) |
+| **R-06** | With the watcher's answer in its exit code, how many requests does a ping wake and a stop wake take? Does a watcher resume correctly after the Mac's sleep? | `FR-03.3`, `FR-03.7` | `Answered` 2026-12-11: ping 2, stop 1; the watcher survived a 7-minute sleep and pinged on waking ([research](../../research/2026-12-11-desktop-watcher-exit-code-and-sleep.md)). A sleep longer than the lifetime is not measured; `FR-03.7` says what the watcher does then |
+| **R-07** | Does `caffeinate -i` tied to the watcher keep a Mac awake for over an hour of idle time, release the hold when the watcher ends, and keep the base warm across that hour? | `FR-03.8` | `Open`; measure before release |
+| **R-08** | Does the `SessionStart` hook input in the desktop app name the session's model, so the base records it without reading session files? | `FR-02.1`, `FR-02.5` | `Open`; measure before build. Fallback: the skill passes the model it runs on, and `status` marks the model as reported by the session |
+| **OQ-01** | Keep-warm costs one ping (about a tenth of a rewrite) per idle gap of 50 minutes, nothing on a busy day (§2.3). Recommended: accept, off by default, and show the estimate when the developer turns it on and in `status` | `FR-03`, `FR-04.4` | `Closed` (owner, 2026-12-11): accepted as recommended; keep-warm is offered by the skill, not on by default, with the estimate shown first and in `status` |
+| **OQ-02** | Windows support for the plugin (keep-awake through the Windows execution-state API, background command behavior on Windows). Recommended: after `v0.5` on macOS | `FR-03.9` | `Closed` (owner, 2026-12-11): as recommended, `v0.5` targets macOS; Windows comes later |
+
+---
+
+## 8. What is measured to prove it (release gate and benchmark input)
+
+Release gate (as feature 01 `FR-11`), on the released desktop app with the cheapest model:
+1. Two forks of a `faber-base` base, each within the hour, read the base's whole prefix and write under 1K tokens (`R-01`).
+2. A base with keep-warm and no fork for 100 minutes is read in full by a fork after it; the stop wake happens once and no request follows it.
+3. With the 50-minute gap: a base whose fork sends a prompt every 30 minutes is not woken for two hours; the same base left idle is woken once per 50 minutes, each wake reading the whole base.
+4. After a sleep shorter than the lifetime the watcher pings on waking; after a longer one it does not wake the base and `status` shows the lapse.
+
+Benchmark input: a `faber-base` base forked K times over a working day, with and without keep-warm, against K new sessions; total cost and the share read from cache.
+
+---
+
+## 9. Review & Approval Record
+
+> One row per event, appended at the end, never rewritten. **Kind:** `discussion`, `waiver` or `approval`. Rules: `rules/documentation-rules.md` §6.
+
+| Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-10 | waiver | whole spec (content moved from feature 05, reviewed 2026-12-09) | claude-opus-5-5 | — | owner: no further review round needed | private |
+| 2026-12-11 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
+| 2026-12-11 | approval | whole spec | — | — | approved by the owner, with the recommended answers to `OQ-01` and `OQ-02` | private |
