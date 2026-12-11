@@ -32,6 +32,7 @@ import { isModeVerified, modePolicy } from './measured.js';
 import { Packet, baseMessage, buildPacket, packetInFront, renderPacket } from './packet.js';
 import { appendRecord, ChurnWarning, computePacketChurn, readPacketRecords, readRecords, RecordKind, RunRecord, Usage } from './records.js';
 import { BaseEntry, Registry } from './registry.js';
+import { DesktopBaseRecord, DesktopBaseRegistry } from './desktop-base.js';
 import { developerExportsTelemetry, startTelemetryReceiver, TelemetryReceiver } from './telemetry.js';
 
 export const ENGINES = ['claude', 'agy', 'codex'] as const;
@@ -854,6 +855,11 @@ export interface SystemPromptKeyStatus {
   packetRewriteEquivalents: number;
 }
 
+export interface DesktopBaseStatus extends DesktopBaseRecord {
+  /** True when the project's current packet hash differs from the base's recorded packet hash (feature 06 FR-04.3). */
+  stale: boolean;
+}
+
 export interface ProjectStatus {
   project: string;
   route: Route | 'prefix';
@@ -865,6 +871,7 @@ export interface ProjectStatus {
   printedWarning: PrintedCommandWarning | null;
   churnWarning: ChurnWarning | null;
   systemPromptKeys: SystemPromptKeyStatus[];
+  desktopBases: DesktopBaseStatus[];
   rows: StatusRow[];
 }
 
@@ -1034,9 +1041,13 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
     };
   });
 
+  const desktopBases: DesktopBaseStatus[] = new DesktopBaseRegistry(ctx.home)
+    .forProject(p.projectDir)
+    .map((b) => ({ ...b, stale: b.packetHash !== p.packet.hash }));
+
   const loginScoped = p.systemPromptKeyParts?.login != null;
   const churnWarning = computePacketChurn(ctx.home, p.projectDir, ctx.now());
-  const hasRecords = systemPromptKeys.length > 0 || rows.length > 0;
+  const hasRecords = systemPromptKeys.length > 0 || rows.length > 0 || desktopBases.length > 0;
   const unseenSessionsNote = 'sessions not started by this tool are not counted';
   return {
     project: p.projectDir,
@@ -1049,6 +1060,7 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
     printedWarning,
     churnWarning,
     systemPromptKeys,
+    desktopBases,
     rows,
   };
 }

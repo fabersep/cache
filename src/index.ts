@@ -12,4 +12,20 @@ export { agyStatus, agyVersion } from './engines/agy.js';
 export { readPacketRecords, recordPacketRender, computePacketChurn, computeAllPacketChurn } from './records.js';
 export type { RunRecord, Usage, PacketRecord, ChurnWarning, ChurnFileCount } from './records.js';
 export type { BaseEntry, PrintedOpenRecord } from './registry.js';
+export {
+  buildDesktopPacket,
+  chunkTextForRead,
+  DesktopBaseRegistry,
+  MAX_DESKTOP_CHUNK_BYTES,
+  MAX_DESKTOP_CHUNK_LINES,
+  renderDesktopPacket,
+  startDesktopBase,
+} from './desktop-base.js';
+export type {
+  DesktopBaseRecord,
+  DesktopModelSource,
+  DesktopPacket,
+  StartDesktopBaseRequest,
+  StartDesktopBaseResult,
+} from './desktop-base.js';
 export { McpServer, MCP_TOOLS } from './mcp.js';

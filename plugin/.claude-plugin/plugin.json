@@ -1,0 +1,9 @@
+{
+  "name": "faber-cache-desktop",
+  "version": "0.1.0",
+  "description": "Claude desktop morning base plugin for FaberSEP Cache (faber-base skill).",
+  "author": {
+    "name": "FaberSEP"
+  },
+  "license": "MIT"
+}

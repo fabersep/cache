@@ -2,7 +2,7 @@
 id: architecture
 type: architecture
 status: draft
-last_updated: 2026-11-29
+last_updated: 2026-12-11
 ---
 
 # FaberSEP Cache — Architecture
@@ -44,7 +44,8 @@ It drives the engines' own CLIs under the developer's existing logins; it never 
 | `src/core.ts` | `runTask`, `runTasks` (fan-out), `warm`, `openCommand`/`open`, `status` | `FR-02`–`FR-06` |
 | `src/stats.ts`, `src/doctor.ts` | Read the records; engines installed and logged in, measured modes, what differs for a flagged miss | `FR-09.3`, `FR-09.4`, `FR-12.5` |
 | `src/mcp.ts` | Four tools over stdio; depth marker, read-only profile, task, turn and time limits, children stopped on timeout or disconnect | `FR-08` |
-| `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `stats`, `doctor`, `mcp` | `FR-12` |
+| `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `desktop-base`, `stats`, `doctor`, `mcp` | `FR-12` |
+| `plugin/` | Separate Claude desktop plugin (`faber-base` skill); calls `faber-cache` commands and keeps no packet logic of its own | feature 06 `FR-01`, `FR-02` |
 
 ## 3. Data on disk
 

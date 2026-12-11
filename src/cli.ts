@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
+import { startDesktopBase } from './desktop-base.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
@@ -23,6 +24,7 @@ Usage (--project defaults to the current folder):
   faber-cache run [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
   faber-cache open [--project <dir>] [--route system-prompt|fork] [--engine e] [--model m] [--print]
+  faber-cache desktop-base [--project <dir>] [--model m] [--json]
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
   faber-cache doctor [--json]
   faber-cache context [--engine claude|agy] [--scope user|project|local] [--surface all|cli|desktop]
@@ -168,12 +170,37 @@ async function main(argv: string[]): Promise<number> {
         console.log('likely-warm time: not scoped to the login');
       }
       if (!s.hasRecords) console.log('no record yet');
+      for (const db of s.desktopBases) {
+        const marker = db.status === 'current' ? '*' : ' ';
+        const modelLabel = db.modelSource === 'session' ? `${db.model} (reported by session)` : db.model;
+        const stateLabel =
+          db.status === 'replaced'
+            ? `replaced${db.replacedAt ? ` at ${db.replacedAt}` : ''}`
+            : 'current, started (not confirmed)';
+        const staleLabel = db.status === 'current' && db.stale ? '  [stale: packet changed, start a new base]' : '';
+        console.log(
+          `${marker} ${db.id}  desktop-base  ${modelLabel}  packet ${db.packetHash}  started ${db.startedAt}  [${stateLabel}]${staleLabel}`,
+        );
+      }
       for (const r of s.rows) {
         console.log(
           `${r.current ? '*' : ' '} ${r.key}  ${r.mode}/${r.profile}  ${r.model}  ${r.engine} ${r.engineVersion}  ${r.fresh ? 'fresh' : 'expired'}  uses ${r.uses}  read ${r.lastReadMinAgo} min ago${r.warm ? '  warm' : ''}`,
         );
       }
       console.log(`note: ${s.unseenSessionsNote}`);
+      return 0;
+    }
+    case 'desktop-base': {
+      const res = startDesktopBase(ctx.home, ctx.config, {
+        project: req.project,
+        model: values.model,
+        now: ctx.now(),
+      });
+      if (values.json) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        for (const f of res.chunkFiles) console.log(f);
+      }
       return 0;
     }
     case 'warm': {
