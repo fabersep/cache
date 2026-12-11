@@ -37,7 +37,7 @@ last_updated: 2026-12-11
 | `AC-19` | `FR-03` | Happy Path | Turning keep-warm on shows the estimated cost first | `Draft` |
 | `AC-20` | `FR-02` | Edge Case | A new session without Fork does not read the base (manual measurement) | `Draft` |
 | `AC-21` | `FR-02` | Edge Case | The desktop packet leaves out the files the app already loads | `Draft` |
-| `AC-22` | `FR-03`, `FR-04` | Happy Path | A fork's prompt holds the ping back and shows in status | `Draft` |
+| `AC-22` | `FR-03`, `FR-04` | Happy Path | A fork's first prompt holds the ping back and shows in status | `Draft` |
 | `AC-23` | `FR-03` | Edge Case | A session without the fork note is not counted as fork activity | `Draft` |
 | `AC-24` | `FR-03` | Edge Case | A watcher started outside the base exits with stop at once | `Draft` |
 | `AC-25` | `FR-03` | Happy Path | A prompt in the base holds the ping back | `Draft` |
@@ -58,6 +58,9 @@ last_updated: 2026-12-11
 | `AC-40` | `FR-03` | Edge Case | A sleep that ends after the end time stops keep-warm | `Draft` |
 | `AC-41` | `FR-03` | Edge Case | A sleep longer than the lifetime that ends after the end time wakes nothing | `Draft` |
 | `AC-42` | `FR-05` | Error Handling | The band without readable records shows only the session's own numbers | `Draft` |
+| `AC-43` | `FR-03` | Edge Case | Later prompts in an existing fork do not hold the ping back | `Draft` |
+| `AC-44` | `FR-03` | Happy Path | A new end time reaches a running watcher | `Draft` |
+| `AC-45` | `FR-05` | Happy Path | The band redraws once a minute | `Draft` |
 
 ---
 
@@ -142,8 +145,8 @@ last_updated: 2026-12-11
 - **WHEN:** the developer answers 18:00 as the end time
 - **THEN:** before the watcher is started, the skill shows the estimated cost of one ping and of a fully idle span up to 18:00, next to the cost of writing the base again, marked as estimated
 
-#### Scenario AC-22: A fork's prompt holds the ping back and shows in status
-- **GIVEN:** a base with keep-warm until 18:00 whose watcher started at 14:00, and the hook recorded a prompt from a fork of that base at 14:30
+#### Scenario AC-22: A fork's first prompt holds the ping back and shows in status
+- **GIVEN:** a base with keep-warm until 18:00 whose watcher started at 14:00, and the hook recorded the first prompt of a new fork of that base at 14:30
 - **WHEN:** the clock reaches 14:50, and the developer runs `faber-cache status`
 - **THEN:** the watcher is still waiting (no ping), and status shows the fork's prompt at 14:30 and "likely warm until 15:30" marked not confirmed
 
@@ -195,7 +198,7 @@ last_updated: 2026-12-11
 #### Scenario AC-32: The skill gives the one-line usage of the base
 - **GIVEN:** the skill has loaded the packet
 - **WHEN:** it finishes the load
-- **THEN:** it prints one line saying to fork the base for each task, that a fork inside the hour keeps it warm, and that a new session without Fork does not use it
+- **THEN:** it prints one line saying to fork the base for each task, that a new fork inside the hour keeps it warm, and that a new session without Fork does not use it
 
 #### Scenario AC-33: A second base for the same project and model replaces the first and stops its watcher
 - **GIVEN:** a base on one model with keep-warm until 18:00 whose watcher is waiting
@@ -209,7 +212,7 @@ last_updated: 2026-12-11
 
 #### Scenario AC-35: After a lapse, a fork prompt resumes keep-warm
 - **GIVEN:** a base whose keep-warm until 18:00 was recorded as lapsed at 13:30
-- **WHEN:** a fork of the base sends a prompt at 14:00 and nothing else happens
+- **WHEN:** a new fork of the base sends its first prompt at 14:00 and nothing else happens
 - **THEN:** keep-warm is recorded as resumed at 14:00, and the watcher exits with the ping exit code at 14:50
 
 #### Scenario AC-36: A lapse releases the sleep hold
@@ -291,3 +294,17 @@ last_updated: 2026-12-11
 - **WHEN:** the band is drawn
 - **THEN:** it says the records are not available and shows only what the session reports, with no base state, pings or end time
 
+#### Scenario AC-43: Later prompts in an existing fork do not hold the ping back
+- **GIVEN:** a base with keep-warm until 18:00 whose watcher started at 14:00, and a fork of the base whose first prompt was at 14:05
+- **WHEN:** the fork sends more prompts at 14:30 and 14:50 and the clock reaches 14:55
+- **THEN:** status shows the fork's last prompt at 14:50, and the watcher exits with the ping exit code at 14:55 (50 minutes after the fork's first prompt)
+
+#### Scenario AC-44: A new end time reaches a running watcher
+- **GIVEN:** a base with keep-warm until 18:00 and a watcher waiting since 14:00
+- **WHEN:** the keep-warm plan is changed to 18:30 at 15:00 and the base stays busy until then
+- **THEN:** the watcher does not stop at 18:00, and exits with the stop exit code at 18:30
+
+#### Scenario AC-45: The band redraws once a minute
+- **GIVEN:** the plugin's status band is on in a base with no request for 10 minutes
+- **WHEN:** a minute passes with no event in the session
+- **THEN:** the band is drawn again and its minutes left are one less

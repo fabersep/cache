@@ -213,6 +213,7 @@ async function main(argv: string[]): Promise<number> {
             );
           }
           if (db.lastBasePromptAt) console.log(`    last base prompt: ${db.lastBasePromptAt}`);
+          if (db.lastForkStartAt) console.log(`    last new fork: ${db.lastForkStartAt}`);
           if (db.lastForkPromptAt) console.log(`    last fork prompt: ${db.lastForkPromptAt}`);
           if (db.costEstimate.recordedPings > 0 || db.costEstimate.recordedStops > 0) {
             console.log(
