@@ -2,7 +2,7 @@
 id: project.faber-cache.research.desktop-fork-model-effort
 type: research
 status: verified
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 
 # Desktop app: does a fork read its base after a model or effort change? (2026-12-10)
@@ -26,5 +26,5 @@ last_updated: 2026-12-10
 
 ## 2. What this means
 
-1. One desktop base serves one model at any effort. Forks that should run on two models (for example Opus and Sonnet) need one base per model; switching a fork's model costs one full write of the base on the new model (here about $0.26 on Sonnet 5.5 for 65K tokens at the 1-hour write price).
+1. One desktop base serves one model; on Haiku 5.5 an effort change kept the cache (one run; the docs say some models keep one cache per effort, so other models need their own check). Forks that should run on two models (for example Opus and Sonnet) need one base per model; switching a fork's model costs one full write of the base on the new model (here about $0.26 on Sonnet 5.5 for 65K tokens at the 1-hour write price).
 2. For feature 05 (`R-05`, CLI): this suggests effort is not part of the cache key; the CLI was not measured.

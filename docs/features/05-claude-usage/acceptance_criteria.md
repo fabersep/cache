@@ -3,7 +3,7 @@ id: feature.claude-usage.acceptance_criteria
 type: acceptance_criteria
 feature: claude-usage
 status: draft
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 
 # Claude Code Usage and Integration — Acceptance Criteria (BDD)
@@ -329,7 +329,7 @@ Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-16` 
 #### Scenario AC-49: Antigravity runs are unchanged
 - **GIVEN:** a project configured for `agy`
 - **WHEN:** the developer runs `faber-cache run` with a task
-- **THEN:** the task runs on the prefix route, as feature 04 specifies
+- **THEN:** the task runs on the prefix route, as feature 01 (`FR-07.3`) specifies
 
 ### Group K: Added in review
 

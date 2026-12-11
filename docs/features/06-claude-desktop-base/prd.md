@@ -80,7 +80,7 @@ The watcher pings only after 50 minutes with no prompt in the base or its forks,
 2. The skill then says, in one line, how to use the base: fork it for each task; a fork inside the hour also keeps it warm; a new session without Fork does not use it.
 3. A second `faber-base` the same day starts a new base; `status` shows the newer one as current.
 4. The desktop packet is feature 05's packet (`FR-01`) without the files the app already loads into every session by itself (the entry files `CLAUDE.md` and `AGENTS.md` with their imports, and a memory index they import). The app cannot exclude them per session, so they are already in the base's first message; sending them again would only make the base, and every fork's read, larger. For a FaberSEP project the desktop packet is therefore master PRD and architecture. The skill's output lists which files came from the app and which from the packet.
-5. A base serves one model at any effort (`R-05`, measured 2026-12-10): a fork with another effort reads the whole base, a fork switched to another model writes the whole base again at that model's price. The base records its model; for forks on two models (for example Opus and Sonnet) the developer starts one base per model, and `status` lists them apart. The skill's usage line says to keep a fork on the base's model; effort may be changed freely.
+5. A base serves one model (`R-05`, measured 2026-12-10 on Haiku 5.5): a fork with another effort read the whole base, a fork switched to another model writes the whole base again at that model's price. The base records its model; for forks on two models (for example Opus and Sonnet) the developer starts one base per model, and `status` lists them apart. The skill's usage line says to keep a fork on the base's model and its effort; the docs say some models keep one cache per effort, so an effort change is only free where it was measured (Haiku 5.5 so far).
 
 ### FR-03: Keep-warm
 1. The skill asks whether to keep the base warm and until what time; it suggests the end of the working day, shows the estimated cost of one ping and of a day of idle stretches against one rewrite (`FR-04.4`), accepts "no", and refuses a time that has passed.
@@ -97,7 +97,7 @@ The watcher pings only after 50 minutes with no prompt in the base or its forks,
 1. `faber-cache status --project <p>` shows each desktop base: started, keep-warm until, ping attempts so far, the stop if it happened, the last recorded fork prompt (`FR-03.6`), and "likely warm until" one lifetime after the later of the last recorded attempt and the last fork prompt, marked as not confirmed (an attempt is recorded before the model's request, which may fail).
 2. After that time the base's state is "unknown", not "expired": forks read inside the app without this tool and may have kept it warm.
 3. A base whose packet changed after the base was started is shown as stale, with the advice to start a new base.
-4. It shows the cost of pings and stops against writing the base again, with the price weights of feature 01 `FR-09.6`. Requests whose token counts are not reported to this tool are estimated from the packet size and the measured requests per cycle (`FR-03.4`), and marked as estimated.
+4. It shows the cost of pings and stops against writing the base again, with the base model's own price ratios (Claude Opus 5.5: cache read 0.05 of input, as in §2.3); the weights of feature 01 `FR-09.6` (cache read 0.1) are the fallback when the model's prices are unknown. Requests whose token counts are not reported to this tool are estimated from the packet size and the measured requests per cycle (`FR-03.4`), and marked as estimated.
 
 ### FR-05: Status line
 1. The plugin's optional line shows, in a base or fork: the base's state, minutes to the end of its lifetime, ping attempts so far, keep-warm end time, and the last request's cache read share (read against read, write and input of that request, as the session reports it).
@@ -138,7 +138,7 @@ flowchart TD
 | **Fork note missing or worded differently after an app update** | Forks are not counted; the base pings after 50 idle minutes (`FR-03.6`) |
 | **New session opened without Fork** | Not a base user: it reads only the app's shared head; the skill's usage line says so |
 | **Fork switched to another model** | Writes the whole base again at that model's price (`R-05`, measured); one base per model avoids it |
-| **Fork with another effort** | Reads the whole base; no extra cost (`R-05`, measured) |
+| **Fork with another effort** | Reads the whole base on Haiku 5.5 (`R-05`, measured); other models not measured |
 | **Packet file edited during the day** | The base keeps its copy and is shown as stale; a new `faber-base` writes the new packet once |
 
 ---

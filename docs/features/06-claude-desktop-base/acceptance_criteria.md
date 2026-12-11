@@ -90,7 +90,7 @@ last_updated: 2026-12-11
 #### Scenario AC-21: The desktop packet leaves out the files the app already loads
 - **GIVEN:** a FaberSEP project with `CLAUDE.md` (which imports `AGENTS.md` and the memory index), master PRD and architecture
 - **WHEN:** the developer runs `faber-base`
-- **THEN:** the packet the skill prints holds master PRD and architecture only, and the output lists `CLAUDE.md`, `AGENTS.md` and the memory index as loaded by the app
+- **THEN:** the packet files the skill reads with `Read` hold master PRD and architecture only, and the output lists `CLAUDE.md`, `AGENTS.md` and the memory index as loaded by the app
 
 ### Group C: Keep-warm
 
