@@ -68,7 +68,9 @@ The user settings of the measuring machine already set `excludeDynamicSystemProm
 | append file | on (`--exclude-dynamic-system-prompt-sections`) | 30,711 / 11,284 | 15,073 / 26,917 |
 | append file | off (`--settings '{"excludeDynamicSystemPromptSections":false}'`) | 30,981 / 11,284 | 14,233 / 28,035 |
 | no context | on (flag) | 16,752 / 11,275 | 15,069 / 12,953 |
-| no context | off | 17,042 / 11,275 | 14,229 / 14,084 |
+| no context | on (user setting; the section 2 control) | 17,042 / 11,275 | 14,229 / 14,084 |
+
+No-context with the setting off was not run. In `-p` runs the user setting gave the same numbers as an explicit "off" (append file: 28,044 against 28,035 read), while the CLI flag moved about 1.1K from read to write, so the user setting's effect in `-p` mode is unconfirmed.
 
 1. The switch does not decide whether the appended context is read: it is read with it on and off (26.9K to 28.0K).
 2. A block of about 14-15K is rewritten in the second request in every variant, controls included. It is not the appended text; it is what sits after it (user memory and the first message).
