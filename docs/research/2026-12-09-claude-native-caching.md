@@ -50,7 +50,7 @@ A subagent starts **only** with its own system prompt (1,810 characters for a on
 | Spawn with an identical task prompt to an earlier spawn, minutes later (off / on) | 648 | 4,766 |
 
 1. **Without a repeat of the same prompt, a subagent reads only about 1K (the shared head) to 1.5K tokens from cache** and writes the other 3.9K to 4.5K. The second spawn of the same type reads 521 tokens more than the first, not the whole agent prefix.
-2. **Parallel subagents of one type do not share the prefix** (`OQ-03`): both wrote 4,461 and read 958.
+2. **Two cold parallel subagents of one type did not share the prefix** (`OQ-03`): both wrote 4,461 and read 958. Both started before either had written the agent prefix, so this is the cold-start race also seen with parallel forks; whether parallel spawns after a warm spawn share it was not measured.
 3. **A spawn whose request is byte-identical to an earlier one (same prompt) reads the whole 4.8K from cache** and writes 648; the entry survived across separate sessions and between flag on and off.
 4. The cache flag has no effect on subagent cost; the subagent was small to begin with.
 5. A subagent has no `CLAUDE.md`, so a project's stable context is not in its prefix: giving it the context means pasting it into the task prompt (paid in full per spawn, per point 1) or letting it `Read` files.
@@ -76,4 +76,4 @@ A subagent starts **only** with its own system prompt (1,810 characters for a on
 2. **Named subagents are not a substitute for a base.** They carry no project context and share almost nothing between spawns, so a spawn-per-task design neither reuses context nor saves on it. A saving claim must not count them as a cache win.
 3. **Fork subagents already match a faber-cache fork's cache behaviour** (about 98%) inside one session. A faber-cache fork is still needed to start a task in a new session or process, after the parent session ended, or from a prepared base the developer did not build in the current conversation; it should not be sold as better than a fork subagent for work that stays in one session.
 4. **`excludeDynamicSystemPromptSections` shifts about 1K between write and read and leaves the total unchanged;** report it as a cross-folder sharing setting, not as a saving per session.
-5. Open: the `CLAUDE.md` size where a shared base starts to pay, the cache lifetime of a parent with forks (5 minutes versus 1 hour), and whether `CLAUDE_CODE_FORK_SUBAGENT` is available outside this version, were not measured.
+5. Open: the `CLAUDE.md` size where a shared base starts to pay, the cache lifetime of a parent with forks (5 minutes versus 1 hour), whether `CLAUDE_CODE_FORK_SUBAGENT` is available outside this version, and whether parallel named subagents share a prefix after one warm spawn (and for how long), were not measured.
