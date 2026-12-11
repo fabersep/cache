@@ -22,7 +22,7 @@ export interface Env {
   bin: string;
   agyBin: string;
   ctx: (over?: Partial<Context>) => Context;
-  calls: () => Array<{ args: string[]; cwd: string; depth: string | null; stdin: string; pid: number }>;
+  calls: () => Array<{ args: string[]; cwd: string; depth: string | null; stdin: string; pid: number; at: number }>;
   agyCalls: () => Array<{ args: string[]; cwd: string; depth: string | null; content: string; pid: number }>;
   records: () => RunRecord[];
   writeConfig: (c: Partial<Config>) => void;

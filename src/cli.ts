@@ -10,6 +10,7 @@ import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
 import { Mode, Route, claudeStatus } from './engines/claude.js';
 import { serveStdio } from './mcp.js';
 import { PacketError } from './packet.js';
+import { computeAllPacketChurn } from './records.js';
 import { computeStats, formatStatsRow } from './stats.js';
 import { getPackageVersion } from './version.js';
 
@@ -75,7 +76,8 @@ function summary(r: TaskResult): string {
   const rec = r.record;
   const read = rec.first ? `${rec.first.cacheRead} read, ${rec.first.cacheWrite} written` : 'no usage';
   if (rec.route === 'system-prompt' || rec.mode === 'system-prompt') {
-    return `system-prompt/${rec.profile}, first request ${read}`;
+    const note = rec.note ? `, ${rec.note}` : '';
+    return `system-prompt/${rec.profile}, first request ${read}${note}`;
   }
   const miss = rec.cacheMiss ? ', CACHE MISS' : '';
   const unverified = rec.unverified ? `, ${rec.note ?? UNVERIFIED_MESSAGE}` : '';
@@ -134,6 +136,7 @@ async function main(argv: string[]): Promise<number> {
       if (s.packet.skipped.length) console.log(`  skipped: ${s.packet.skipped.join(', ')}`);
       if (s.packet.excluded.length) console.log(`  excluded by developer: ${s.packet.excluded.join(', ')}`);
       if (s.printedWarning?.outdated) console.log(`warning: ${s.printedWarning.message}`);
+      if (s.churnWarning) console.log(`warning: ${s.churnWarning.message}`);
       for (const k of s.systemPromptKeys) {
         console.log(`${k.key === s.currentKey ? '*' : ' '} ${k.key}  system-prompt/${k.profile}  ${k.model}  claude ${k.engineVersion}`);
         for (const run of k.runs) {
@@ -203,7 +206,11 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       if (!rows.length) console.log('no records');
-      console.log(rows.map(formatStatsRow).join('\n\n'));
+      if (rows.length) console.log(rows.map(formatStatsRow).join('\n\n'));
+      const shownProjects = new Set(rows.filter((r) => r.churnWarning).map((r) => r.project));
+      const extraChurn = computeAllPacketChurn(ctx.home, ctx.now(), values.project ? resolveProject(values.project) : undefined)
+        .filter((w) => !shownProjects.has(w.project));
+      for (const w of extraChurn) console.log(`warning (${w.project}): ${w.message}`);
       return 0;
     }
     case 'model': {
@@ -255,6 +262,7 @@ async function main(argv: string[]): Promise<number> {
       }
       for (const miss of d.misses) console.log(`cache miss ${miss.at} ${miss.key} read ${pct(miss.readShare)}: ${miss.differs.join('; ')}`);
       for (const limit of d.limits) console.log(`limit: ${limit}`);
+      for (const w of d.churnWarnings) console.log(`warning (${w.project}): ${w.message}`);
       return 0;
     }
     default:

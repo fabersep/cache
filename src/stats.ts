@@ -1,4 +1,4 @@
-import { readRecords, RunRecord } from './records.js';
+import { ChurnWarning, computeAllPacketChurn, readRecords, RunRecord } from './records.js';
 import { resolveProject } from './config.js';
 import { forkSaving, inputEquivalents, usdPerEquivalent } from './cost.js';
 
@@ -29,12 +29,17 @@ export interface StatsRow {
   /** Raw first-request cache read/write totals for system-prompt runs (never classified as hit or miss). */
   rawCacheRead?: number;
   rawCacheWrite?: number;
+  /** Packet churn warning when the project exceeds 5 packet changes in 7 days (feature 05 FR-04.2). */
+  churnWarning?: ChurnWarning;
 }
 
-export function computeStats(home: string, opts: { project?: string; since?: string } = {}): StatsRow[] {
+export function computeStats(home: string, opts: { project?: string; since?: string; now?: number } = {}): StatsRow[] {
   const project = opts.project ? resolveProject(opts.project) : undefined;
   const since = opts.since ? Date.parse(opts.since) : undefined;
   if (opts.since && Number.isNaN(since)) throw new Error(`--since: not a date: ${opts.since}`);
+  const churnByProject = new Map<string, ChurnWarning>(
+    computeAllPacketChurn(home, opts.now ?? Date.now(), project).map((w) => [w.project, w]),
+  );
   const groups = new Map<string, RunRecord[]>();
   for (const r of readRecords(home)) {
     if (project && r.project !== project) continue;
@@ -84,6 +89,7 @@ export function computeStats(home: string, opts: { project?: string; since?: str
             rawCacheWrite: runs.reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
           }
         : {}),
+      ...(churnByProject.has(head.project) ? { churnWarning: churnByProject.get(head.project) } : {}),
     });
   }
   return rows.sort((a, b) => a.project.localeCompare(b.project) || a.profile.localeCompare(b.profile));
@@ -113,12 +119,14 @@ function dollars(n: number): string {
 export function formatStatsRow(r: StatsRow): string {
   if (r.mode === 'system-prompt') {
     const paid = r.paidUsd === null ? `${short(r.paidEquivalents)} input-token equivalents` : dollars(r.paidUsd);
-    return [
+    const lines = [
       `${r.project}  (${r.engine}, system-prompt route, ${r.profile} profile)`,
       `  runs:   ${r.runs}; ${plural(r.warmups, 'warm-up')}`,
       `  cache:  first-request totals ${r.rawCacheRead ?? 0} read, ${r.rawCacheWrite ?? 0} written`,
       `  cost:   paid ${paid}`,
-    ].join('\n');
+    ];
+    if (r.churnWarning) lines.push(`  warning: ${r.churnWarning.message}`);
+    return lines.join('\n');
   }
   const share = r.meanReadShare === null ? 'n/a' : `${Math.round(r.meanReadShare * 100)}%`;
   const lines = [
@@ -136,5 +144,6 @@ export function formatStatsRow(r: StatsRow): string {
     const saved = r.savedUsd === null ? `${short(r.savedEquivalents)} input-token equivalents` : dollars(r.savedUsd);
     lines.push(`  saved:  at least ${saved} (${Math.round(r.savedShare * 100)}%) against sending the context fresh to every run; paid ${paid}`);
   }
+  if (r.churnWarning) lines.push(`  warning: ${r.churnWarning.message}`);
   return lines.join('\n');
 }

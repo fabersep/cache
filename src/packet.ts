@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Config, DEFAULT_PACKET, expandHome, projectConfig } from './config.js';
 import { HygieneFinding, scanHygiene } from './hygiene.js';
+import { recordPacketRender } from './records.js';
 
 export const READY_LINE = 'Reply with the single word: ready';
 
@@ -24,6 +25,8 @@ export interface PacketFile {
 }
 
 export interface Packet {
+  /** Resolved project folder this packet was assembled for. */
+  project: string;
   files: PacketFile[];
   /** Files looked for that did not exist on disk. */
   skipped: string[];
@@ -308,25 +311,42 @@ export function buildPacket(config: Config, projectDir: string, opts: BuildPacke
   const renderedText = `${snapshotNote}\n${text}`;
   const excludePaths = files.filter((f) => f.autoLoaded).map((f) => f.resolvedPath);
 
-  return { files, skipped, excluded, excludePaths, hash, text, renderedText, bytes };
+  return { project: projectDir, files, skipped, excluded, excludePaths, hash, text, renderedText, bytes };
+}
+
+export interface RenderPacketOptions {
+  /** Override timestamp (ms since epoch) recorded in packet history. */
+  now?: number;
+  /** Override project path recorded in packet history. */
+  project?: string;
 }
 
 /**
- * Write the rendered packet to cache home under a filename containing its content hash (FR-01.2).
+ * Write the rendered packet to cache home under a filename containing its content hash (FR-01.2),
+ * and record the render with its hash and per-file hashes (FR-04.1).
  * Idempotent: identical bytes are not rewritten, and old packets are never deleted (FR-01.4).
  */
-export function renderPacket(home: string, packet: Packet): string {
+export function renderPacket(home: string, packet: Packet, opts: RenderPacketOptions = {}): string {
   const dir = path.join(home, 'packets');
   const file = path.join(dir, `packet-${packet.hash}.md`);
+  let needsWrite = true;
   try {
-    if (fs.readFileSync(file, 'utf8') === packet.renderedText) return file;
+    if (fs.readFileSync(file, 'utf8') === packet.renderedText) needsWrite = false;
   } catch {
     // Not written yet.
   }
-  fs.mkdirSync(dir, { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, packet.renderedText, 'utf8');
-  fs.renameSync(tmp, file);
+  if (needsWrite) {
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, packet.renderedText, 'utf8');
+    fs.renameSync(tmp, file);
+  }
+  const project = opts.project ?? packet.project;
+  if (project) {
+    const fileHashes: Record<string, string> = {};
+    for (const f of packet.files) fileHashes[f.label] = f.sha;
+    recordPacketRender(home, project, packet.hash, fileHashes, opts.now ?? Date.now());
+  }
   return file;
 }
 

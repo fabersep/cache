@@ -29,7 +29,7 @@ import {
 import { acquire, unlock } from './lock.js';
 import { isModeVerified, modePolicy } from './measured.js';
 import { Packet, baseMessage, buildPacket, packetInFront, renderPacket } from './packet.js';
-import { appendRecord, readRecords, RecordKind, RunRecord, Usage } from './records.js';
+import { appendRecord, ChurnWarning, computePacketChurn, readRecords, RecordKind, RunRecord, Usage } from './records.js';
 import { BaseEntry, Registry } from './registry.js';
 
 export const ENGINES = ['claude', 'agy', 'codex'] as const;
@@ -470,9 +470,73 @@ async function runFork(ctx: Context, p: Prepared, req: TaskRequest, task: string
   return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec };
 }
 
+/**
+ * Send one warm-up request on the system-prompt route under the key's lock, retrying once on failure
+ * (feature 05 FR-03.1, FR-03.2, FR-03.4, FR-03.5).
+ */
+async function warmupSystemPrompt(
+  ctx: Context,
+  p: Prepared,
+  req: TaskRequest,
+  packetFile: string,
+): Promise<{ ok: boolean; session: string | null; error?: string }> {
+  const reg = new Registry(ctx.home);
+  const lockFile = reg.keyLock(p.key);
+  if (!(await acquire(lockFile, ctx.config.limits.lockWaitSec * 1000))) {
+    ctx.log(`lock wait for ${p.key} timed out; running without warm-up`);
+    return { ok: false, session: null, error: 'lock-timeout' };
+  }
+  try {
+    let lastSession: string | null = null;
+    let lastError: string | undefined;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const out = await ctx.runner({
+        engine: p.engine,
+        mode: 'system-prompt',
+        profile: p.profile,
+        model: p.model,
+        cwd: p.projectDir,
+        stdin: WARMUP_MESSAGE,
+        appendSystemPromptFile: packetFile,
+        excludePaths: p.packet.excludePaths,
+        signal: req.signal,
+        onSpawn: req.onSpawn,
+      });
+      record(ctx, p, {
+        kind: 'warmup',
+        route: 'system-prompt',
+        base: 'system-prompt',
+        packetHash: p.packet.hash,
+        keyParts: p.parts,
+        session: out.session,
+        first: out.first,
+        total: out.total,
+        costUsd: out.costUsd ?? null,
+        cacheMiss: false,
+        outcome: out.ok ? 'ok' : out.stopped ? 'stopped' : 'error',
+        error: out.error,
+        attempt,
+      });
+      lastSession = out.session;
+      lastError = out.error;
+      if (out.ok) return { ok: true, session: out.session };
+      if (out.stopped) return { ok: false, session: out.session, error: out.error ?? 'stopped' };
+    }
+    return { ok: false, session: lastSession, error: lastError };
+  } finally {
+    unlock(lockFile);
+  }
+}
+
 /** System-prompt route run (feature 05 FR-02): packet appended to system prompt, packet files excluded per run, no hit/miss label. */
-async function runSystemPrompt(ctx: Context, p: Prepared, req: TaskRequest, task: string): Promise<TaskResult> {
-  const packetFile = renderPacket(ctx.home, p.packet);
+async function runSystemPrompt(
+  ctx: Context,
+  p: Prepared,
+  req: TaskRequest,
+  task: string,
+  opts: { packetFile?: string; warmupFailed?: boolean } = {},
+): Promise<TaskResult> {
+  const packetFile = opts.packetFile ?? renderPacket(ctx.home, p.packet, { now: ctx.now() });
   const out = await ctx.runner({
     engine: p.engine,
     mode: 'system-prompt',
@@ -489,7 +553,7 @@ async function runSystemPrompt(ctx: Context, p: Prepared, req: TaskRequest, task
   const rec = record(ctx, p, {
     kind: 'run',
     route: 'system-prompt',
-    base: 'system-prompt',
+    base: opts.warmupFailed ? 'warmup-failed' : 'system-prompt',
     packetHash: p.packet.hash,
     keyParts: p.parts,
     fromSession: null,
@@ -504,6 +568,7 @@ async function runSystemPrompt(ctx: Context, p: Prepared, req: TaskRequest, task
     outcome: out.ok ? 'ok' : out.stopped ? 'stopped' : 'error',
     error: out.error,
     task: task.slice(0, 120),
+    ...(opts.warmupFailed ? { note: 'warm-up failed' } : {}),
   });
   return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec };
 }
@@ -551,12 +616,18 @@ export async function runTasks(ctx: Context, req: TaskRequest, tasks: string[]):
     return results;
   }
   if (p.route === 'system-prompt') {
+    const packetFile = renderPacket(ctx.home, p.packet, { now: ctx.now() });
+    if (tasks.length === 1) {
+      return [await runSystemPrompt(ctx, p, req, tasks[0], { packetFile })];
+    }
+    const warmRes = await warmupSystemPrompt(ctx, p, req, packetFile);
+    if (!warmRes.ok) ctx.log(`warm-up failed (${warmRes.error ?? 'unknown error'}); running tasks anyway`);
     const results: TaskResult[] = new Array(tasks.length);
     let next = 0;
     const worker = async () => {
       while (next < tasks.length) {
         const i = next++;
-        results[i] = await runSystemPrompt(ctx, p, req, tasks[i]);
+        results[i] = await runSystemPrompt(ctx, p, req, tasks[i], { packetFile, warmupFailed: !warmRes.ok });
       }
     };
     const width = Math.max(1, Math.min(ctx.config.limits.parallel, tasks.length));
@@ -601,34 +672,9 @@ export async function warm(ctx: Context, req: TaskRequest): Promise<WarmResult> 
   }
   const p = prepare(ctx, req, 'fixed');
   if (p.route === 'system-prompt') {
-    const packetFile = renderPacket(ctx.home, p.packet);
-    const out = await ctx.runner({
-      engine: p.engine,
-      mode: 'system-prompt',
-      profile: p.profile,
-      model: p.model,
-      cwd: p.projectDir,
-      stdin: WARMUP_MESSAGE,
-      appendSystemPromptFile: packetFile,
-      excludePaths: p.packet.excludePaths,
-      signal: req.signal,
-      onSpawn: req.onSpawn,
-    });
-    record(ctx, p, {
-      kind: 'warmup',
-      route: 'system-prompt',
-      base: 'system-prompt',
-      packetHash: p.packet.hash,
-      keyParts: p.parts,
-      session: out.session,
-      first: out.first,
-      total: out.total,
-      costUsd: out.costUsd ?? null,
-      cacheMiss: false,
-      outcome: out.ok ? 'ok' : out.stopped ? 'stopped' : 'error',
-      error: out.error,
-    });
-    if (!out.ok) throw new CacheError(`warm-up failed: ${out.error ?? 'unknown error'}`);
+    const packetFile = renderPacket(ctx.home, p.packet, { now: ctx.now() });
+    const warmRes = await warmupSystemPrompt(ctx, p, req, packetFile);
+    if (!warmRes.ok) throw new CacheError(`warm-up failed: ${warmRes.error ?? 'unknown error'}`);
     return {
       route: 'system-prompt',
       key: p.key,
@@ -640,7 +686,7 @@ export async function warm(ctx: Context, req: TaskRequest): Promise<WarmResult> 
       model: p.model,
       baseSession: null,
       warmSession: null,
-      session: out.session,
+      session: warmRes.session,
       packetFile,
     };
   }
@@ -675,7 +721,7 @@ export async function planOpen(ctx: Context, req: TaskRequest, opts: { print?: b
   const p = prepare(ctx, req, 'default', 'interactive');
   const bin = claudeBin();
   if (p.route === 'system-prompt') {
-    const packetFile = renderPacket(ctx.home, p.packet);
+    const packetFile = renderPacket(ctx.home, p.packet, { now: ctx.now() });
     const args = systemPromptOpenArgs(p.profile, p.model, packetFile, p.packet.excludePaths);
     const command = `cd ${shellQuote(p.projectDir)} && ${[bin, ...args].map(shellQuote).join(' ')}`;
     if (opts.print) {
@@ -781,6 +827,7 @@ export interface ProjectStatus {
   loginScoped: boolean;
   packet: PacketSummary;
   printedWarning: PrintedCommandWarning | null;
+  churnWarning: ChurnWarning | null;
   systemPromptKeys: SystemPromptKeyStatus[];
   rows: StatusRow[];
 }
@@ -907,7 +954,8 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
   }));
 
   const loginScoped = p.systemPromptKeyParts?.login != null;
-  return { project: p.projectDir, route: p.route, currentKey: p.key, loginScoped, packet, printedWarning, systemPromptKeys, rows };
+  const churnWarning = computePacketChurn(ctx.home, p.projectDir, ctx.now());
+  return { project: p.projectDir, route: p.route, currentKey: p.key, loginScoped, packet, printedWarning, churnWarning, systemPromptKeys, rows };
 }
 
 export interface AgyMeasurementRun {

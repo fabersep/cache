@@ -3,7 +3,7 @@ import { agyStatus, agyVersion, UNVERIFIED_MESSAGE } from './engines/agy.js';
 import { claudeStatus, claudeVersion, EngineStatus, excludeDynamicOn } from './engines/claude.js';
 import { loadConfig } from './config.js';
 import { breakEven, loadMeasured, major } from './measured.js';
-import { readRecords, RunRecord } from './records.js';
+import { ChurnWarning, computeAllPacketChurn, readRecords, RunRecord } from './records.js';
 
 export interface ModeReport {
   engine: string;
@@ -29,6 +29,7 @@ export interface DoctorReport {
   modes: ModeReport[];
   misses: MissReport[];
   limits: string[];
+  churnWarnings: ChurnWarning[];
 }
 
 /** Engine adapters and their modes; Codex is planned for a later release. */
@@ -76,7 +77,7 @@ function explainMiss(miss: RunRecord, all: RunRecord[]): string[] {
   return differs;
 }
 
-export function doctor(home: string, bar = loadConfig(home).bar): DoctorReport {
+export function doctor(home: string, bar = loadConfig(home).bar, now = Date.now()): DoctorReport {
   const claude = claudeStatus();
   const agy = agyStatus();
   const engines = [claude, agy, otherEngine('codex', process.env.FABER_CACHE_CODEX_BIN || 'codex')];
@@ -113,5 +114,6 @@ export function doctor(home: string, bar = loadConfig(home).bar): DoctorReport {
   if (claude.installed && !claude.loginId) {
     limits.push('the likely-warm time in status is not scoped to the login (no documented Claude Code output identifies the active login)');
   }
-  return { engines, settings: { excludeDynamicSystemPromptSections: excludeDynamicOn() }, modes, misses, limits };
+  const churnWarnings = computeAllPacketChurn(home, now);
+  return { engines, settings: { excludeDynamicSystemPromptSections: excludeDynamicOn() }, modes, misses, limits, churnWarnings };
 }

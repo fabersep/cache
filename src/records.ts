@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { withLockSync } from './lock.js';
 
 export type RecordKind = 'build' | 'warmup' | 'run' | 'open';
 
@@ -87,4 +88,160 @@ export function readRecords(home: string): RunRecord[] {
     }
   }
   return out;
+}
+
+/** One JSON line per rendered packet (feature 05 FR-04.1). */
+export interface PacketRecord {
+  at: string;
+  project: string;
+  hash: string;
+  /** File label -> content sha256 hex. */
+  files: Record<string, string>;
+  /** True when the project had a previous rendered packet with a different hash. */
+  changed: boolean;
+  /** File labels added, removed, or modified compared to the previous rendered packet for this project. */
+  changedFiles: string[];
+}
+
+export interface ChurnFileCount {
+  file: string;
+  changes: number;
+}
+
+export interface ChurnWarning {
+  project: string;
+  changes: number;
+  windowDays: number;
+  topFiles: ChurnFileCount[];
+  message: string;
+}
+
+export const PACKET_CHURN_WINDOW_DAYS = 7;
+export const PACKET_CHURN_THRESHOLD = 5;
+
+export function packetHistoryFile(home: string): string {
+  return path.join(home, 'packets', 'history.jsonl');
+}
+
+export function readPacketRecords(home: string): PacketRecord[] {
+  const file = packetHistoryFile(home);
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch {
+    return [];
+  }
+  const out: PacketRecord[] = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      out.push(JSON.parse(line) as PacketRecord);
+    } catch {
+      // A torn line is skipped.
+    }
+  }
+  return out;
+}
+
+/** Record a rendered packet with its hash, per-file hashes and timestamp (FR-04.1). */
+export function recordPacketRender(
+  home: string,
+  project: string,
+  hash: string,
+  files: Record<string, string>,
+  now = Date.now(),
+): PacketRecord {
+  const lockFile = path.join(home, 'locks', 'packet-history.lock');
+  return withLockSync(lockFile, () => {
+    const existing = readPacketRecords(home);
+    let prev: PacketRecord | undefined;
+    for (let i = existing.length - 1; i >= 0; i--) {
+      if (existing[i].project === project) {
+        prev = existing[i];
+        break;
+      }
+    }
+    const changed = prev !== undefined && prev.hash !== hash;
+    const changedFiles: string[] = [];
+    if (changed && prev) {
+      const seen = new Set<string>();
+      for (const label of Object.keys(files)) {
+        seen.add(label);
+        if (prev.files[label] !== files[label]) changedFiles.push(label);
+      }
+      for (const label of Object.keys(prev.files)) {
+        if (!seen.has(label)) changedFiles.push(label);
+      }
+    }
+    const rec: PacketRecord = {
+      at: new Date(now).toISOString(),
+      project,
+      hash,
+      files: { ...files },
+      changed,
+      changedFiles,
+    };
+    const file = packetHistoryFile(home);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, JSON.stringify(rec) + '\n');
+    return rec;
+  });
+}
+
+function buildChurnWarning(project: string, records: PacketRecord[], now: number): ChurnWarning | null {
+  const cutoff = now - PACKET_CHURN_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  const recentChanges = records.filter((r) => {
+    if (!r.changed) return false;
+    const ts = Date.parse(r.at);
+    return !Number.isNaN(ts) && ts >= cutoff;
+  });
+  if (recentChanges.length <= PACKET_CHURN_THRESHOLD) return null;
+  const counts = new Map<string, number>();
+  for (const r of recentChanges) {
+    for (const file of r.changedFiles) {
+      counts.set(file, (counts.get(file) ?? 0) + 1);
+    }
+  }
+  const topFiles: ChurnFileCount[] = [...counts.entries()]
+    .map(([file, changes]) => ({ file, changes }))
+    .sort((a, b) => b.changes - a.changes || a.file.localeCompare(b.file));
+  const topList = topFiles
+    .slice(0, 5)
+    .map((f) => `${f.file} (${f.changes})`)
+    .join(', ');
+  const message =
+    `packet changed ${recentChanges.length} times in the last ${PACKET_CHURN_WINDOW_DAYS} days` +
+    (topList ? ` (most changed: ${topList})` : '') +
+    '; keep often-edited files out of the packet';
+  return {
+    project,
+    changes: recentChanges.length,
+    windowDays: PACKET_CHURN_WINDOW_DAYS,
+    topFiles,
+    message,
+  };
+}
+
+/** Return a churn warning when a project exceeds 5 packet changes in the last 7 days (FR-04.2). */
+export function computePacketChurn(home: string, project: string, now = Date.now()): ChurnWarning | null {
+  const projectRecords = readPacketRecords(home).filter((r) => r.project === project);
+  return buildChurnWarning(project, projectRecords, now);
+}
+
+/** Return churn warnings for all projects (or one project) exceeding 5 packet changes in the last 7 days (FR-04.2). */
+export function computeAllPacketChurn(home: string, now = Date.now(), project?: string): ChurnWarning[] {
+  const all = readPacketRecords(home);
+  const byProject = new Map<string, PacketRecord[]>();
+  for (const r of all) {
+    if (project && r.project !== project) continue;
+    const list = byProject.get(r.project) ?? [];
+    list.push(r);
+    byProject.set(r.project, list);
+  }
+  const warnings: ChurnWarning[] = [];
+  for (const proj of [...byProject.keys()].sort()) {
+    const w = buildChurnWarning(proj, byProject.get(proj)!, now);
+    if (w) warnings.push(w);
+  }
+  return warnings;
 }
