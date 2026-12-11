@@ -6,6 +6,12 @@ Separate Claude plugin for the Claude desktop app (Code tab). Provides the `/fab
 
 - `@fabersep/cache` (`faber-cache` CLI on `PATH`): `npm install -g @fabersep/cache`
 
+## Install
+
+```
+/plugin install faber-cache-desktop --marketplace fabersep/cache
+```
+
 ## Behavior
 
 - `/faber-base` calls `faber-cache desktop-base` to render the desktop packet (Feature 05 packet minus files the app already auto-loads) into `Read`-sized files, records the base in `~/.faber/cache/desktop-bases.json`, reads each file into the session, prints the one-line usage note, and offers optional keep-warm.
