@@ -2,7 +2,7 @@
 id: feature.claude-usage.acceptance_criteria
 type: acceptance_criteria
 feature: claude-usage
-status: draft
+status: approved
 last_updated: 2026-12-11
 ---
 

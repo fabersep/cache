@@ -2,7 +2,7 @@
 id: feature.claude-usage.prd
 type: prd
 feature: claude-usage
-status: draft
+status: approved
 last_updated: 2026-12-11
 ---
 
@@ -166,7 +166,7 @@ flowchart TD
 | **OQ-01** | Master PRD `NG-01` and `NG-02`, and `KPI-01`/`KPI-03` on the system-prompt route | Master PRD | `Closed` (owner, 2026-12-10): `NG-01` and `NG-02` removed; `KPI-01`/`KPI-03` apply to the fork route only, the system-prompt route is proven by §8 |
 | **OQ-02** | Desktop status line in this package or as a separate add-on? | `FR-07` | `Closed` (owner, 2026-12-10): a separate Claude plugin, feature 06 |
 | **OQ-03** | Keep-warm cost | `FR-05` | Moved to feature 06 `OQ-01` |
-| **OQ-04** | The new default route for Claude Code covers `run`, `open`, `warm`, the MCP tools and the library (`FR-10`); `agy` unchanged. Recommended: yes, with `--route fork` for today's behavior | `FR-10` | `Open`; owner |
+| **OQ-04** | The new default route for Claude Code covers `run`, `open`, `warm`, the MCP tools and the library (`FR-10`); `agy` unchanged. Recommended: yes, with `--route fork` for today's behavior | `FR-10` | `Closed` (owner, 2026-12-11): yes, as recommended; `--route fork` keeps today's behavior |
 
 ## 8. What is measured to prove it (release gate and benchmark input)
 
@@ -193,3 +193,5 @@ Benchmark input:
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-09 | discussion | whole spec (round 5 fixes to FR-06.1, §8.1, AC-52, AC-60, AC-63, AC-64, AC-65 not reviewed) | claude-opus-5-5 | gpt-6.2-sol (medium) | cap | private |
 | 2026-12-10 | waiver | FR-06.1, §8.1, AC-52, AC-60, AC-63, AC-64, AC-65 (round 5 fixes the reviewer did not see) | — | — | owner: no further review round needed for these items | private |
+| 2026-12-11 | waiver | whole spec | — | — | owner: the 2026-12-09 review (5 rounds, cap) is enough; no new review round | private |
+| 2026-12-11 | approval | whole spec | — | — | approved by the owner, with the recommended answer to `OQ-04` | private |
