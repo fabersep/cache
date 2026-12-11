@@ -2,6 +2,18 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0](https://github.com/fabersep/cache/compare/v0.4.0...v0.5.0) (2026-12-11)
+
+
+### Features
+
+* v0.5 Claude Code usage and desktop base plugin (features 05 and 06) ([#30](https://github.com/fabersep/cache/issues/30)) ([755e402](https://github.com/fabersep/cache/commit/755e40274a0d9629d3eeae2f2386a96bb122785e))
+
+
+### Bug Fixes
+
+* keep-warm counts only a fork's first prompt, picks up a new end time, and the band redraws ([#33](https://github.com/fabersep/cache/issues/33)) ([c78d162](https://github.com/fabersep/cache/commit/c78d162dbc40050bc12733e474886267c149b66b))
+
 ## [0.4.0](https://github.com/fabersep/cache/compare/v0.3.0...v0.4.0) (2026-12-02)
 
 
