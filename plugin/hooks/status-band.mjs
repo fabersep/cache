@@ -96,7 +96,7 @@ export function formatStatusBand({
     tsOrZero(kw.lastPingAt),
     tsOrZero(kw.stoppedAt),
     tsOrZero(base.lastBasePromptAt),
-    tsOrZero(base.lastForkPromptAt),
+    tsOrZero(base.lastForkStartAt),
   );
   const lastSessionReqMs =
     typeof sessionLastRequestAt === 'number' ? sessionLastRequestAt : tsOrZero(sessionLastRequestAt);
@@ -210,6 +210,12 @@ export async function renderStatusBand($, e, options = {}) {
 export const register = (on, options = {}) => {
   let observedUsage = null;
   let observedRequestAt = null;
+
+  // FR-05.2 / AC-45: redraw the band once a minute so the minutes left stay current.
+  on('session.start', async ($, e, next) => {
+    $.clock.every(60_000, () => $.ui.invalidate('ui.render'));
+    return next(e);
+  });
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e?.props?.hasSurvey) return next(e);

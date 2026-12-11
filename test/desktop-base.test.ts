@@ -221,7 +221,7 @@ test('06 AC-32: the skill gives the one-line usage of the base', () => {
   const skill = fs.readFileSync(SKILL_FILE, 'utf8');
   assert.match(
     skill,
-    /Fork this base for each task \(keep forks on this base's model and effort\); a fork inside the hour keeps it warm; a new session without Fork does not use it\./,
+    /Fork this base for each task \(keep forks on this base's model and effort\); a new fork inside the hour keeps it warm; a new session without Fork does not use it\./,
   );
 });
 

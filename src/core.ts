@@ -1076,7 +1076,7 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
         tsOf(kw.lastPingAt),
         tsOf(kw.stoppedAt),
         tsOf(b.lastBasePromptAt),
-        tsOf(b.lastForkPromptAt),
+        tsOf(b.lastForkStartAt),
       );
       const warmUntilMs = lastActivityMs > 0 ? lastActivityMs + lifetimeMs : 0;
       const warmState: 'likely-warm' | 'unknown' = warmUntilMs > 0 && ctx.now() <= warmUntilMs ? 'likely-warm' : 'unknown';

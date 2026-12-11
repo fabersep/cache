@@ -229,3 +229,23 @@ test('06 AC-42: the band without readable records shows only the session own num
   assert.doesNotMatch(hooksSource, /\bstatusLine\b/);
   assert.doesNotMatch(modSource, /from ['"]node:/);
 });
+
+test('06 AC-45: the band redraws once a minute', async () => {
+  const mod = await loadMod();
+  const hooks: { sessionStart?: HookHandler } = {};
+  mod.register((event, filterOrHandler) => {
+    if (event === 'session.start' && typeof filterOrHandler === 'function') hooks.sessionStart = filterOrHandler as HookHandler;
+  }, {});
+  assert.ok(hooks.sessionStart, 'session.start hook must be registered');
+  const timers: Array<{ ms: number; fn: () => void }> = [];
+  const invalidated: string[] = [];
+  const host = {
+    clock: { every: (ms: number, fn: () => void) => { timers.push({ ms, fn }); return () => {}; } },
+    ui: { invalidate: (ev: string) => { invalidated.push(ev); } },
+  };
+  await hooks.sessionStart(host, {}, async () => undefined);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 60_000);
+  timers[0].fn();
+  assert.deepEqual(invalidated, ['ui.render']);
+});

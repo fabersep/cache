@@ -43,7 +43,7 @@ The first file's header lists:
 Reply concisely with:
 1. Which files were loaded by the app and which files came from the desktop packet (taken from the first file's header).
 2. This exact one-line usage note:
-   `Fork this base for each task (keep forks on this base's model and effort); a fork inside the hour keeps it warm; a new session without Fork does not use it.`
+   `Fork this base for each task (keep forks on this base's model and effort); a new fork inside the hour keeps it warm; a new session without Fork does not use it.`
 
 ## Step 5: Offer keep-warm (off by default)
 

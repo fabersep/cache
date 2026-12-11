@@ -82,6 +82,8 @@ export interface DesktopBaseRecord {
   replacedBy: string | null;
   lastBasePromptAt?: string | null;
   lastForkPromptAt?: string | null;
+  /** Last first prompt of a new fork: the only fork prompt that reads (and refreshes) the base's cache entry (FR-03.6). */
+  lastForkStartAt?: string | null;
   forkSessionIds?: string[];
   keepWarm?: DesktopKeepWarm;
 }
@@ -490,7 +492,8 @@ export class DesktopBaseRegistry {
         return;
       }
 
-      // 2. Prompt in an already-known fork session.
+      // 2. Prompt in an already-known fork session: recorded for status only. It reads the fork's own,
+      // longer cache entry, not the base's, so it does not hold the ping back (FR-03.6, AC-43).
       const knownForkBase = [...data.bases].reverse().find((b) => b.forkSessionIds?.includes(sessionId));
       if (knownForkBase) {
         knownForkBase.lastForkPromptAt = atIso;
@@ -506,6 +509,7 @@ export class DesktopBaseRegistry {
       if (!parentBase.forkSessionIds) parentBase.forkSessionIds = [];
       if (!parentBase.forkSessionIds.includes(sessionId)) parentBase.forkSessionIds.push(sessionId);
       parentBase.lastForkPromptAt = atIso;
+      parentBase.lastForkStartAt = atIso;
       result = { kind: 'fork', baseId: parentBase.id };
     });
 
@@ -590,6 +594,7 @@ export function startDesktopBase(
     replacedBy: null,
     lastBasePromptAt: null,
     lastForkPromptAt: null,
+    lastForkStartAt: null,
     forkSessionIds: [],
     keepWarm: defaultKeepWarm(settings.keepAwake),
   };

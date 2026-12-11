@@ -218,8 +218,8 @@ export class DesktopKeepWarmWatcher {
   private readonly platform: NodeJS.Platform;
   private readonly createSleepHold: SleepHoldFactory;
   private readonly sessionId: string | null;
-  private readonly untilMs: number;
-  private readonly untilIso: string;
+  private untilMs: number;
+  private untilIso: string;
 
   private watcherStartMs: number;
   private sleepHold: SleepHold | null = null;
@@ -349,7 +349,15 @@ export class DesktopKeepWarmWatcher {
       return { action: 'idle', reason: 'replaced' };
     }
 
-    const lastPromptMs = Math.max(tsOrZero(base.lastBasePromptAt), tsOrZero(base.lastForkPromptAt));
+    // FR-03.1 / AC-44: a new end time set while the watcher runs applies at its next check.
+    const recordedUntil = base.keepWarm?.until ? Date.parse(base.keepWarm.until) : NaN;
+    if (!Number.isNaN(recordedUntil) && recordedUntil !== this.untilMs) {
+      this.untilMs = recordedUntil;
+      this.untilIso = new Date(recordedUntil).toISOString();
+    }
+
+    // FR-03.6 / AC-43: only base prompts and forks' first prompts read the base's cache entry.
+    const lastPromptMs = Math.max(tsOrZero(base.lastBasePromptAt), tsOrZero(base.lastForkStartAt));
 
     // FR-03.7 / AC-35 / AC-41: lapsed watcher never exits; resumes on a new base/fork prompt, or marks ended at end time.
     if (this.lapsed) {
