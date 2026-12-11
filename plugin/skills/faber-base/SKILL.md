@@ -1,6 +1,6 @@
 ---
 name: faber-base
-description: Start a Claude desktop morning base session that loads the project packet for FaberSEP Cache.
+description: Start a Claude desktop morning base session that loads the project packet and optionally keeps it warm for FaberSEP Cache.
 ---
 
 # faber-base — Claude Desktop Morning Base
@@ -15,7 +15,7 @@ Run:
 command -v faber-cache && faber-cache --version
 ```
 
-If `faber-cache` is not installed, or if its version is older than `0.5.0` (or `faber-cache desktop-base --help` is not supported):
+If `faber-cache` is not installed, or if its version is older than `0.5.0`:
 - Print:
   `faber-cache is not installed or is too old for this plugin. Install or update it with: npm install -g @fabersep/cache`
 - **Stop immediately.** Do not record a base or read any packet files.
@@ -44,3 +44,22 @@ Reply concisely with:
 1. Which files were loaded by the app and which files came from the desktop packet (taken from the first file's header).
 2. This exact one-line usage note:
    `Fork this base for each task (keep forks on this base's model and effort); a fork inside the hour keeps it warm; a new session without Fork does not use it.`
+
+## Step 5: Offer keep-warm (off by default)
+
+Ask the developer whether they want to keep this base warm and until what time (suggest the end of the working day, e.g. `18:00`; accept `no`).
+
+- If the developer answers **no**:
+  Run `faber-cache desktop-keep-warm-plan --base <base-id> --until no` and start no watcher.
+- If the developer gives an end time:
+  1. Run `faber-cache desktop-keep-warm-plan --base <base-id> --until <HH:MM>` first.
+  2. If the time has already passed, tell the developer the time has passed and ask again without starting a watcher.
+  3. Show the estimated cost of one ping and of a fully idle span until the end time next to the cost of writing the base again (marked as estimated), and state the keep-awake note (on macOS by default the computer stays awake until the end time; `keepAwake: false` in `~/.faber/cache/desktop-plugin.json` turns it off; on Windows keep-awake is not available).
+  4. Start the watcher as a background command (`run_in_background: true`):
+     ```bash
+     faber-cache desktop-watch --base <base-id> --until <until-iso>
+     ```
+  5. **Handling watcher exits (answer is in the exit code — do NOT read the watcher's output file):**
+     - **Exit code `0` (ping):** Start the same `faber-cache desktop-watch --base <base-id> --until <until-iso>` command in the background again, then reply briefly (`ping`).
+     - **Exit code `3` (stop):** Start nothing and reply briefly (`keep-warm stopped`).
+     - **Any other exit code (failure):** Do **not** restart the watcher. Run `faber-cache desktop-watcher-error --base <base-id> --code <exit-code>` and reply that keep-warm stopped with an error.

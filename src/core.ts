@@ -32,7 +32,14 @@ import { isModeVerified, modePolicy } from './measured.js';
 import { Packet, baseMessage, buildPacket, packetInFront, renderPacket } from './packet.js';
 import { appendRecord, ChurnWarning, computePacketChurn, readPacketRecords, readRecords, RecordKind, RunRecord, Usage } from './records.js';
 import { BaseEntry, Registry } from './registry.js';
-import { DesktopBaseRecord, DesktopBaseRegistry } from './desktop-base.js';
+import {
+  defaultKeepWarm,
+  DESKTOP_HEARTBEAT_STALE_MS,
+  DesktopBaseRecord,
+  DesktopBaseRegistry,
+  DesktopCostEstimate,
+  estimateDesktopKeepWarmCost,
+} from './desktop-base.js';
 import { developerExportsTelemetry, startTelemetryReceiver, TelemetryReceiver } from './telemetry.js';
 
 export const ENGINES = ['claude', 'agy', 'codex'] as const;
@@ -858,6 +865,20 @@ export interface SystemPromptKeyStatus {
 export interface DesktopBaseStatus extends DesktopBaseRecord {
   /** True when the project's current packet hash differs from the base's recorded packet hash (feature 06 FR-04.3). */
   stale: boolean;
+  /** Desktop bases past their likely-warm time are 'unknown', never 'expired' (feature 06 FR-04.2, AC-13). */
+  warmState: 'likely-warm' | 'unknown';
+  likelyWarmUntil: string | null;
+  watcherStatus:
+    | 'off'
+    | 'running'
+    | 'stopped (no watcher)'
+    | 'stopped'
+    | 'lapsed'
+    | 'lapsed-ended'
+    | 'replaced'
+    | 'error';
+  keepAwakeStatus: 'on' | 'off' | 'off (computer may sleep)' | 'not available on this system';
+  costEstimate: DesktopCostEstimate;
 }
 
 export interface ProjectStatus {
@@ -1043,7 +1064,57 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
 
   const desktopBases: DesktopBaseStatus[] = new DesktopBaseRegistry(ctx.home)
     .forProject(p.projectDir)
-    .map((b) => ({ ...b, stale: b.packetHash !== p.packet.hash }));
+    .map((b) => {
+      const kw = b.keepWarm ?? defaultKeepWarm();
+      const tsOf = (iso: string | null | undefined): number => {
+        if (!iso) return 0;
+        const t = Date.parse(iso);
+        return Number.isNaN(t) ? 0 : t;
+      };
+      const lastActivityMs = Math.max(
+        tsOf(b.startedAt),
+        tsOf(kw.lastPingAt),
+        tsOf(kw.stoppedAt),
+        tsOf(b.lastBasePromptAt),
+        tsOf(b.lastForkPromptAt),
+      );
+      const warmUntilMs = lastActivityMs > 0 ? lastActivityMs + lifetimeMs : 0;
+      const warmState: 'likely-warm' | 'unknown' = warmUntilMs > 0 && ctx.now() <= warmUntilMs ? 'likely-warm' : 'unknown';
+      const likelyWarmUntil = warmState === 'likely-warm' ? new Date(warmUntilMs).toISOString() : null;
+
+      let watcherStatus: DesktopBaseStatus['watcherStatus'] = kw.state;
+      const heartbeatMs = tsOf(kw.heartbeatAt);
+      if (kw.state === 'running' && heartbeatMs > 0 && ctx.now() - heartbeatMs > DESKTOP_HEARTBEAT_STALE_MS) {
+        watcherStatus = 'stopped (no watcher)';
+      }
+
+      let keepAwakeStatus: DesktopBaseStatus['keepAwakeStatus'] = 'off';
+      if (kw.keepAwakePlatformNote?.includes('not available')) {
+        keepAwakeStatus = 'not available on this system';
+      } else if (!kw.keepAwakeSetting) {
+        keepAwakeStatus = 'off (computer may sleep)';
+      } else if (watcherStatus === 'running' && kw.keepAwakeActive) {
+        keepAwakeStatus = 'on';
+      }
+
+      const costEstimate = estimateDesktopKeepWarmCost({
+        model: b.model,
+        packetBytes: b.packetBytes,
+        pings: kw.pings,
+        stops: kw.stoppedAt && kw.state !== 'lapsed-ended' ? 1 : 0,
+      });
+
+      return {
+        ...b,
+        keepWarm: kw,
+        stale: b.packetHash !== p.packet.hash,
+        warmState,
+        likelyWarmUntil,
+        watcherStatus,
+        keepAwakeStatus,
+        costEstimate,
+      };
+    });
 
   const loginScoped = p.systemPromptKeyParts?.login != null;
   const churnWarning = computePacketChurn(ctx.home, p.projectDir, ctx.now());

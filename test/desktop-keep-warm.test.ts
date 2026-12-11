@@ -1,0 +1,768 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { status } from '../src/core.js';
+import {
+  DesktopBaseRegistry,
+  saveDesktopPluginSettings,
+  startDesktopBase,
+} from '../src/desktop-base.js';
+import {
+  DesktopKeepWarmWatcher,
+  planDesktopKeepWarm,
+  recordWatcherError,
+  SleepHold,
+  WATCHER_EXIT_PING,
+  WATCHER_EXIT_STOP,
+} from '../src/desktop-watcher.js';
+import { setup } from './helpers.js';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
+const SKILL_FILE = path.join(REPO_ROOT, 'plugin', 'skills', 'faber-base', 'SKILL.md');
+const HOOKS_FILE = path.join(REPO_ROOT, 'plugin', 'hooks', 'hooks.json');
+
+function makeFakeHoldFactory() {
+  let active = false;
+  let acquires = 0;
+  let releases = 0;
+  const factory = (): SleepHold => {
+    acquires += 1;
+    active = true;
+    return {
+      get active() {
+        return active;
+      },
+      release() {
+        if (active) {
+          active = false;
+          releases += 1;
+        }
+      },
+    };
+  };
+  return {
+    factory,
+    get active() {
+      return active;
+    },
+    get acquires() {
+      return acquires;
+    },
+    get releases() {
+      return releases;
+    },
+  };
+}
+
+// Group C: Keep-warm (FR-03)
+
+test('06 AC-04: answering no to keep-warm schedules nothing', () => {
+  const e = setup();
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-no',
+    hostSessionId: 'local_sess-no',
+  });
+  const plan = planDesktopKeepWarm(e.home, { baseId: res.base.id, until: 'no' });
+  assert.equal(plan.enabled, false);
+  const saved = new DesktopBaseRegistry(e.home).get(res.base.id)!;
+  assert.equal(saved.keepWarm?.enabled, false);
+  assert.equal(saved.keepWarm?.state, 'off');
+});
+
+test('06 AC-05: a keep-warm end time in the past is refused', () => {
+  const e = setup();
+  const t1400 = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    now: t1400,
+  });
+  assert.throws(
+    () => planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '13:00', now: t1400 }),
+    /already passed/i,
+  );
+  const saved = new DesktopBaseRegistry(e.home).get(res.base.id)!;
+  assert.equal(saved.keepWarm?.enabled, false);
+});
+
+test('06 AC-06: the watcher exits with ping after 50 idle minutes and records a ping', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base',
+    hostSessionId: 'local_sess-base',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+  clock = Date.parse('2026-12-11T14:49:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+
+  clock = Date.parse('2026-12-11T14:50:00.000Z');
+  const out = watcher.step();
+  assert.deepEqual(out, { action: 'exit', code: WATCHER_EXIT_PING, reason: 'ping' });
+
+  const saved = new DesktopBaseRegistry(e.home).get(res.base.id)!;
+  assert.equal(saved.keepWarm?.pings, 1);
+  assert.equal(saved.keepWarm?.lastPingAt, '2026-12-11T14:50:00.000Z');
+});
+
+test('06 AC-07: the watcher exits with stop at the end time and is not restarted', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T17:40:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-stop',
+    hostSessionId: 'local_sess-stop',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-stop',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+  clock = Date.parse('2026-12-11T18:00:00.000Z');
+  const out = watcher.step();
+  assert.deepEqual(out, { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'stop' });
+
+  const saved = new DesktopBaseRegistry(e.home).get(res.base.id)!;
+  assert.equal(saved.keepWarm?.state, 'stopped');
+  assert.equal(saved.keepWarm?.pings, 0);
+  assert.equal(saved.keepWarm?.stoppedAt, '2026-12-11T18:00:00.000Z');
+
+  // Verify skill instructs not restarting on exit code 3.
+  const skill = fs.readFileSync(SKILL_FILE, 'utf8');
+  assert.match(skill, /Exit code `3` \(stop\):.*Start nothing/i);
+});
+
+test('06 AC-19: turning keep-warm on shows the estimated cost first', () => {
+  const e = setup();
+  // Create ~37K-token (~148 KB) desktop packet.
+  fs.writeFileSync(path.join(e.project, 'docs', 'master-prd.md'), '# PRD\n' + 'x'.repeat(148_000));
+  const t0900 = Date.parse('2026-12-11T09:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    now: t0900,
+  });
+
+  const plan = planDesktopKeepWarm(e.home, {
+    baseId: res.base.id,
+    until: '18:00',
+    now: t0900,
+    platform: 'darwin',
+  });
+  assert.equal(plan.enabled, true);
+  assert.ok(plan.cost);
+  assert.equal(plan.cost.estimated, true);
+  assert.equal(plan.cost.readWeight, 0.05);
+  assert.ok(plan.cost.onePingEquivalents > 0);
+  assert.ok(plan.cost.idleSpanPings >= 10);
+  assert.ok(plan.cost.idleSpanEquivalents > plan.cost.onePingEquivalents);
+  assert.ok(plan.cost.rewriteEquivalents > plan.cost.onePingEquivalents);
+});
+
+test('06 AC-22: a fork prompt holds the ping back and shows in status', () => {
+  const e = setup();
+  // Verify plugin hooks.json registers UserPromptSubmit hook.
+  const hooks = JSON.parse(fs.readFileSync(HOOKS_FILE, 'utf8')) as { hooks?: Record<string, unknown> };
+  assert.ok(hooks.hooks?.UserPromptSubmit);
+
+  let clock = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-22',
+    hostSessionId: 'local_sess-base-22',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-22',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+
+  // Hook records fork's first prompt at 14:30 carrying the fork note naming the base's host session ID.
+  const t1430 = Date.parse('2026-12-11T14:30:00.000Z');
+  const reg = new DesktopBaseRegistry(e.home);
+  const hookRes = reg.recordPromptActivity({
+    sessionId: 'sess-fork-1',
+    prompt: '<system-reminder>The user forked this session from local_sess-base-22</system-reminder>\nDo task 1',
+    now: t1430,
+  });
+  assert.equal(hookRes.kind, 'fork');
+  assert.equal(hookRes.baseId, res.base.id);
+
+  // At 14:50 watcher is still waiting (no ping).
+  clock = Date.parse('2026-12-11T14:50:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+
+  const st = status(e.ctx({ now: () => clock }), { project: e.project });
+  const db = st.desktopBases.find((b) => b.id === res.base.id)!;
+  assert.equal(db.lastForkPromptAt, '2026-12-11T14:30:00.000Z');
+  assert.equal(db.warmState, 'likely-warm');
+  assert.equal(db.likelyWarmUntil, '2026-12-11T15:30:00.000Z');
+});
+
+test('06 AC-23: a session without the fork note is not counted as fork activity', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-23',
+    hostSessionId: 'local_sess-base-23',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-23',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+
+  // New session at 14:10 without a fork note -> ignored.
+  const reg = new DesktopBaseRegistry(e.home);
+  const ignored = reg.recordPromptActivity({
+    sessionId: 'sess-unrelated-new',
+    prompt: 'Explain the project architecture',
+    now: Date.parse('2026-12-11T14:10:00.000Z'),
+  });
+  assert.equal(ignored.kind, 'ignored');
+
+  // At 14:50 watcher pings as if no fork ran.
+  clock = Date.parse('2026-12-11T14:50:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'exit', code: WATCHER_EXIT_PING, reason: 'ping' });
+  assert.equal(reg.get(res.base.id)?.lastForkPromptAt, null);
+});
+
+test('06 AC-24: a watcher started outside the base exits with stop at once', () => {
+  const e = setup();
+  const clock = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-24',
+    hostSessionId: 'local_sess-base-24',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-fork-other',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+
+  const out = watcher.step();
+  assert.deepEqual(out, { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'fork-stop' });
+  const saved = new DesktopBaseRegistry(e.home).get(res.base.id)!;
+  assert.equal(saved.keepWarm?.pings, 0);
+  assert.ok(saved.keepWarm?.forkStopAt);
+  assert.equal(hold.acquires, 0);
+});
+
+test('06 AC-25: a prompt in the base holds the ping back', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-25',
+    hostSessionId: 'local_sess-base-25',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-25',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+
+  // Prompt in the base at 14:40.
+  new DesktopBaseRegistry(e.home).recordPromptActivity({
+    sessionId: 'sess-base-25',
+    prompt: 'Quick follow-up in the base',
+    now: Date.parse('2026-12-11T14:40:00.000Z'),
+  });
+
+  // At 14:50 still waiting.
+  clock = Date.parse('2026-12-11T14:50:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+
+  // At 15:30 exits with ping.
+  clock = Date.parse('2026-12-11T15:30:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'exit', code: WATCHER_EXIT_PING, reason: 'ping' });
+});
+
+test('06 AC-26: after a short sleep the watcher pings at once', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-26',
+    hostSessionId: 'local_sess-base-26',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-26',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+
+  // Mac sleeps 14:10 -> 14:55 (55 min since 14:00: < 60 min lifetime, >= 50 min idle).
+  clock = Date.parse('2026-12-11T14:55:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'exit', code: WATCHER_EXIT_PING, reason: 'ping' });
+  assert.equal(new DesktopBaseRegistry(e.home).get(res.base.id)?.keepWarm?.pings, 1);
+});
+
+test('06 AC-27 & AC-36: after a sleep longer than the lifetime the watcher lapses, releases sleep hold, and does not exit', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T12:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-27',
+    hostSessionId: 'local_sess-base-27',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-27',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+  assert.equal(hold.active, true);
+
+  // Mac sleeps 12:10 -> 13:30 (90 min > 60 min lifetime).
+  clock = Date.parse('2026-12-11T13:30:00.000Z');
+  const out = watcher.step();
+  assert.deepEqual(out, { action: 'idle', reason: 'lapsed' });
+  assert.equal(hold.active, false, 'AC-36: lapse must release sleep hold');
+
+  const st = status(e.ctx({ now: () => clock }), { project: e.project });
+  const db = st.desktopBases.find((b) => b.id === res.base.id)!;
+  assert.equal(db.watcherStatus, 'lapsed');
+  assert.equal(db.keepWarm?.lapsedAt, '2026-12-11T13:30:00.000Z');
+  assert.equal(db.keepAwakeStatus, 'off');
+});
+
+test('06 AC-28: keep-warm keeps an idle Mac awake until the end time by default', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-28',
+    hostSessionId: 'local_sess-base-28',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-28',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+  assert.equal(hold.active, true);
+  assert.equal(status(e.ctx({ now: () => clock }), { project: e.project }).desktopBases[0].keepAwakeStatus, 'on');
+
+  // Keep activity fresh until 18:00, then stop releases hold.
+  new DesktopBaseRegistry(e.home).recordPromptActivity({
+    sessionId: 'sess-base-28',
+    prompt: 'keep active',
+    now: Date.parse('2026-12-11T17:30:00.000Z'),
+  });
+  clock = Date.parse('2026-12-11T18:00:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'stop' });
+  assert.equal(hold.active, false);
+});
+
+test('06 AC-29: with keep-awake off, no sleep hold is taken', () => {
+  const e = setup();
+  saveDesktopPluginSettings(e.home, { keepAwake: false });
+  const clock = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-29',
+    hostSessionId: 'local_sess-base-29',
+    now: clock,
+  });
+
+  const plan = planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '18:00', now: clock, platform: 'darwin' });
+  assert.match(plan.keepAwakeNote, /may sleep/i);
+
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-29',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+  assert.equal(hold.acquires, 0);
+
+  const st = status(e.ctx({ now: () => clock }), { project: e.project });
+  assert.equal(st.desktopBases[0].keepAwakeStatus, 'off (computer may sleep)');
+});
+
+test('06 AC-35: after a lapse, a fork prompt resumes keep-warm', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T12:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-35',
+    hostSessionId: 'local_sess-base-35',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-35',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  watcher.step();
+
+  // Lapse at 13:30.
+  clock = Date.parse('2026-12-11T13:30:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'idle', reason: 'lapsed' });
+  assert.equal(hold.active, false);
+
+  // Fork prompt at 14:00 resumes keep-warm and re-acquires sleep hold.
+  clock = Date.parse('2026-12-11T14:00:00.000Z');
+  new DesktopBaseRegistry(e.home).recordPromptActivity({
+    sessionId: 'sess-fork-35',
+    prompt: 'The user forked this session from local_sess-base-35',
+    now: clock,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+  assert.equal(hold.active, true);
+  assert.equal(new DesktopBaseRegistry(e.home).get(res.base.id)?.keepWarm?.resumedAt, '2026-12-11T14:00:00.000Z');
+
+  // 50 minutes later (14:50), exits with ping.
+  clock = Date.parse('2026-12-11T14:50:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'exit', code: WATCHER_EXIT_PING, reason: 'ping' });
+});
+
+test('06 AC-37: on Windows keep-awake is shown as not available', () => {
+  const e = setup();
+  const clock = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-37',
+    hostSessionId: 'local_sess-base-37',
+    now: clock,
+  });
+  const plan = planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '18:00', now: clock, platform: 'win32' });
+  assert.match(plan.keepAwakeNote, /not available on this system/i);
+
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-37',
+    now: () => clock,
+    platform: 'win32',
+    createSleepHold: hold.factory,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+  assert.equal(hold.acquires, 0);
+
+  const st = status(e.ctx({ now: () => clock }), { project: e.project });
+  assert.equal(st.desktopBases[0].keepAwakeStatus, 'not available on this system');
+});
+
+test('06 AC-38: a watcher that exits with an unexpected code is not restarted and status shows failure', () => {
+  const e = setup();
+  const t1420 = Date.parse('2026-12-11T14:20:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    now: Date.parse('2026-12-11T14:00:00.000Z'),
+  });
+  recordWatcherError(e.home, res.base.id, 137, t1420);
+
+  const st = status(e.ctx({ now: () => t1420 }), { project: e.project });
+  assert.equal(st.desktopBases[0].watcherStatus, 'error');
+  assert.equal(st.desktopBases[0].keepWarm?.errorCode, 137);
+
+  const skill = fs.readFileSync(SKILL_FILE, 'utf8');
+  assert.match(skill, /Any other exit code.*Do \*\*not\*\* restart/i);
+  assert.match(skill, /desktop-watcher-error/);
+});
+
+test('06 AC-39: status shows keep-warm stopped (no watcher) when heartbeat is stale', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T14:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-39',
+    hostSessionId: 'local_sess-base-39',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-39',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  watcher.step();
+
+  // App closed at 14:00 -> no more heartbeats; developer checks status at 14:30.
+  clock = Date.parse('2026-12-11T14:30:00.000Z');
+  const st = status(e.ctx({ now: () => clock }), { project: e.project });
+  assert.equal(st.desktopBases[0].watcherStatus, 'stopped (no watcher)');
+});
+
+test('06 AC-40: a sleep that ends after the end time stops keep-warm with no ping', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T17:40:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-40',
+    hostSessionId: 'local_sess-base-40',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-40',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  watcher.step();
+
+  // Mac sleeps 17:50 -> 18:05 (only 25 min since 17:40 < lifetime, but past 18:00 end time).
+  clock = Date.parse('2026-12-11T18:05:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'stop' });
+  const saved = new DesktopBaseRegistry(e.home).get(res.base.id)!;
+  assert.equal(saved.keepWarm?.pings, 0);
+  assert.equal(saved.keepWarm?.state, 'stopped');
+});
+
+test('06 AC-41: a sleep longer than the lifetime that ends after the end time wakes nothing', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T16:00:00.000Z');
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-41',
+    hostSessionId: 'local_sess-base-41',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-base-41',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  watcher.step();
+
+  // Mac sleeps 16:10 -> 18:05 (125 min > lifetime AND past 18:00 end time).
+  clock = Date.parse('2026-12-11T18:05:00.000Z');
+  assert.deepEqual(watcher.step(), { action: 'idle', reason: 'lapsed-ended' });
+  assert.equal(hold.active, false);
+  const saved = new DesktopBaseRegistry(e.home).get(res.base.id)!;
+  assert.equal(saved.keepWarm?.state, 'lapsed-ended');
+  assert.equal(saved.keepWarm?.pings, 0);
+});
+
+test('06 AC-33 (watcher): a replaced base watcher records replaced, releases hold, and never exits', () => {
+  const e = setup();
+  let clock = Date.parse('2026-12-11T09:00:00.000Z');
+  const first = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-old',
+    hostSessionId: 'local_sess-old',
+    now: clock,
+  });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: first.base.id,
+    until: '2026-12-11T18:00:00.000Z',
+    sessionId: 'sess-old',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  watcher.step();
+  assert.equal(hold.active, true);
+
+  // Second base for same project & model at 11:00 replaces the first.
+  clock = Date.parse('2026-12-11T11:00:00.000Z');
+  startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-new',
+    hostSessionId: 'local_sess-new',
+    now: clock,
+  });
+  assert.deepEqual(watcher.step(), { action: 'idle', reason: 'replaced' });
+  assert.equal(hold.active, false);
+  assert.equal(new DesktopBaseRegistry(e.home).get(first.base.id)?.keepWarm?.state, 'replaced');
+});
+
+// Group D: Base in status (FR-04)
+
+test('06 AC-11 (05 AC-35) & AC-12 (05 AC-36): status shows pings, unconfirmed likely-warm time, and estimated cost', () => {
+  const e = setup();
+  const t0900 = Date.parse('2026-12-11T09:00:00.000Z');
+  const t1115 = Date.parse('2026-12-11T11:15:00.000Z');
+  const t1130 = Date.parse('2026-12-11T11:30:00.000Z');
+
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    now: t0900,
+  });
+  new DesktopBaseRegistry(e.home).update(res.base.id, (b) => {
+    b.keepWarm = {
+      ...b.keepWarm!,
+      enabled: true,
+      until: '2026-12-11T18:00:00.000Z',
+      state: 'running',
+      pings: 3,
+      lastPingAt: new Date(t1115).toISOString(),
+      heartbeatAt: new Date(t1130).toISOString(),
+      keepAwakeActive: true,
+    };
+  });
+
+  const st = status(e.ctx({ now: () => t1130 }), { project: e.project });
+  const db = st.desktopBases[0];
+  assert.equal(db.startedAt, '2026-12-11T09:00:00.000Z');
+  assert.equal(db.keepWarm?.until, '2026-12-11T18:00:00.000Z');
+  assert.equal(db.keepWarm?.pings, 3);
+  assert.equal(db.warmState, 'likely-warm');
+  assert.equal(db.likelyWarmUntil, '2026-12-11T12:15:00.000Z');
+
+  // AC-12: estimated cost from base size + model price ratios (Opus 5.5 read = 0.05).
+  assert.equal(db.costEstimate.estimated, true);
+  assert.equal(db.costEstimate.readWeight, 0.05);
+  assert.equal(db.costEstimate.recordedPings, 3);
+  assert.ok(db.costEstimate.recordedEquivalents > 0);
+  assert.ok(db.costEstimate.rewriteEquivalents > 0);
+});
+
+test('06 AC-13 (05 AC-54): a desktop base past its likely-warm time is unknown, not expired', () => {
+  const e = setup();
+  const now = Date.now();
+  const ninetyMinAgo = now - 90 * 60_000;
+  startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    now: ninetyMinAgo,
+  });
+
+  const st = status(e.ctx({ now: () => now }), { project: e.project });
+  assert.equal(st.desktopBases[0].warmState, 'unknown');
+  assert.equal(st.desktopBases[0].likelyWarmUntil, null);
+
+  const cliRes = e.cli(['status', '--project', e.project]);
+  assert.equal(cliRes.code, 0, cliRes.stderr);
+  assert.match(cliRes.stdout, /state: unknown \(forks may have kept it warm\)/i);
+  assert.doesNotMatch(cliRes.stdout, /likely expired/i);
+});
+
+test('06 AC-15 (05 AC-23): a base older than its packet is shown as stale', () => {
+  const e = setup();
+  startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+  });
+
+  // Edit a packet file after the base was started.
+  fs.appendFileSync(path.join(e.project, 'docs', 'master-prd.md'), '\n## New requirement added later\n');
+
+  const st = status(e.ctx(), { project: e.project });
+  assert.equal(st.desktopBases[0].stale, true);
+
+  const cliRes = e.cli(['status', '--project', e.project]);
+  assert.equal(cliRes.code, 0, cliRes.stderr);
+  assert.match(cliRes.stdout, /stale: packet changed, start a new base/i);
+});

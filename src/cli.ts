@@ -4,7 +4,8 @@ import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
-import { startDesktopBase } from './desktop-base.js';
+import { DesktopBaseRegistry, startDesktopBase } from './desktop-base.js';
+import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError } from './desktop-watcher.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
@@ -45,6 +46,9 @@ const OPTIONS = {
   uses: { type: 'string' },
   tasks: { type: 'string' },
   'task-file': { type: 'string' },
+  base: { type: 'string' },
+  until: { type: 'string' },
+  code: { type: 'string' },
   since: { type: 'string' },
   print: { type: 'boolean' },
   unset: { type: 'boolean' },
@@ -171,6 +175,7 @@ async function main(argv: string[]): Promise<number> {
       }
       if (!s.hasRecords) console.log('no record yet');
       for (const db of s.desktopBases) {
+        const kw = db.keepWarm;
         const marker = db.status === 'current' ? '*' : ' ';
         const modelLabel = db.modelSource === 'session' ? `${db.model} (reported by session)` : db.model;
         const stateLabel =
@@ -181,6 +186,30 @@ async function main(argv: string[]): Promise<number> {
         console.log(
           `${marker} ${db.id}  desktop-base  ${modelLabel}  packet ${db.packetHash}  started ${db.startedAt}  [${stateLabel}]${staleLabel}`,
         );
+        if (db.status === 'current') {
+          if (db.warmState === 'likely-warm' && db.likelyWarmUntil) {
+            const hhmm = db.likelyWarmUntil.slice(11, 16);
+            console.log(`    likely warm until ${hhmm} (${db.likelyWarmUntil}, not confirmed)`);
+          } else {
+            console.log('    state: unknown (forks may have kept it warm)');
+          }
+          if (kw && (kw.enabled || kw.state !== 'off')) {
+            const untilPart = kw.until ? `until ${kw.until}` : 'off';
+            const stopPart = kw.stoppedAt ? `, stopped ${kw.stoppedAt}` : '';
+            const lapsePart = kw.lapsedAt ? `, lapsed ${kw.lapsedAt}` : '';
+            const errPart = kw.state === 'error' ? `, error (exit ${kw.errorCode ?? '?'})` : '';
+            console.log(
+              `    keep-warm: ${untilPart}, watcher ${db.watcherStatus}, ${kw.pings} ping attempts, keep-awake ${db.keepAwakeStatus}${stopPart}${lapsePart}${errPart}`,
+            );
+          }
+          if (db.lastBasePromptAt) console.log(`    last base prompt: ${db.lastBasePromptAt}`);
+          if (db.lastForkPromptAt) console.log(`    last fork prompt: ${db.lastForkPromptAt}`);
+          if (db.costEstimate.recordedPings > 0 || db.costEstimate.recordedStops > 0) {
+            console.log(
+              `    keep-warm cost (estimated): ${db.costEstimate.recordedPings} pings, ${db.costEstimate.recordedStops} stops (~${db.costEstimate.recordedEquivalents} input-token equivalents vs ~${db.costEstimate.rewriteEquivalents} to write the base again)`,
+            );
+          }
+        }
       }
       for (const r of s.rows) {
         console.log(
@@ -201,6 +230,63 @@ async function main(argv: string[]): Promise<number> {
       } else {
         for (const f of res.chunkFiles) console.log(f);
       }
+      return 0;
+    }
+    case 'desktop-keep-warm-plan': {
+      if (!values.base) throw new CacheError('--base <id> is required');
+      if (!values.until) throw new CacheError('--until <HH:MM|ISO|no> is required');
+      const plan = planDesktopKeepWarm(ctx.home, {
+        baseId: values.base,
+        until: values.until,
+        now: ctx.now(),
+      });
+      if (values.json) {
+        console.log(JSON.stringify(plan, null, 2));
+      } else if (!plan.enabled) {
+        console.log(`keep-warm off for base ${plan.baseId}`);
+      } else if (plan.cost) {
+        console.log(`keep-warm until ${plan.until} (estimated):`);
+        console.log(
+          `  one ping: ~${plan.cost.onePingEquivalents} input-token equivalents; idle span (${plan.cost.idleSpanPings} pings): ~${plan.cost.idleSpanEquivalents} (vs ~${plan.cost.rewriteEquivalents} to write the base again)`,
+        );
+        console.log(`  keep-awake: ${plan.keepAwakeNote}`);
+      }
+      return 0;
+    }
+    case 'desktop-watch': {
+      if (!values.base) throw new CacheError('--base <id> is required');
+      if (!values.until) throw new CacheError('--until <ISO> is required');
+      const watcher = new DesktopKeepWarmWatcher({
+        home: ctx.home,
+        baseId: values.base,
+        until: values.until,
+      });
+      return await watcher.run();
+    }
+    case 'desktop-watcher-error': {
+      if (!values.base) throw new CacheError('--base <id> is required');
+      const code = Number(values.code ?? 1);
+      recordWatcherError(ctx.home, values.base, Number.isFinite(code) ? code : 1, ctx.now());
+      console.log(`keep-warm stopped with an error (exit ${code})`);
+      return 0;
+    }
+    case 'desktop-hook-prompt': {
+      let raw = '';
+      if (!process.stdin.isTTY) {
+        for await (const chunk of process.stdin) raw += String(chunk);
+      }
+      let sessionId: string | null = process.env.CLAUDE_CODE_SESSION_ID?.trim() || null;
+      let prompt = '';
+      if (raw.trim()) {
+        try {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          if (typeof parsed.session_id === 'string' && parsed.session_id.trim()) sessionId = parsed.session_id.trim();
+          if (typeof parsed.prompt === 'string') prompt = parsed.prompt;
+        } catch {
+          // Ignore malformed hook input; never block the prompt.
+        }
+      }
+      new DesktopBaseRegistry(ctx.home).recordPromptActivity({ sessionId, prompt, now: ctx.now() });
       return 0;
     }
     case 'warm': {

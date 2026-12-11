@@ -15,17 +15,46 @@ export type { BaseEntry, PrintedOpenRecord } from './registry.js';
 export {
   buildDesktopPacket,
   chunkTextForRead,
+  defaultKeepWarm,
+  DESKTOP_HEAD_TOKENS,
+  DESKTOP_HEARTBEAT_STALE_MS,
+  DESKTOP_IDLE_GAP_MIN,
   DesktopBaseRegistry,
+  desktopModelPriceWeights,
+  estimateDesktopKeepWarmCost,
+  extractForkParentHostId,
+  loadDesktopPluginSettings,
   MAX_DESKTOP_CHUNK_BYTES,
   MAX_DESKTOP_CHUNK_LINES,
+  parseKeepWarmUntil,
   renderDesktopPacket,
+  saveDesktopPluginSettings,
   startDesktopBase,
 } from './desktop-base.js';
 export type {
   DesktopBaseRecord,
+  DesktopCostEstimate,
+  DesktopKeepWarm,
   DesktopModelSource,
   DesktopPacket,
+  DesktopPluginSettings,
+  KeepWarmState,
   StartDesktopBaseRequest,
   StartDesktopBaseResult,
 } from './desktop-base.js';
+export {
+  createMacOsSleepHold,
+  DesktopKeepWarmWatcher,
+  planDesktopKeepWarm,
+  recordWatcherError,
+  WATCHER_EXIT_PING,
+  WATCHER_EXIT_STOP,
+} from './desktop-watcher.js';
+export type {
+  KeepWarmPlanResult,
+  SleepHold,
+  SleepHoldFactory,
+  WatcherOptions,
+  WatcherStepOutcome,
+} from './desktop-watcher.js';
 export { McpServer, MCP_TOOLS } from './mcp.js';
