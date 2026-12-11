@@ -78,8 +78,10 @@ async function main(): Promise<void> {
   if (delay) await new Promise((r) => setTimeout(r, delay));
 
   const resume = opt('--resume');
+  const appendFile = opt('--append-system-prompt-file');
+  const appendContent = appendFile ? fs.readFileSync(appendFile, 'utf8') : '';
   const sig = JSON.stringify(args.filter((a, i) => !['--resume', '--fork-session'].includes(a) && args[i - 1] !== '--resume'));
-  let prior: Session = { blocks: [sig], isBase: false };
+  let prior: Session = { blocks: appendContent ? [sig, appendContent] : [sig], isBase: false };
   if (resume) {
     try {
       prior = JSON.parse(fs.readFileSync(path.join(dir, 'sessions', `${resume}.json`), 'utf8')) as Session;
@@ -145,7 +147,14 @@ async function main(): Promise<void> {
   if (stdin.includes('Reply with the single word: ready')) reply = 'ready';
 
   const turns = Math.max(1, Number(process.env.FAKE_TURNS ?? 1));
-  const first = { input_tokens: 3, cache_creation_input_tokens: total - read - 3 > 0 ? total - read - 3 : 0, cache_read_input_tokens: read, output_tokens: 2 };
+  const overrideRead = process.env.FAKE_FIRST_READ !== undefined ? Number(process.env.FAKE_FIRST_READ) : null;
+  const overrideWrite = process.env.FAKE_FIRST_WRITE !== undefined ? Number(process.env.FAKE_FIRST_WRITE) : null;
+  const first = {
+    input_tokens: 3,
+    cache_creation_input_tokens: overrideWrite !== null ? overrideWrite : (total - read - 3 > 0 ? total - read - 3 : 0),
+    cache_read_input_tokens: overrideRead !== null ? overrideRead : read,
+    output_tokens: 2,
+  };
   out({ type: 'system', subtype: 'init', session_id: session });
   let sumRead = 0;
   let sumWrite = 0;

@@ -22,10 +22,18 @@ export interface BaseEntry {
   parts: Record<string, unknown>;
 }
 
+export interface PrintedOpenRecord {
+  packetHash: string;
+  packetFile: string;
+  at: number;
+}
+
 interface RegistryFile {
   bases: Record<string, BaseEntry>;
   /** First no-base call per key, for the second-call rule (FR-04.4). */
   seen: Record<string, number>;
+  /** Last `open --print` packet hash per project, so `status` can flag outdated printed commands (FR-02.4). */
+  printed: Record<string, PrintedOpenRecord>;
 }
 
 /** The host-local registry (FR-03.1), written atomically under its own lock. */
@@ -45,9 +53,9 @@ export class Registry {
   load(): RegistryFile {
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<RegistryFile>;
-      return { bases: raw.bases ?? {}, seen: raw.seen ?? {} };
+      return { bases: raw.bases ?? {}, seen: raw.seen ?? {}, printed: raw.printed ?? {} };
     } catch {
-      return { bases: {}, seen: {} };
+      return { bases: {}, seen: {}, printed: {} };
     }
   }
 
@@ -97,5 +105,15 @@ export class Registry {
 
   seenAt(key: string): number | undefined {
     return this.load().seen[key];
+  }
+
+  recordPrinted(project: string, entry: PrintedOpenRecord): void {
+    this.update((d) => {
+      d.printed[project] = entry;
+    });
+  }
+
+  lastPrinted(project: string): PrintedOpenRecord | undefined {
+    return this.load().printed[project];
   }
 }

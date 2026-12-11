@@ -26,6 +26,9 @@ export interface StatsRow {
   /** Dollars, priced from the engine's own cost of the runs that resume nothing; null when unknown. */
   paidUsd: number | null;
   savedUsd: number | null;
+  /** Raw first-request cache read/write totals for system-prompt runs (never classified as hit or miss). */
+  rawCacheRead?: number;
+  rawCacheWrite?: number;
 }
 
 export function computeStats(home: string, opts: { project?: string; since?: string } = {}): StatsRow[] {
@@ -44,13 +47,16 @@ export function computeStats(home: string, opts: { project?: string; since?: str
   const rows: StatsRow[] = [];
   for (const list of groups.values()) {
     const runs = list.filter((r) => r.kind === 'run');
-    const withBase = runs.filter((r) => (r.base === 'with-base' || r.base === 'prefix') && r.readShare !== null && r.outcome === 'ok');
+    const head = list[0];
+    const isSystemPrompt = head.mode === 'system-prompt' || head.route === 'system-prompt';
+    const withBase = isSystemPrompt
+      ? []
+      : runs.filter((r) => (r.base === 'with-base' || r.base === 'prefix') && r.readShare !== null && r.outcome === 'ok');
     const builds = list.filter((r) => r.kind === 'build' && r.outcome === 'ok');
     const warmups = list.filter((r) => r.kind === 'warmup');
-    const head = list[0];
     const paid = list.reduce((n, r) => n + inputEquivalents(r.total), 0);
     const overhead = [...builds, ...warmups].reduce((n, r) => n + inputEquivalents(r.total), 0);
-    const forks = runs.filter((r) => r.base === 'with-base' && r.outcome === 'ok');
+    const forks = isSystemPrompt ? [] : runs.filter((r) => r.base === 'with-base' && r.outcome === 'ok');
     const saved = forks.length ? forks.reduce((n, r) => n + forkSaving(r), 0) - overhead : 0;
     const rate = usdPerEquivalent(list);
     rows.push({
@@ -61,7 +67,7 @@ export function computeStats(home: string, opts: { project?: string; since?: str
       runs: runs.length,
       runsWithBase: withBase.length,
       meanReadShare: withBase.length ? round3(withBase.reduce((n, r) => n + (r.readShare ?? 0), 0) / withBase.length) : null,
-      underBar: runs.filter((r) => r.cacheMiss).length,
+      underBar: isSystemPrompt ? 0 : runs.filter((r) => r.cacheMiss).length,
       builds: builds.length,
       buildCacheWrite: builds.reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
       warmups: warmups.length,
@@ -72,6 +78,12 @@ export function computeStats(home: string, opts: { project?: string; since?: str
       savedShare: forks.length && paid + saved > 0 ? round3(saved / (paid + saved)) : null,
       paidUsd: rate === null ? null : round4(paid * rate),
       savedUsd: rate === null || !forks.length ? null : round4(saved * rate),
+      ...(isSystemPrompt
+        ? {
+            rawCacheRead: runs.reduce((n, r) => n + (r.first?.cacheRead ?? 0), 0),
+            rawCacheWrite: runs.reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
+          }
+        : {}),
     });
   }
   return rows.sort((a, b) => a.project.localeCompare(b.project) || a.profile.localeCompare(b.profile));
@@ -99,6 +111,15 @@ function dollars(n: number): string {
 
 /** The plain-language stats block for one project, profile, engine and mode. */
 export function formatStatsRow(r: StatsRow): string {
+  if (r.mode === 'system-prompt') {
+    const paid = r.paidUsd === null ? `${short(r.paidEquivalents)} input-token equivalents` : dollars(r.paidUsd);
+    return [
+      `${r.project}  (${r.engine}, system-prompt route, ${r.profile} profile)`,
+      `  runs:   ${r.runs}; ${plural(r.warmups, 'warm-up')}`,
+      `  cache:  first-request totals ${r.rawCacheRead ?? 0} read, ${r.rawCacheWrite ?? 0} written`,
+      `  cost:   paid ${paid}`,
+    ].join('\n');
+  }
   const share = r.meanReadShare === null ? 'n/a' : `${Math.round(r.meanReadShare * 100)}%`;
   const lines = [
     `${r.project}  (${r.engine}, ${r.mode} mode, ${r.profile} profile)`,

@@ -3,22 +3,33 @@ import { Config, Profile, READ_ONLY, cacheHome, loadConfig, projectConfig, resol
 import {
   EngineRun,
   Mode,
+  Route,
   RunOptions,
   WARMUP_MESSAGE,
   claudeBin,
+  claudeLoginId,
   claudeVersion,
   keyBits,
   modeRefusal,
   openArgs,
   lastForkActivity,
   runClaude,
+  systemPromptOpenArgs,
+  systemPromptSettingsFingerprint,
 } from './engines/claude.js';
 import { agyKeyBits, agyVersion, runAgy, UNVERIFIED_MESSAGE } from './engines/agy.js';
-import { KeyParts, keyOf, keyParts } from './key.js';
+import {
+  KeyParts,
+  SystemPromptKeyParts,
+  diffSystemPromptKeyParts,
+  keyOf,
+  keyParts,
+  systemPromptKeyOf,
+} from './key.js';
 import { acquire, unlock } from './lock.js';
 import { isModeVerified, modePolicy } from './measured.js';
-import { Packet, baseMessage, buildPacket, packetInFront } from './packet.js';
-import { appendRecord, RunRecord, Usage } from './records.js';
+import { Packet, baseMessage, buildPacket, packetInFront, renderPacket } from './packet.js';
+import { appendRecord, readRecords, RecordKind, RunRecord, Usage } from './records.js';
 import { BaseEntry, Registry } from './registry.js';
 
 export const ENGINES = ['claude', 'agy', 'codex'] as const;
@@ -61,6 +72,8 @@ export function defaultContext(overrides: Partial<Context> = {}): Context {
 export interface TaskRequest {
   project: string;
   profile?: string;
+  /** Execution route for Claude Code: `system-prompt` (default) or `fork` (feature 01). */
+  route?: Route;
   mode?: Mode;
   engine?: string;
   model?: string;
@@ -85,6 +98,7 @@ interface Prepared {
   projectDir: string;
   engine: Engine;
   engineVersion: string;
+  route: Route | 'prefix';
   mode: Mode;
   profileName: string;
   profile: Profile;
@@ -92,6 +106,7 @@ interface Prepared {
   packet: Packet;
   key: string;
   parts: Record<string, unknown>;
+  systemPromptKeyParts?: SystemPromptKeyParts;
   needsWarmup: boolean;
   breakEven: number;
 }
@@ -110,9 +125,9 @@ export function prepare(ctx: Context, req: TaskRequest, defaultMode: Mode = 'fix
   const projectDir = resolveProject(req.project);
   const engine = checkEngine(req.engine);
   const { name: profileName, profile } = resolveProfile(ctx.config, projectDir, req.profile ?? defaultProfile, req.forceReadOnly);
-  const packet = buildPacket(ctx.config, projectDir);
 
   if (engine === 'agy') {
+    const packet = buildPacket(ctx.config, projectDir, { devExcludes: [] });
     const mode = req.mode ?? 'prefix';
     if (mode !== 'prefix') throw new CacheError(`unknown mode "${mode}" for agy; agy only supports prefix mode`);
     const engineVersion = agyVersion();
@@ -132,6 +147,7 @@ export function prepare(ctx: Context, req: TaskRequest, defaultMode: Mode = 'fix
       projectDir,
       engine,
       engineVersion,
+      route: 'prefix',
       mode,
       profileName,
       profile,
@@ -144,13 +160,54 @@ export function prepare(ctx: Context, req: TaskRequest, defaultMode: Mode = 'fix
     };
   }
 
+  const route: Route = req.route ?? 'system-prompt';
+  if (route !== 'system-prompt' && route !== 'fork') {
+    throw new CacheError(`unknown route "${String(route)}"; use system-prompt or fork`);
+  }
+
+  const packet = buildPacket(ctx.config, projectDir);
+  const model = req.model ?? projectConfig(ctx.config, projectDir).model ?? ctx.config.model;
+  const engineVersion = claudeVersion();
+  if (!engineVersion) throw new CacheError('Claude Code is not installed or not on PATH (`claude --version` failed)');
+
+  if (route === 'system-prompt') {
+    if (req.mode !== undefined && req.mode !== 'system-prompt') {
+      throw new CacheError(`--mode "${req.mode}" applies to --route fork only`);
+    }
+    const spParts: SystemPromptKeyParts = {
+      route: 'system-prompt',
+      engine,
+      engineVersion,
+      model,
+      packetHash: packet.hash,
+      profile: profileName,
+      tools: profile.tools,
+      permissionMode: profile.permissionMode,
+      settingsFingerprint: systemPromptSettingsFingerprint(projectDir),
+      login: claudeLoginId(),
+    };
+    return {
+      projectDir,
+      engine,
+      engineVersion,
+      route: 'system-prompt',
+      mode: 'system-prompt',
+      profileName,
+      profile,
+      model,
+      packet,
+      key: systemPromptKeyOf(spParts),
+      parts: { ...spParts },
+      systemPromptKeyParts: spParts,
+      needsWarmup: false,
+      breakEven: 1,
+    };
+  }
+
   const mode = req.mode ?? defaultMode;
   if (mode !== 'fixed' && mode !== 'default') throw new CacheError(`unknown mode "${mode}"; use fixed or default`);
   const refusal = modeRefusal(mode);
   if (refusal) throw new CacheError(refusal);
-  const model = req.model ?? projectConfig(ctx.config, projectDir).model ?? ctx.config.model;
-  const engineVersion = claudeVersion();
-  if (!engineVersion) throw new CacheError('Claude Code is not installed or not on PATH (`claude --version` failed)');
   const kp: KeyParts = {
     engine,
     engineVersion,
@@ -166,6 +223,7 @@ export function prepare(ctx: Context, req: TaskRequest, defaultMode: Mode = 'fix
     projectDir,
     engine,
     engineVersion,
+    route: 'fork',
     mode,
     profileName,
     profile,
@@ -205,6 +263,7 @@ function record(ctx: Context, p: Prepared, fields: Partial<RunRecord> & Pick<Run
     model: p.model,
     tools: p.profile.tools ? p.profile.tools.join(',') : 'all',
     key: p.key,
+    ...(p.route === 'system-prompt' || p.route === 'fork' ? { route: p.route } : {}),
     fromSession: null,
     session: null,
     first: null,
@@ -411,10 +470,49 @@ async function runFork(ctx: Context, p: Prepared, req: TaskRequest, task: string
   return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec };
 }
 
-/** One task (FR-05.1): fork a fresh base, build one when it pays, or run with the packet in front. */
+/** System-prompt route run (feature 05 FR-02): packet appended to system prompt, packet files excluded per run, no hit/miss label. */
+async function runSystemPrompt(ctx: Context, p: Prepared, req: TaskRequest, task: string): Promise<TaskResult> {
+  const packetFile = renderPacket(ctx.home, p.packet);
+  const out = await ctx.runner({
+    engine: p.engine,
+    mode: 'system-prompt',
+    profile: p.profile,
+    model: p.model,
+    cwd: p.projectDir,
+    stdin: task,
+    appendSystemPromptFile: packetFile,
+    excludePaths: p.packet.excludePaths,
+    maxTurns: req.maxTurns,
+    signal: req.signal,
+    onSpawn: req.onSpawn,
+  });
+  const rec = record(ctx, p, {
+    kind: 'run',
+    route: 'system-prompt',
+    base: 'system-prompt',
+    packetHash: p.packet.hash,
+    keyParts: p.parts,
+    fromSession: null,
+    session: out.session,
+    first: out.first,
+    total: out.total,
+    costUsd: out.costUsd ?? null,
+    refPrefix: null,
+    readShare: null,
+    ownTokens: null,
+    cacheMiss: false,
+    outcome: out.ok ? 'ok' : out.stopped ? 'stopped' : 'error',
+    error: out.error,
+    task: task.slice(0, 120),
+  });
+  return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec };
+}
+
+/** One task (FR-05.1 / feature 05 FR-02): system-prompt route by default for Claude Code, or fork route with `--route fork`. */
 export async function runTask(ctx: Context, req: TaskRequest, task: string): Promise<TaskResult> {
   const p = prepare(ctx, req);
   if (p.mode === 'prefix') return runPrefix(ctx, p, req, task);
+  if (p.route === 'system-prompt') return runSystemPrompt(ctx, p, req, task);
   const reg = new Registry(ctx.home);
   const entry = reg.get(p.key);
   if (isFresh(ctx, entry)) return runFork(ctx, p, req, task, entry);
@@ -435,7 +533,7 @@ export async function runTask(ctx: Context, req: TaskRequest, task: string): Pro
   return runFork(ctx, p, req, task, got.entry);
 }
 
-/** A fan-out (FR-05.3): build and warm once, then fork every task with a parallel limit. */
+/** A fan-out (FR-05.3): run every task with a parallel limit. */
 export async function runTasks(ctx: Context, req: TaskRequest, tasks: string[]): Promise<TaskResult[]> {
   if (tasks.length === 0) return [];
   const p = prepare(ctx, req);
@@ -446,6 +544,19 @@ export async function runTasks(ctx: Context, req: TaskRequest, tasks: string[]):
       while (next < tasks.length) {
         const i = next++;
         results[i] = await runPrefix(ctx, p, req, tasks[i]);
+      }
+    };
+    const width = Math.max(1, Math.min(ctx.config.limits.parallel, tasks.length));
+    await Promise.all(Array.from({ length: width }, worker));
+    return results;
+  }
+  if (p.route === 'system-prompt') {
+    const results: TaskResult[] = new Array(tasks.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < tasks.length) {
+        const i = next++;
+        results[i] = await runSystemPrompt(ctx, p, req, tasks[i]);
       }
     };
     const width = Math.max(1, Math.min(ctx.config.limits.parallel, tasks.length));
@@ -468,15 +579,74 @@ export async function runTasks(ctx: Context, req: TaskRequest, tasks: string[]):
   return results;
 }
 
-/** `faber-cache warm` (FR-04.5): one build ahead of a batch, never a schedule. */
-export async function warm(ctx: Context, req: TaskRequest): Promise<BaseEntry> {
+export interface WarmResult {
+  route: Route;
+  key: string;
+  project: string;
+  profile: string;
+  mode: string;
+  engine: string;
+  engineVersion: string;
+  model: string;
+  baseSession: string | null;
+  warmSession: string | null;
+  session?: string | null;
+  packetFile?: string;
+}
+
+/** `faber-cache warm` (FR-04.5 / feature 05 FR-10): sends a system-prompt warm-up, or builds a fork base with `--route fork`. */
+export async function warm(ctx: Context, req: TaskRequest): Promise<WarmResult> {
   if (req.engine === 'agy') {
     throw new CacheError('agy runs in prefix mode and has no base session to warm; run tasks directly with --engine agy');
   }
   const p = prepare(ctx, req, 'fixed');
+  if (p.route === 'system-prompt') {
+    const packetFile = renderPacket(ctx.home, p.packet);
+    const out = await ctx.runner({
+      engine: p.engine,
+      mode: 'system-prompt',
+      profile: p.profile,
+      model: p.model,
+      cwd: p.projectDir,
+      stdin: WARMUP_MESSAGE,
+      appendSystemPromptFile: packetFile,
+      excludePaths: p.packet.excludePaths,
+      signal: req.signal,
+      onSpawn: req.onSpawn,
+    });
+    record(ctx, p, {
+      kind: 'warmup',
+      route: 'system-prompt',
+      base: 'system-prompt',
+      packetHash: p.packet.hash,
+      keyParts: p.parts,
+      session: out.session,
+      first: out.first,
+      total: out.total,
+      costUsd: out.costUsd ?? null,
+      cacheMiss: false,
+      outcome: out.ok ? 'ok' : out.stopped ? 'stopped' : 'error',
+      error: out.error,
+    });
+    if (!out.ok) throw new CacheError(`warm-up failed: ${out.error ?? 'unknown error'}`);
+    return {
+      route: 'system-prompt',
+      key: p.key,
+      project: p.projectDir,
+      profile: p.profileName,
+      mode: p.mode,
+      engine: p.engine,
+      engineVersion: p.engineVersion,
+      model: p.model,
+      baseSession: null,
+      warmSession: null,
+      session: out.session,
+      packetFile,
+    };
+  }
   const got = await ensureBase(ctx, p, req);
   if ('fallback' in got) throw new CacheError(`no base built: ${got.fallback}`);
-  return got.entry;
+  return { ...got.entry, route: 'fork' };
 }
 
 function shellQuote(s: string): string {
@@ -484,11 +654,13 @@ function shellQuote(s: string): string {
 }
 
 export interface OpenPlan {
+  route: Route;
   cwd: string;
   bin: string;
   args: string[];
   command: string;
-  entry: BaseEntry;
+  packetFile?: string;
+  entry: BaseEntry | null;
   prepared: Prepared;
 }
 
@@ -497,30 +669,51 @@ function refuseNoFork(engine: string | undefined): void {
   if (engine === 'codex') throw new CacheError('the Codex adapter is not in v0.1; interactive open needs its fork, unverified until measured');
 }
 
-/** The interactive fork of the warm default-prompt base, built first if needed (FR-06.1). */
-export async function planOpen(ctx: Context, req: TaskRequest): Promise<OpenPlan> {
+/** Plan an interactive session: system-prompt route by default (feature 05 FR-02), or fork of a warm base with `--route fork`. */
+export async function planOpen(ctx: Context, req: TaskRequest, opts: { print?: boolean } = {}): Promise<OpenPlan> {
   refuseNoFork(req.engine);
   const p = prepare(ctx, req, 'default', 'interactive');
+  const bin = claudeBin();
+  if (p.route === 'system-prompt') {
+    const packetFile = renderPacket(ctx.home, p.packet);
+    const args = systemPromptOpenArgs(p.profile, p.model, packetFile, p.packet.excludePaths);
+    const command = `cd ${shellQuote(p.projectDir)} && ${[bin, ...args].map(shellQuote).join(' ')}`;
+    if (opts.print) {
+      new Registry(ctx.home).recordPrinted(p.projectDir, { packetHash: p.packet.hash, packetFile, at: ctx.now() });
+    }
+    return { route: 'system-prompt', cwd: p.projectDir, bin, args, command, packetFile, entry: null, prepared: p };
+  }
   const got = await ensureBase(ctx, p, req);
   if ('fallback' in got) throw new CacheError(`no base to open: ${got.fallback}`);
   const session = got.entry.warmSession ?? got.entry.baseSession;
-  const bin = claudeBin();
   const args = openArgs(p.mode, p.profile, p.model, session);
   const command = `cd ${shellQuote(p.projectDir)} && ${[bin, ...args].map(shellQuote).join(' ')}`;
-  return { cwd: p.projectDir, bin, args, command, entry: got.entry, prepared: p };
+  return { route: 'fork', cwd: p.projectDir, bin, args, command, entry: got.entry, prepared: p };
 }
 
-/** Launch the interactive fork in this terminal (FR-06.3): last read updated, one open record. */
+/** Launch the planned interactive session in this terminal. */
 export async function launchOpen(ctx: Context, plan: OpenPlan): Promise<number> {
-  const reg = new Registry(ctx.home);
-  reg.touch(plan.entry.key, ctx.now());
-  record(ctx, plan.prepared, {
-    kind: 'open',
-    base: 'with-base',
-    fromSession: plan.entry.warmSession ?? plan.entry.baseSession,
-    refPrefix: plan.entry.refPrefix,
-    outcome: 'ok',
-  });
+  if (plan.route === 'fork' && plan.entry) {
+    const reg = new Registry(ctx.home);
+    reg.touch(plan.entry.key, ctx.now());
+    record(ctx, plan.prepared, {
+      kind: 'open',
+      route: 'fork',
+      base: 'with-base',
+      fromSession: plan.entry.warmSession ?? plan.entry.baseSession,
+      refPrefix: plan.entry.refPrefix,
+      outcome: 'ok',
+    });
+  } else {
+    record(ctx, plan.prepared, {
+      kind: 'open',
+      route: 'system-prompt',
+      base: 'system-prompt',
+      packetHash: plan.prepared.packet.hash,
+      keyParts: plan.prepared.parts,
+      outcome: 'ok',
+    });
+  }
   return new Promise((resolve) => {
     const child = spawn(plan.bin, plan.args, { cwd: plan.cwd, stdio: 'inherit' });
     child.on('error', () => resolve(1));
@@ -542,10 +735,74 @@ export interface StatusRow {
   current: boolean;
 }
 
-/** `faber-cache status` (FR-12.2): the current key and every registered base of the project. */
-export function status(ctx: Context, req: TaskRequest): { project: string; currentKey: string; rows: StatusRow[] } {
+export interface PacketSummary {
+  hash: string;
+  files: string[];
+  skipped: string[];
+  excluded: string[];
+  bytes: number;
+}
+
+export interface PrintedCommandWarning {
+  outdated: boolean;
+  printedHash: string;
+  currentHash: string;
+  message: string;
+}
+
+export interface SystemPromptRunSummary {
+  at: string;
+  kind: RecordKind;
+  key: string;
+  model: string;
+  engineVersion: string;
+  profile: string;
+  cacheRead: number | null;
+  cacheWrite: number | null;
+  newKey: boolean;
+  changedParts: string[];
+}
+
+export interface SystemPromptKeyStatus {
+  key: string;
+  model: string;
+  engineVersion: string;
+  profile: string;
+  packetHash: string | null;
+  runs: SystemPromptRunSummary[];
+  likelyWarmUntil: string | null;
+  loginScoped: boolean;
+}
+
+export interface ProjectStatus {
+  project: string;
+  route: Route | 'prefix';
+  currentKey: string;
+  loginScoped: boolean;
+  packet: PacketSummary;
+  printedWarning: PrintedCommandWarning | null;
+  systemPromptKeys: SystemPromptKeyStatus[];
+  rows: StatusRow[];
+}
+
+function keyPartsFromRecord(r: RunRecord): Partial<SystemPromptKeyParts> {
+  if (r.keyParts && typeof r.keyParts === 'object') {
+    return r.keyParts as Partial<SystemPromptKeyParts>;
+  }
+  return {
+    model: r.model,
+    engineVersion: r.engineVersion,
+    packetHash: r.packetHash,
+    tools: r.tools === 'all' ? null : r.tools.split(','),
+  };
+}
+
+/** `faber-cache status` (FR-12.2 / feature 05 FR-01, FR-02.4, FR-02.6, FR-09): packet, system-prompt keys, and fork-route bases. */
+export function status(ctx: Context, req: TaskRequest): ProjectStatus {
   const p = prepare(ctx, req);
-  const bases = new Registry(ctx.home).load().bases;
+  const reg = new Registry(ctx.home);
+  const loaded = reg.load();
+  const bases = loaded.bases;
   const maxAge = (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
   const rows = Object.values(bases)
     .filter((e) => e.project === p.projectDir)
@@ -568,7 +825,89 @@ export function status(ctx: Context, req: TaskRequest): { project: string; curre
     })
     .sort((a, b) => b._lastRead - a._lastRead)
     .map(({ _lastRead: _, ...row }) => row);
-  return { project: p.projectDir, currentKey: p.key, rows };
+
+  const packet: PacketSummary = {
+    hash: p.packet.hash,
+    files: p.packet.files.map((f) => f.label),
+    skipped: p.packet.skipped,
+    excluded: p.packet.excluded,
+    bytes: p.packet.bytes,
+  };
+
+  const lastPrinted = loaded.printed[p.projectDir];
+  const printedWarning: PrintedCommandWarning | null =
+    lastPrinted && lastPrinted.packetHash !== p.packet.hash
+      ? {
+          outdated: true,
+          printedHash: lastPrinted.packetHash,
+          currentHash: p.packet.hash,
+          message: `printed command opens an older packet (${lastPrinted.packetHash}, current ${p.packet.hash}); print it again with \`faber-cache open --print\``,
+        }
+      : null;
+
+  const spRecords = readRecords(ctx.home).filter(
+    (r) => r.project === p.projectDir && (r.route === 'system-prompt' || r.mode === 'system-prompt'),
+  );
+  const seenKeys = new Set<string>();
+  let prevParts: Partial<SystemPromptKeyParts> | null = null;
+  const byKey = new Map<string, { meta: SystemPromptKeyStatus; lastUsageAt: number | null }>();
+
+  for (const r of spRecords) {
+    const currParts = keyPartsFromRecord(r);
+    let newKey = false;
+    let changedParts: string[] = [];
+    if (!seenKeys.has(r.key)) {
+      seenKeys.add(r.key);
+      if (prevParts !== null) {
+        newKey = true;
+        changedParts = diffSystemPromptKeyParts(prevParts, currParts);
+      }
+      prevParts = currParts;
+    }
+    let group = byKey.get(r.key);
+    if (!group) {
+      group = {
+        meta: {
+          key: r.key,
+          model: r.model,
+          engineVersion: r.engineVersion,
+          profile: r.profile,
+          packetHash: r.packetHash ?? currParts.packetHash ?? null,
+          runs: [],
+          likelyWarmUntil: null,
+          loginScoped: Boolean(currParts.login),
+        },
+        lastUsageAt: null,
+      };
+      byKey.set(r.key, group);
+    }
+    group.meta.runs.push({
+      at: r.at,
+      kind: r.kind,
+      key: r.key,
+      model: r.model,
+      engineVersion: r.engineVersion,
+      profile: r.profile,
+      cacheRead: r.first ? r.first.cacheRead : null,
+      cacheWrite: r.first ? r.first.cacheWrite : null,
+      newKey,
+      changedParts,
+    });
+    if (r.first !== null) {
+      const ts = Date.parse(r.at);
+      if (!Number.isNaN(ts) && (group.lastUsageAt === null || ts > group.lastUsageAt)) {
+        group.lastUsageAt = ts;
+      }
+    }
+  }
+
+  const systemPromptKeys: SystemPromptKeyStatus[] = [...byKey.values()].map(({ meta, lastUsageAt }) => ({
+    ...meta,
+    likelyWarmUntil: lastUsageAt !== null ? new Date(lastUsageAt + ctx.config.lifetimeMin * 60_000).toISOString() : null,
+  }));
+
+  const loginScoped = p.systemPromptKeyParts?.login != null;
+  return { project: p.projectDir, route: p.route, currentKey: p.key, loginScoped, packet, printedWarning, systemPromptKeys, rows };
 }
 
 export interface AgyMeasurementRun {

@@ -1,7 +1,6 @@
 import * as readline from 'node:readline';
 import { CacheError, Context, defaultContext, planOpen, runTask, runTasks, status, TaskResult, warm } from './core.js';
-import { currentDepth } from './engines/claude.js';
-import { Mode } from './engines/claude.js';
+import { currentDepth, Mode, Route } from './engines/claude.js';
 import { getPackageVersion } from './version.js';
 
 interface JsonRpcRequest {
@@ -12,31 +11,33 @@ interface JsonRpcRequest {
 }
 
 const project = { type: 'string', description: 'The project folder (absolute, or relative to the server working folder).' };
-const mode = { type: 'string', enum: ['fixed', 'default', 'prefix'], description: 'fixed (default for claude), default, or prefix (for agy).' };
+const route = { type: 'string', enum: ['system-prompt', 'fork'], description: 'system-prompt (default for claude) or fork (feature 01 base + fork).' };
+const mode = { type: 'string', enum: ['fixed', 'default', 'prefix'], description: 'fixed or default (with route fork), or prefix (for agy).' };
 const engine = { type: 'string', enum: ['claude', 'agy'], description: 'claude (default) or agy (prefix mode).' };
 
 export const MCP_TOOLS = [
   {
     name: 'cache_status',
-    description: "A project's base sessions: current key, fresh or not, uses, last read.",
-    inputSchema: { type: 'object', properties: { project, mode, engine }, required: ['project'] },
+    description: "A project's packet, system-prompt keys, and fork-route base sessions.",
+    inputSchema: { type: 'object', properties: { project, route, mode, engine }, required: ['project'] },
   },
   {
     name: 'cache_warm',
-    description: "Build and warm a project's read-only base ahead of a batch (one build, no schedule).",
-    inputSchema: { type: 'object', properties: { project, mode }, required: ['project'] },
+    description: "Send a warm-up request on the system-prompt route, or build and warm a read-only base with route fork (no schedule).",
+    inputSchema: { type: 'object', properties: { project, route, mode }, required: ['project'] },
   },
   {
     name: 'cache_run',
     description:
-      'Run one task, or a short list, on read-only forks of the project base (or prefix mode for agy); returns each reply and its run record (read share, cache read). Refused inside a fork.',
+      'Run one task, or a short list, with the read-only profile on the system-prompt route (or fork route with route fork, or prefix mode for agy); returns each reply and its run record. Refused inside a fork.',
     inputSchema: {
       type: 'object',
       properties: {
         project,
+        route,
         mode,
         engine,
-        tasks: { type: 'array', items: { type: 'string' }, description: 'The tasks; each runs in its own fork.' },
+        tasks: { type: 'array', items: { type: 'string' }, description: 'The tasks to run.' },
         model: { type: 'string' },
       },
       required: ['project', 'tasks'],
@@ -44,8 +45,8 @@ export const MCP_TOOLS = [
   },
   {
     name: 'cache_open_command',
-    description: 'The shell command that opens an interactive session as a fork of the warm default-prompt base.',
-    inputSchema: { type: 'object', properties: { project }, required: ['project'] },
+    description: 'The shell command that opens an interactive session with the rendered packet in the system prompt (or as a fork with route fork).',
+    inputSchema: { type: 'object', properties: { project, route }, required: ['project'] },
   },
 ];
 
@@ -73,6 +74,7 @@ export class McpServer {
   async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     const req = {
       project: String(args.project ?? ''),
+      route: typeof args.route === 'string' ? (args.route as Route) : undefined,
       mode: args.mode as Mode | undefined,
       engine: typeof args.engine === 'string' ? args.engine : undefined,
     };
@@ -83,12 +85,20 @@ export class McpServer {
           return text(status(this.ctx, { ...req, forceReadOnly: true }));
         case 'cache_warm': {
           const e = await warm(this.ctx, { ...req, forceReadOnly: true });
-          return text({ key: e.key, baseSession: e.baseSession, warmSession: e.warmSession, profile: e.profile, mode: e.mode });
+          return text({
+            route: e.route,
+            key: e.key,
+            baseSession: e.baseSession,
+            warmSession: e.warmSession,
+            profile: e.profile,
+            mode: e.mode,
+            ...(e.packetFile ? { packetFile: e.packetFile } : {}),
+          });
         }
         case 'cache_run':
           return await this.cacheRun(req, args);
         case 'cache_open_command': {
-          const plan = await planOpen(this.ctx, { project: req.project });
+          const plan = await planOpen(this.ctx, { project: req.project, route: req.route }, { print: true });
           return text({ command: plan.command });
         }
         default:
@@ -99,7 +109,7 @@ export class McpServer {
     }
   }
 
-  private async cacheRun(req: { project: string; mode?: Mode; engine?: string }, args: Record<string, unknown>): Promise<ToolResult> {
+  private async cacheRun(req: { project: string; route?: Route; mode?: Mode; engine?: string }, args: Record<string, unknown>): Promise<ToolResult> {
     // FR-08.3: a fork must not start forks of its own.
     if (currentDepth() >= 1) return text('cache_run is refused inside a fork started by FaberSEP Cache (no nested forks)', true);
     const tasks = Array.isArray(args.tasks) ? args.tasks.map(String) : typeof args.task === 'string' ? [args.task] : [];

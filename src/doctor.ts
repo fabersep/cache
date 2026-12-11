@@ -28,6 +28,7 @@ export interface DoctorReport {
   settings: { excludeDynamicSystemPromptSections: boolean };
   modes: ModeReport[];
   misses: MissReport[];
+  limits: string[];
 }
 
 /** Engine adapters and their modes; Codex is planned for a later release. */
@@ -105,8 +106,12 @@ export function doctor(home: string, bar = loadConfig(home).bar): DoctorReport {
     return { engine, mode, state, needsWarmup: m.needsWarmup, breakEven: breakEven(m), measuredOn: `${m.date}, ${m.engineVersion}`, note: why };
   });
   const misses = records
-    .filter((r) => r.cacheMiss)
+    .filter((r) => r.cacheMiss && r.route !== 'system-prompt' && r.mode !== 'system-prompt')
     .slice(-20)
     .map((r) => ({ at: r.at, project: r.project, key: r.key, readShare: r.readShare, differs: explainMiss(r, records) }));
-  return { engines, settings: { excludeDynamicSystemPromptSections: excludeDynamicOn() }, modes, misses };
+  const limits: string[] = [];
+  if (claude.installed && !claude.loginId) {
+    limits.push('the likely-warm time in status is not scoped to the login (no documented Claude Code output identifies the active login)');
+  }
+  return { engines, settings: { excludeDynamicSystemPromptSections: excludeDynamicOn() }, modes, misses, limits };
 }

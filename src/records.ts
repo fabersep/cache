@@ -25,6 +25,12 @@ export interface RunRecord {
   /** The tool set the run had (`all` for the engine's default). */
   tools: string;
   key: string;
+  /** Route used for the run (`system-prompt` or `fork`), when applicable. */
+  route?: string;
+  /** Content hash of the packet used on the system-prompt route. */
+  packetHash?: string;
+  /** Non-sensitive key parts for diffing consecutive system-prompt keys (FR-02.6, FR-09.1). */
+  keyParts?: Record<string, unknown>;
   /** Session forked from (base or warm), when any. */
   fromSession: string | null;
   session: string | null;

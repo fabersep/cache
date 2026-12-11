@@ -7,7 +7,7 @@ import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, st
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
-import { Mode, claudeStatus } from './engines/claude.js';
+import { Mode, Route, claudeStatus } from './engines/claude.js';
 import { serveStdio } from './mcp.js';
 import { PacketError } from './packet.js';
 import { computeStats, formatStatsRow } from './stats.js';
@@ -17,11 +17,11 @@ const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a 
 
 Usage (--project defaults to the current folder):
   faber-cache init [--project <dir>]
-  faber-cache status [--project <dir>] [--profile p] [--mode fixed|default|prefix] [--engine claude|agy] [--json]
-  faber-cache warm [--project <dir>] [--profile p] [--mode fixed|default] [--model m]
-  faber-cache run [--project <dir>] [--profile p] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
+  faber-cache status [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--json]
+  faber-cache warm [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default] [--model m]
+  faber-cache run [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
-  faber-cache open [--project <dir>] [--engine e] [--model m] [--print]
+  faber-cache open [--project <dir>] [--route system-prompt|fork] [--engine e] [--model m] [--print]
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
   faber-cache doctor [--json]
   faber-cache context [--engine claude|agy] [--scope user|project|local] [--surface all|cli|desktop]
@@ -35,6 +35,7 @@ Files live in ${'$'}FABER_CACHE_HOME (default ~/.faber/cache).`;
 const OPTIONS = {
   project: { type: 'string' },
   profile: { type: 'string' },
+  route: { type: 'string' },
   mode: { type: 'string' },
   engine: { type: 'string' },
   model: { type: 'string' },
@@ -73,6 +74,9 @@ function pct(x: number | null): string {
 function summary(r: TaskResult): string {
   const rec = r.record;
   const read = rec.first ? `${rec.first.cacheRead} read, ${rec.first.cacheWrite} written` : 'no usage';
+  if (rec.route === 'system-prompt' || rec.mode === 'system-prompt') {
+    return `system-prompt/${rec.profile}, first request ${read}`;
+  }
   const miss = rec.cacheMiss ? ', CACHE MISS' : '';
   const unverified = rec.unverified ? `, ${rec.note ?? UNVERIFIED_MESSAGE}` : '';
   return `${rec.base}, ${rec.mode}/${rec.profile}, first request ${read}, read share ${pct(rec.readShare)}${miss}${unverified}`;
@@ -97,6 +101,7 @@ async function main(argv: string[]): Promise<number> {
   const req: TaskRequest = {
     project: values.project ?? process.cwd(),
     profile: values.profile,
+    route: values.route as Route | undefined,
     mode: values.mode as Mode | undefined,
     engine: values.engine,
     model: values.model,
@@ -125,7 +130,27 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       console.log(`${s.project}\ncurrent key: ${s.currentKey}`);
-      if (!s.rows.length) console.log('no bases');
+      console.log(`packet (${s.packet.hash}): ${s.packet.files.join(', ')}`);
+      if (s.packet.skipped.length) console.log(`  skipped: ${s.packet.skipped.join(', ')}`);
+      if (s.packet.excluded.length) console.log(`  excluded by developer: ${s.packet.excluded.join(', ')}`);
+      if (s.printedWarning?.outdated) console.log(`warning: ${s.printedWarning.message}`);
+      for (const k of s.systemPromptKeys) {
+        console.log(`${k.key === s.currentKey ? '*' : ' '} ${k.key}  system-prompt/${k.profile}  ${k.model}  claude ${k.engineVersion}`);
+        for (const run of k.runs) {
+          const usage = run.cacheRead !== null && run.cacheWrite !== null
+            ? `${run.cacheRead} read, ${run.cacheWrite} written`
+            : 'usage unknown';
+          const badge = run.newKey && run.changedParts.length ? `  [new key: ${run.changedParts.join(', ')} changed]` : '';
+          console.log(`    ${run.at}  ${run.kind}  ${usage}${badge}`);
+        }
+        if (k.likelyWarmUntil) {
+          console.log(`  likely warm until ${k.likelyWarmUntil} (not confirmed${k.loginScoped ? '' : '; not scoped to the login'})`);
+        }
+      }
+      if (!s.loginScoped && !s.systemPromptKeys.some((k) => k.likelyWarmUntil)) {
+        console.log('likely-warm time: not scoped to the login');
+      }
+      if (!s.rows.length && !s.systemPromptKeys.length) console.log('no bases');
       for (const r of s.rows) {
         console.log(
           `${r.current ? '*' : ' '} ${r.key}  ${r.mode}/${r.profile}  ${r.model}  ${r.engine} ${r.engineVersion}  ${r.fresh ? 'fresh' : 'expired'}  uses ${r.uses}  read ${r.lastReadMinAgo} min ago${r.warm ? '  warm' : ''}`,
@@ -135,7 +160,11 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'warm': {
       const e = await warm(ctx, req);
-      console.log(`base ${e.baseSession}${e.warmSession ? `, warm ${e.warmSession}` : ''} (${e.mode}/${e.profile}, key ${e.key})`);
+      if (e.route === 'system-prompt') {
+        console.log(`warm-up sent (system-prompt/${e.profile}, key ${e.key}, packet ${e.packetFile})`);
+      } else {
+        console.log(`base ${e.baseSession}${e.warmSession ? `, warm ${e.warmSession}` : ''} (${e.mode}/${e.profile}, key ${e.key})`);
+      }
       return 0;
     }
     case 'run': {
@@ -160,7 +189,7 @@ async function main(argv: string[]): Promise<number> {
       return results.every((r) => r.ok) ? 0 : 1;
     }
     case 'open': {
-      const plan = await planOpen(ctx, req);
+      const plan = await planOpen(ctx, req, { print: Boolean(values.print) });
       if (values.print) {
         console.log(plan.command);
         return 0;
@@ -225,6 +254,7 @@ async function main(argv: string[]): Promise<number> {
         console.log(`mode ${m.engine}/${m.mode}: ${m.state}${flags}${m.measuredOn ? ` (${m.measuredOn})` : ''}; ${m.note}`);
       }
       for (const miss of d.misses) console.log(`cache miss ${miss.at} ${miss.key} read ${pct(miss.readShare)}: ${miss.differs.join('; ')}`);
+      for (const limit of d.limits) console.log(`limit: ${limit}`);
       return 0;
     }
     default:
