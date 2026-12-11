@@ -3,7 +3,7 @@ id: feature.claude-usage.prd
 type: prd
 feature: claude-usage
 status: draft
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 
 # Claude Code Usage and Integration — Product Requirements Document (PRD)
@@ -159,10 +159,10 @@ flowchart TD
 | **R-02** | Moved to feature 06 `R-02` | — | Moved |
 | **R-03** | Moved to feature 06 `R-03` | — | Moved |
 | **R-04** | Is fork mode on by default in headless runs? The documentation says on by default from 2.1.302; a headless run on 2.1.332 without the switch started no fork | `FR-08.2` | `Open` |
-| **R-05** | Does a different effort setting start a new cache entry for the same packet and model? | `FR-09.2` | `Open` for the CLI; in the desktop app a fork with another effort read the whole base (feature 06 `R-05`, 2026-12-10) |
-| **R-06** | The per-run exclusion was measured (a per-run settings option with the two project paths). Open: does it keep the developer's own exclusions in force, and does excluding an entry file also drop the files it imports, so they must be in the packet? | `FR-01.1`, `FR-02.2` | `Open`; measure before build |
-| **R-07** | Which documented Claude Code output (status line input, hook input or other) gives an interactive session's first-request usage to this tool? | `FR-02.5`, `FR-06` | `Open`; until answered, interactive usage is unknown |
-| **R-08** | Which documented Claude Code output identifies the active login, so a key is scoped to the cache's account? | `FR-09.1`, `FR-09.3` | `Open` |
+| **R-05** | Does a different effort setting start a new cache entry for the same packet and model? | `FR-09.2` | CLI `Answered` 2026-12-11: no on Haiku 5.5 (a run at another effort read the same entry); per the docs other models and other providers keep one cache per effort, so effort stays in the key there. Desktop: a fork with another effort read the whole base (feature 06 `R-05`). [note](https://github.com/fabersep/cache/pull/25) §1 |
+| **R-06** | The per-run exclusion was measured (a per-run settings option with the two project paths). Does it keep the developer's own exclusions in force, and does excluding an entry file also drop the files it imports, so they must be in the packet? | `FR-01.1`, `FR-02.2` | `Answered` 2026-12-11: yes to both; exclusions of all settings layers add up (managed not tested), and an excluded entry file takes its whole import tree with it, so those files must be in the packet. [note](https://github.com/fabersep/cache/pull/25) §2 |
+| **R-07** | Which documented Claude Code output (status line input, hook input or other) gives an interactive session's first-request usage to this tool? | `FR-02.5`, `FR-06` | `Answered` 2026-12-11: the telemetry event `claude_code.api_request` (a local receiver, set only on the launched process); hooks give no usage, the status line only while one request was made. A developer who already exports telemetry was not measured. [note](https://github.com/fabersep/cache/pull/25) §3 |
+| **R-08** | Which documented Claude Code output identifies the active login, so a key is scoped to the cache's account? | `FR-09.1`, `FR-09.3` | `Partly answered` 2026-12-11: `claude auth status` gives `orgId` for a claude.ai login (the field is not documented); API key and OAuth token logins give no account field. Telemetry `organization.id` is documented but known only after a request. [note](https://github.com/fabersep/cache/pull/25) §4 |
 | **OQ-01** | Master PRD `NG-01` and `NG-02`, and `KPI-01`/`KPI-03` on the system-prompt route | Master PRD | `Closed` (owner, 2026-12-10): `NG-01` and `NG-02` removed; `KPI-01`/`KPI-03` apply to the fork route only, the system-prompt route is proven by §8 |
 | **OQ-02** | Desktop status line in this package or as a separate add-on? | `FR-07` | `Closed` (owner, 2026-12-10): a separate Claude plugin, feature 06 |
 | **OQ-03** | Keep-warm cost | `FR-05` | Moved to feature 06 `OQ-01` |
