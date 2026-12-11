@@ -57,7 +57,7 @@ Base built by reading files at t0 (15:11), then no message to the base. Forks we
 ## 4. D4: keep-warm started by the skill
 
 1. A second skill `keep-warm` told the model to schedule a recurring job (every 4 minutes) with the `CronCreate` tool, whose prompt says: if the time is 14:10 or later, delete the job with `CronDelete` and reply `warm stopped`, otherwise reply `ping`. The user typed `/keep-warm`; the model created the job itself ("every 4 minutes, session-only, auto-expires after 30 days", stops by deleting itself).
-2. Pings arrived at 13:56, 14:00, 14:04, 14:08 and 14:12; the 14:12 run stopped the job. Each ping is two requests (about 4 and 117 write tokens) and reads the whole prefix (81.1K to 82.1K).
+2. Pings arrived at 13:56, 14:00, 14:04, 14:08 and 14:12; the 14:12 run stopped the job. Each ping is two requests (about 67 and 117 write tokens) and reads the whole prefix (81.1K to 82.1K).
 
 | Request | in | write | read |
 | :--- | ---: | ---: | ---: |
