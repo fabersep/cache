@@ -2,7 +2,7 @@
 id: feature.claude-desktop-base.prd
 type: prd
 feature: claude-desktop-base
-status: draft
+status: approved
 last_updated: 2026-12-11
 ---
 
@@ -158,8 +158,8 @@ flowchart TD
 | **R-06** | With the watcher's answer in its exit code, how many requests does a ping wake and a stop wake take? Does a watcher resume correctly after the Mac's sleep? | `FR-03.3`, `FR-03.7` | `Answered` 2026-12-11: ping 2, stop 1; the watcher survived a 7-minute sleep and pinged on waking ([research](../../research/2026-12-11-desktop-watcher-exit-code-and-sleep.md)). A sleep longer than the lifetime is not measured; `FR-03.7` says what the watcher does then |
 | **R-07** | Does `caffeinate -i` tied to the watcher keep a Mac awake for over an hour of idle time, release the hold when the watcher ends, and keep the base warm across that hour? | `FR-03.8` | `Open`; measure before release |
 | **R-08** | Does the `SessionStart` hook input in the desktop app name the session's model, so the base records it without reading session files? | `FR-02.1`, `FR-02.5` | `Open`; measure before build. Fallback: the skill passes the model it runs on, and `status` marks the model as reported by the session |
-| **OQ-01** | Keep-warm costs one ping (about a tenth of a rewrite) per idle gap of 50 minutes, nothing on a busy day (§2.3). Recommended: accept, off by default, and show the estimate when the developer turns it on and in `status` | `FR-03`, `FR-04.4` | `Open`; owner |
-| **OQ-02** | Windows support for the plugin (keep-awake through the Windows execution-state API, background command behavior on Windows). Recommended: after `v0.5` on macOS | `FR-03.9` | `Open`; owner |
+| **OQ-01** | Keep-warm costs one ping (about a tenth of a rewrite) per idle gap of 50 minutes, nothing on a busy day (§2.3). Recommended: accept, off by default, and show the estimate when the developer turns it on and in `status` | `FR-03`, `FR-04.4` | `Closed` (owner, 2026-12-11): accepted as recommended; keep-warm is offered by the skill, not on by default, with the estimate shown first and in `status` |
+| **OQ-02** | Windows support for the plugin (keep-awake through the Windows execution-state API, background command behavior on Windows). Recommended: after `v0.5` on macOS | `FR-03.9` | `Closed` (owner, 2026-12-11): as recommended, `v0.5` targets macOS; Windows comes later |
 
 ---
 
@@ -183,3 +183,4 @@ Benchmark input: a `faber-base` base forked K times over a working day, with and
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-10 | waiver | whole spec (content moved from feature 05, reviewed 2026-12-09) | claude-opus-5-5 | — | owner: no further review round needed | private |
 | 2026-12-11 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
+| 2026-12-11 | approval | whole spec | — | — | approved by the owner, with the recommended answers to `OQ-01` and `OQ-02` | private |

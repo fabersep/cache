@@ -2,7 +2,7 @@
 id: feature.claude-desktop-base.acceptance_criteria
 type: acceptance_criteria
 feature: claude-desktop-base
-status: draft
+status: approved
 last_updated: 2026-12-11
 ---
 
