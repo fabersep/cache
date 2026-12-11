@@ -132,33 +132,48 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       console.log(`${s.project}\ncurrent key: ${s.currentKey}`);
-      console.log(`packet (${s.packet.hash}): ${s.packet.files.join(', ')}`);
+      const lastChange = s.packet.lastChangedAt ? `, last change ${s.packet.lastChangedAt}` : '';
+      console.log(`packet (${s.packet.hash}, ~${s.packet.estimatedTokens} tokens${lastChange}): ${s.packet.files.join(', ')}`);
       if (s.packet.skipped.length) console.log(`  skipped: ${s.packet.skipped.join(', ')}`);
       if (s.packet.excluded.length) console.log(`  excluded by developer: ${s.packet.excluded.join(', ')}`);
       if (s.printedWarning?.outdated) console.log(`warning: ${s.printedWarning.message}`);
       if (s.churnWarning) console.log(`warning: ${s.churnWarning.message}`);
       for (const k of s.systemPromptKeys) {
-        console.log(`${k.key === s.currentKey ? '*' : ' '} ${k.key}  system-prompt/${k.profile}  ${k.model}  claude ${k.engineVersion}`);
+        const span = k.firstRunAt && k.lastRunAt ? `, ${k.firstRunAt.slice(11, 16)}–${k.lastRunAt.slice(11, 16)}` : '';
+        console.log(
+          `${k.key === s.currentKey ? '*' : ' '} ${k.key}  system-prompt/${k.profile}  ${k.model}  claude ${k.engineVersion}  (${k.runCount} ${k.runCount === 1 ? 'run' : 'runs'}${span})`,
+        );
         for (const run of k.runs) {
           const usage = run.cacheRead !== null && run.cacheWrite !== null
             ? `${run.cacheRead} read, ${run.cacheWrite} written`
-            : 'usage unknown';
+            : run.kind === 'open'
+              ? 'launched, usage unknown'
+              : 'usage unknown';
           const badge = run.newKey && run.changedParts.length ? `  [new key: ${run.changedParts.join(', ')} changed]` : '';
           console.log(`    ${run.at}  ${run.kind}  ${usage}${badge}`);
         }
-        if (k.likelyWarmUntil) {
-          console.log(`  likely warm until ${k.likelyWarmUntil} (not confirmed${k.loginScoped ? '' : '; not scoped to the login'})`);
+        if (k.likelyExpired) {
+          console.log('  likely expired (next session writes the packet once)');
+        } else if (k.likelyWarmUntil) {
+          const hhmm = k.likelyWarmUntil.slice(11, 16);
+          console.log(`  likely warm until ${hhmm} (${k.likelyWarmUntil}, not confirmed${k.loginScoped ? '' : '; not scoped to the login'})`);
+        }
+        if (k.warmupCount > 0) {
+          console.log(
+            `  warm-up cost: ${k.warmupCount} warm-up${k.warmupCount === 1 ? '' : 's'}, ${k.warmupCostEquivalents} input-token equivalents (vs ~${k.packetRewriteEquivalents} to write the packet again)`,
+          );
         }
       }
       if (!s.loginScoped && !s.systemPromptKeys.some((k) => k.likelyWarmUntil)) {
         console.log('likely-warm time: not scoped to the login');
       }
-      if (!s.rows.length && !s.systemPromptKeys.length) console.log('no bases');
+      if (!s.hasRecords) console.log('no record yet');
       for (const r of s.rows) {
         console.log(
           `${r.current ? '*' : ' '} ${r.key}  ${r.mode}/${r.profile}  ${r.model}  ${r.engine} ${r.engineVersion}  ${r.fresh ? 'fresh' : 'expired'}  uses ${r.uses}  read ${r.lastReadMinAgo} min ago${r.warm ? '  warm' : ''}`,
         );
       }
+      console.log(`note: ${s.unseenSessionsNote}`);
       return 0;
     }
     case 'warm': {

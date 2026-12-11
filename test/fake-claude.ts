@@ -65,12 +65,67 @@ if (args[0] === 'auth' && args[1] === 'status') {
   process.exit(process.env.FAKE_LOGGED_OUT ? 1 : 0);
 }
 
+async function emitFakeTelemetry(): Promise<void> {
+  const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+  if (!endpoint || !process.env.FAKE_OPEN_TELEMETRY) return;
+  const payload = {
+    resourceLogs: [
+      {
+        scopeLogs: [
+          {
+            logRecords: [
+              {
+                body: { stringValue: 'claude_code.api_request' },
+                attributes: [
+                  { key: 'event.name', value: { stringValue: 'claude_code.api_request' } },
+                  { key: 'query_source', value: { stringValue: 'title' } },
+                  { key: 'input_tokens', value: { intValue: '50' } },
+                  { key: 'cache_creation_tokens', value: { intValue: '0' } },
+                  { key: 'cache_read_tokens', value: { intValue: '0' } },
+                  { key: 'user.email', value: { stringValue: 'secret@example.invalid' } },
+                ],
+              },
+              {
+                body: { stringValue: 'claude_code.api_request' },
+                attributes: [
+                  { key: 'event.name', value: { stringValue: 'claude_code.api_request' } },
+                  { key: 'query_source', value: { stringValue: 'repl_main_thread' } },
+                  { key: 'session.id', value: { stringValue: 'interactive-sess-1' } },
+                  { key: 'input_tokens', value: { intValue: '12' } },
+                  { key: 'cache_creation_tokens', value: { intValue: '30858' } },
+                  { key: 'cache_read_tokens', value: { intValue: '10852' } },
+                  { key: 'output_tokens', value: { intValue: '40' } },
+                  { key: 'user.email', value: { stringValue: 'secret@example.invalid' } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  try {
+    await fetch(`${endpoint}/v1/logs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Telemetry export failure never crashes Claude Code (e.g. sandboxed loopback).
+  }
+}
+
 interface Session {
   blocks: string[];
   isBase: boolean;
 }
 
 async function main(): Promise<void> {
+  if (!args.includes('-p')) {
+    if (process.env.FAKE_OPEN_TELEMETRY) await emitFakeTelemetry();
+    log({ args, cwd: process.cwd(), depth: process.env.FABER_CACHE_DEPTH ?? null, stdin: '', pid: process.pid, at: Date.now() });
+    return;
+  }
   let stdin = '';
   for await (const chunk of process.stdin) stdin += chunk;
   const delay = Number(process.env.FAKE_DELAY_MS ?? 0);

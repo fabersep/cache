@@ -307,7 +307,11 @@ export function mergeItems(m: MergeInput): Item[] {
 }
 
 /** Settings entries of a catalog as items, with their state read by the adapter. */
-export function settingItems(engine: string, catalog: Catalog, stateOf: (e: CatalogEntry) => { state: State; source: string[] }): Item[] {
+export function settingItems(
+  engine: string,
+  catalog: Catalog,
+  stateOf: (e: CatalogEntry) => { state: State; source: string[]; note?: string },
+): Item[] {
   return catalog.entries
     .filter((e) => e.kind === 'setting')
     .map((e) => {
@@ -326,6 +330,7 @@ export function settingItems(engine: string, catalog: Catalog, stateOf: (e: Cata
         summary: e.summary,
         effect: e.effect,
         docs: e.docs,
+        ...(s.note ? { note: s.note } : {}),
       };
     });
 }
@@ -444,6 +449,7 @@ export function toJson(d: Discovery): unknown {
       group: i.group ?? null,
       summary: i.summary,
       ...(i.kind === 'setting' ? { effect: i.effect ?? '', docs: i.docs ?? '' } : {}),
+      ...(i.note ? { note: i.note } : {}),
       ...(i.unknownItem ? { unknownItem: true } : {}),
     })),
   };
@@ -463,7 +469,7 @@ export class Pending {
       this.map.delete(key);
       return true;
     }
-    this.map.set(key, { item, to: item.state === 'off' ? 'on' : 'off' });
+    this.map.set(key, { item, to: item.state === 'off' || (item.kind === 'setting' && item.state === 'unknown') ? 'on' : 'off' });
     return true;
   }
 

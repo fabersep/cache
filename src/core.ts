@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { Config, Profile, READ_ONLY, cacheHome, loadConfig, projectConfig, resolveProfile, resolveProject } from './config.js';
+import { inputEquivalents, WEIGHTS } from './cost.js';
 import {
   EngineRun,
   Mode,
@@ -29,8 +30,9 @@ import {
 import { acquire, unlock } from './lock.js';
 import { isModeVerified, modePolicy } from './measured.js';
 import { Packet, baseMessage, buildPacket, packetInFront, renderPacket } from './packet.js';
-import { appendRecord, ChurnWarning, computePacketChurn, readRecords, RecordKind, RunRecord, Usage } from './records.js';
+import { appendRecord, ChurnWarning, computePacketChurn, readPacketRecords, readRecords, RecordKind, RunRecord, Usage } from './records.js';
 import { BaseEntry, Registry } from './registry.js';
+import { developerExportsTelemetry, startTelemetryReceiver, TelemetryReceiver } from './telemetry.js';
 
 export const ENGINES = ['claude', 'agy', 'codex'] as const;
 export type Engine = (typeof ENGINES)[number];
@@ -750,21 +752,44 @@ export async function launchOpen(ctx: Context, plan: OpenPlan): Promise<number> 
       refPrefix: plan.entry.refPrefix,
       outcome: 'ok',
     });
-  } else {
-    record(ctx, plan.prepared, {
-      kind: 'open',
-      route: 'system-prompt',
-      base: 'system-prompt',
-      packetHash: plan.prepared.packet.hash,
-      keyParts: plan.prepared.parts,
-      outcome: 'ok',
+    return new Promise((resolve) => {
+      const child = spawn(plan.bin, plan.args, { cwd: plan.cwd, stdio: 'inherit' });
+      child.on('error', () => resolve(1));
+      child.on('close', (code) => resolve(code ?? 0));
     });
   }
-  return new Promise((resolve) => {
-    const child = spawn(plan.bin, plan.args, { cwd: plan.cwd, stdio: 'inherit' });
+
+  // FR-02.5 / R-07: capture interactive first-request usage from claude_code.api_request on a local
+  // receiver set only on the launched process, unless the developer already exports telemetry.
+  let receiver: TelemetryReceiver | null = null;
+  if (!developerExportsTelemetry(plan.cwd)) {
+    try {
+      receiver = await startTelemetryReceiver(ctx.now);
+    } catch {
+      receiver = null;
+    }
+  }
+  const childEnv = receiver ? { ...process.env, ...receiver.env } : process.env;
+  const code = await new Promise<number>((resolve) => {
+    const child = spawn(plan.bin, plan.args, { cwd: plan.cwd, stdio: 'inherit', env: childEnv });
     child.on('error', () => resolve(1));
-    child.on('close', (code) => resolve(code ?? 0));
+    child.on('close', (c) => resolve(c ?? 0));
   });
+  const snap = receiver ? receiver.snapshot() : null;
+  if (receiver) await receiver.close();
+  record(ctx, plan.prepared, {
+    at: new Date(snap?.lastRequestAt ?? ctx.now()).toISOString(),
+    kind: 'open',
+    route: 'system-prompt',
+    base: 'system-prompt',
+    packetHash: plan.prepared.packet.hash,
+    keyParts: plan.prepared.parts,
+    session: snap?.sessionId ?? null,
+    first: snap?.first ?? null,
+    total: snap?.total ?? null,
+    outcome: code === 0 ? 'ok' : 'error',
+  });
+  return code;
 }
 
 export interface StatusRow {
@@ -787,6 +812,8 @@ export interface PacketSummary {
   skipped: string[];
   excluded: string[];
   bytes: number;
+  estimatedTokens: number;
+  lastChangedAt: string | null;
 }
 
 export interface PrintedCommandWarning {
@@ -816,8 +843,15 @@ export interface SystemPromptKeyStatus {
   profile: string;
   packetHash: string | null;
   runs: SystemPromptRunSummary[];
+  firstRunAt: string | null;
+  lastRunAt: string | null;
+  runCount: number;
   likelyWarmUntil: string | null;
+  likelyExpired: boolean;
   loginScoped: boolean;
+  warmupCount: number;
+  warmupCostEquivalents: number;
+  packetRewriteEquivalents: number;
 }
 
 export interface ProjectStatus {
@@ -825,6 +859,8 @@ export interface ProjectStatus {
   route: Route | 'prefix';
   currentKey: string;
   loginScoped: boolean;
+  hasRecords: boolean;
+  unseenSessionsNote: string;
   packet: PacketSummary;
   printedWarning: PrintedCommandWarning | null;
   churnWarning: ChurnWarning | null;
@@ -873,12 +909,17 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
     .sort((a, b) => b._lastRead - a._lastRead)
     .map(({ _lastRead: _, ...row }) => row);
 
+  const packetHistory = readPacketRecords(ctx.home).filter((r) => r.project === p.projectDir);
+  const lastPacketChange = [...packetHistory].reverse().find((r) => r.changed);
+  const estimatedTokens = Math.ceil(p.packet.bytes / 4);
   const packet: PacketSummary = {
     hash: p.packet.hash,
     files: p.packet.files.map((f) => f.label),
     skipped: p.packet.skipped,
     excluded: p.packet.excluded,
     bytes: p.packet.bytes,
+    estimatedTokens,
+    lastChangedAt: lastPacketChange?.at ?? null,
   };
 
   const lastPrinted = loaded.printed[p.projectDir];
@@ -892,12 +933,21 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
         }
       : null;
 
+  const lifetimeMs = ctx.config.lifetimeMin * 60_000;
+  const packetRewriteEquivalents = Math.round(estimatedTokens * WEIGHTS.write1h);
   const spRecords = readRecords(ctx.home).filter(
     (r) => r.project === p.projectDir && (r.route === 'system-prompt' || r.mode === 'system-prompt'),
   );
   const seenKeys = new Set<string>();
   let prevParts: Partial<SystemPromptKeyParts> | null = null;
-  const byKey = new Map<string, { meta: SystemPromptKeyStatus; lastUsageAt: number | null }>();
+  const byKey = new Map<
+    string,
+    {
+      meta: Omit<SystemPromptKeyStatus, 'runs' | 'firstRunAt' | 'lastRunAt' | 'runCount' | 'likelyWarmUntil' | 'likelyExpired'>;
+      allRuns: Array<{ summary: SystemPromptRunSummary; ts: number; hasUsage: boolean }>;
+      lastUsageAt: number | null;
+    }
+  >();
 
   for (const r of spRecords) {
     const currParts = keyPartsFromRecord(r);
@@ -920,42 +970,87 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
           engineVersion: r.engineVersion,
           profile: r.profile,
           packetHash: r.packetHash ?? currParts.packetHash ?? null,
-          runs: [],
-          likelyWarmUntil: null,
           loginScoped: Boolean(currParts.login),
+          warmupCount: 0,
+          warmupCostEquivalents: 0,
+          packetRewriteEquivalents,
         },
+        allRuns: [],
         lastUsageAt: null,
       };
       byKey.set(r.key, group);
     }
-    group.meta.runs.push({
-      at: r.at,
-      kind: r.kind,
-      key: r.key,
-      model: r.model,
-      engineVersion: r.engineVersion,
-      profile: r.profile,
-      cacheRead: r.first ? r.first.cacheRead : null,
-      cacheWrite: r.first ? r.first.cacheWrite : null,
-      newKey,
-      changedParts,
+    if (r.kind === 'warmup') {
+      group.meta.warmupCount += 1;
+      group.meta.warmupCostEquivalents += Math.round(inputEquivalents(r.total ?? r.first));
+    }
+    const ts = Date.parse(r.at);
+    const hasUsage = r.first !== null;
+    group.allRuns.push({
+      summary: {
+        at: r.at,
+        kind: r.kind,
+        key: r.key,
+        model: r.model,
+        engineVersion: r.engineVersion,
+        profile: r.profile,
+        cacheRead: r.first ? r.first.cacheRead : null,
+        cacheWrite: r.first ? r.first.cacheWrite : null,
+        newKey,
+        changedParts,
+      },
+      ts: Number.isNaN(ts) ? 0 : ts,
+      hasUsage,
     });
-    if (r.first !== null) {
-      const ts = Date.parse(r.at);
-      if (!Number.isNaN(ts) && (group.lastUsageAt === null || ts > group.lastUsageAt)) {
-        group.lastUsageAt = ts;
-      }
+    if (hasUsage && !Number.isNaN(ts) && (group.lastUsageAt === null || ts > group.lastUsageAt)) {
+      group.lastUsageAt = ts;
     }
   }
 
-  const systemPromptKeys: SystemPromptKeyStatus[] = [...byKey.values()].map(({ meta, lastUsageAt }) => ({
-    ...meta,
-    likelyWarmUntil: lastUsageAt !== null ? new Date(lastUsageAt + ctx.config.lifetimeMin * 60_000).toISOString() : null,
-  }));
+  const systemPromptKeys: SystemPromptKeyStatus[] = [...byKey.values()].map(({ meta, allRuns, lastUsageAt }) => {
+    // Current stretch: runs since the last gap > lifetimeMs between consecutive runs with reported usage (FR-06.1).
+    let stretchStart = 0;
+    let prevUsageTs: number | null = null;
+    for (let i = 0; i < allRuns.length; i++) {
+      if (allRuns[i].hasUsage) {
+        if (prevUsageTs !== null && allRuns[i].ts - prevUsageTs > lifetimeMs) {
+          stretchStart = i;
+        }
+        prevUsageTs = allRuns[i].ts;
+      }
+    }
+    const stretch = allRuns.slice(stretchStart).map((x) => x.summary);
+    const warmUntilMs = lastUsageAt !== null ? lastUsageAt + lifetimeMs : null;
+    const likelyExpired = warmUntilMs !== null && ctx.now() > warmUntilMs;
+    const likelyWarmUntil = warmUntilMs !== null && !likelyExpired ? new Date(warmUntilMs).toISOString() : null;
+    return {
+      ...meta,
+      runs: stretch,
+      firstRunAt: stretch[0]?.at ?? null,
+      lastRunAt: stretch.at(-1)?.at ?? null,
+      runCount: stretch.length,
+      likelyWarmUntil,
+      likelyExpired,
+    };
+  });
 
   const loginScoped = p.systemPromptKeyParts?.login != null;
   const churnWarning = computePacketChurn(ctx.home, p.projectDir, ctx.now());
-  return { project: p.projectDir, route: p.route, currentKey: p.key, loginScoped, packet, printedWarning, churnWarning, systemPromptKeys, rows };
+  const hasRecords = systemPromptKeys.length > 0 || rows.length > 0;
+  const unseenSessionsNote = 'sessions not started by this tool are not counted';
+  return {
+    project: p.projectDir,
+    route: p.route,
+    currentKey: p.key,
+    loginScoped,
+    hasRecords,
+    unseenSessionsNote,
+    packet,
+    printedWarning,
+    churnWarning,
+    systemPromptKeys,
+    rows,
+  };
 }
 
 export interface AgyMeasurementRun {

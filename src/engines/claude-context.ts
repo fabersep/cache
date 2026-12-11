@@ -22,6 +22,7 @@ import {
   NEXT_SESSIONS_NOTE,
   Plan,
   Scope,
+  State,
   Step,
   VerifyReport,
   cacheNotes,
@@ -43,6 +44,21 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
 };
 
 const SCOPE_ORDER: Scope[] = ['local', 'project', 'user']; // highest precedence first
+
+/** Measured headless defaults for Claude Code fork mode (feature 05 FR-08.2, R-04). */
+const FORK_MODE_HEADLESS_DEFAULTS: Record<string, 'on' | 'off'> = {
+  '2.1.345': 'on',
+};
+
+function envObject(j: Json | null): Record<string, unknown> {
+  const e = j?.env;
+  return e && typeof e === 'object' && !Array.isArray(e) ? (e as Record<string, unknown>) : {};
+}
+
+function isForkDisabledValue(v: unknown): boolean {
+  const s = String(v).trim().toLowerCase();
+  return s === '0' || s === 'false';
+}
 
 function claudeConfigDir(): string {
   return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
@@ -378,7 +394,7 @@ export class ClaudeContextAdapter implements Adapter {
     const offForMerge = new Map([...off].filter(([id]) => !liveIds.has(id)));
 
     const items = [
-      ...settingItems(this.engine, this.catalog, (e) => this.settingState(e.key ?? e.id)),
+      ...settingItems(this.engine, this.catalog, (e) => this.settingState(e.key ?? e.id, version)),
       ...mergeItems({
         engine: this.engine,
         engineVersion: version,
@@ -403,7 +419,23 @@ export class ClaudeContextAdapter implements Adapter {
     };
   }
 
-  private settingState(key: string): { state: 'on' | 'off'; source: string[] } {
+  private settingState(key: string, engineVersion: string): { state: State; source: string[]; note?: string } {
+    if (key === 'CLAUDE_CODE_FORK_SUBAGENT') {
+      for (const r of [this.read('managed'), ...SCOPE_ORDER.map((s) => this.read(s))]) {
+        const env = envObject(r.json);
+        if (key in env) {
+          return { state: isForkDisabledValue(env[key]) ? 'off' : 'on', source: [r.file] };
+        }
+        if (denyList(r.json).includes('Agent(fork)')) {
+          return { state: 'off', source: [r.file] };
+        }
+      }
+      const measured = FORK_MODE_HEADLESS_DEFAULTS[engineVersion];
+      if (measured) {
+        return { state: measured, source: ['not set'], note: `measured default on ${engineVersion}` };
+      }
+      return { state: 'unknown', source: ['not set'], note: 'headless default: unknown' };
+    }
     for (const r of [this.read('managed'), ...SCOPE_ORDER.map((s) => this.read(s))]) {
       if (r.json && key in r.json) return { state: r.json[key] === true ? 'on' : 'off', source: [r.file] };
     }
@@ -426,6 +458,25 @@ export class ClaudeContextAdapter implements Adapter {
       }
       if (it.kind === 'setting') {
         const key = this.catalog.entries.find((e) => e.id === it.id)?.key ?? it.id;
+        if (key === 'CLAUDE_CODE_FORK_SUBAGENT') {
+          const higher = SCOPE_ORDER.slice(0, SCOPE_ORDER.indexOf(scope));
+          const deciding = [this.read('managed'), ...higher.map((s) => this.read(s))].find(
+            (r) => key in envObject(r.json) || denyList(r.json).includes('Agent(fork)'),
+          );
+          if (deciding) {
+            refusals.push(`${it.name} is decided by ${deciding.file}, which has a higher precedence than the ${scope} scope`);
+            continue;
+          }
+          const env = { ...envObject(json) };
+          env[key] = c.to === 'on' ? '1' : '0';
+          json.env = env;
+          if (c.to === 'on' && denyList(json).includes('Agent(fork)')) {
+            const perms = { ...((json.permissions as Json | undefined) ?? {}) };
+            perms.deny = denyList(json).filter((d) => d !== 'Agent(fork)');
+            json.permissions = perms;
+          }
+          continue;
+        }
         if (c.to === 'on') json[key] = true;
         else {
           delete json[key];
