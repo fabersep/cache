@@ -35,8 +35,8 @@ Setup: `claude -p --model haiku --setting-sources "" --tools ""`, a 62 KB random
 | First message after adoption | **app** | 2.1.335 | **0** | **89,247** |
 
 1. `claude --desktop --resume <id>` opened the **same** session id (the app's record has `cliSessionId` equal to the fork id, no `forkedFromSessionId`). It cannot run from a non-interactive shell.
-2. **Result: miss.** The request read nothing and rewrote 89,247 tokens: the 48.4K history plus about 41K the app adds (its tools and prompt append, see `2026-12-02-claude-context-discovery.md` §4). So a base built by the CLI does not warm a session adopted by the app.
-3. The 10-minute gap is inside the 1-hour cache entry, so time does not explain it. Confound: the CLI was 2.1.332 and the app's engine 2.1.335; a different version alone could also change the prefix. The result does not separate the two causes, but both belong to "the app is not the CLI".
+2. **Result: miss.** The request read nothing and rewrote 89,247 tokens: the 48.4K history plus about 41K more. That 41K is not only what the app adds (its tools and prompt append, see `2026-12-02-claude-context-discovery.md` §4): the CLI base was built with `--setting-sources "" --tools ""`, so the standard tools, user settings, MCP servers and skills it lacked are part of it too. So a base built by the CLI does not warm a session adopted by the app.
+3. The 10-minute gap is inside the 1-hour cache entry, so time does not explain it. Confound: the CLI was 2.1.332 and the app's engine 2.1.335; a different version alone could also change the prefix. A third confound: the base used a stripped profile (no tools, no setting sources) that the app does not use. One run (n = 1). The result does not separate these causes; a CLI base with default settings and full tools on the app's version was not tested, although the app-only tools make a miss likely.
 4. Not measured: the `--fork-session` variant (it would make a new id, but the prefix problem is the same: the first message in the app pays the full write).
 
 ## 3. Ranked desktop path
