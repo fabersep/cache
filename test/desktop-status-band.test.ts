@@ -27,26 +27,49 @@ async function loadMod(): Promise<ModModule> {
 }
 
 type HookHandler = (host: unknown, e: unknown, next: (ev: unknown) => Promise<unknown>) => Promise<unknown>;
+type StepHandler = (host: unknown, e: unknown, next: (ev: unknown) => AsyncGenerator<unknown, unknown>) => AsyncGenerator<unknown, unknown>;
+
+/** The mod host's JSX factory, as the engine provides it globally. */
+(globalThis as Record<string, unknown>).h = (tag: unknown, props: unknown, ...children: unknown[]) => ({ tag, props, children });
+
+/** A fake `$` with the calls the mod makes; `read` stands for `$.fs.read`. */
+function fakeHost(read: (p: string) => Promise<string>, session: { id?: string; cwd?: string } = {}): unknown {
+  return {
+    fs: { read },
+    env: { get: async (name: string) => (name === 'HOME' ? '/home/dev' : undefined) },
+    session: {
+      id: async () => session.id ?? '',
+      cwd: async () => session.cwd ?? '',
+    },
+    ui: { resolve: () => ({ Text: 'Text' }) },
+  };
+}
+
+function bandText(tree: unknown): string {
+  const t = tree as { tag?: string; children?: unknown[] };
+  assert.equal(t.tag, 'Text', 'the band is drawn as a Text element');
+  return String(t.children?.[0] ?? '');
+}
 
 function makeHarness(
   mod: ModModule,
   options: Record<string, unknown> = {},
-): { abovePromptHandler: HookHandler | null; apiResponseHandler: HookHandler | null } {
+): { abovePromptHandler: HookHandler | null; turnStepHandler: StepHandler | null } {
   let abovePromptHandler: HookHandler | null = null;
-  let apiResponseHandler: HookHandler | null = null;
+  let turnStepHandler: StepHandler | null = null;
 
   mod.register((event, filterOrHandler, maybeHandler) => {
     if (event === 'ui.render' && typeof maybeHandler === 'function') {
       const filter = filterOrHandler as { component?: string };
       if (filter?.component === 'AbovePrompt') abovePromptHandler = maybeHandler;
-    } else if (event === 'api.response' && typeof filterOrHandler === 'function') {
-      apiResponseHandler = filterOrHandler as HookHandler;
+    } else if (event === 'turn.step' && typeof filterOrHandler === 'function') {
+      turnStepHandler = filterOrHandler as StepHandler;
     }
   }, options);
 
   return {
     abovePromptHandler,
-    apiResponseHandler,
+    turnStepHandler,
   };
 }
 
@@ -80,26 +103,30 @@ test('06 AC-17: the band shows likely warm after a ping with no later request', 
   });
 
   const recordsFile = reg.file;
-  const host = {
-    fs: {
-      read: async (p: string) => fs.readFileSync(p, 'utf8'),
-    },
-  };
+  const host = fakeHost(async (p: string) => fs.readFileSync(p, 'utf8'), { id: 'sess-band-17', cwd: e.project });
   const h = makeHarness(mod, { recordsPath: recordsFile, now: () => now });
   assert.ok(h.abovePromptHandler, 'AbovePrompt ui.render hook must be registered');
 
-  let nextCalledWith: unknown = null;
-  const event = { sessionId: 'sess-band-17', cwd: e.project, surface: 'desktop' };
-  const result = (await h.abovePromptHandler!(host, event, async (ev) => {
-    nextCalledWith = ev;
-    return undefined;
-  })) as { text: string };
+  const event = { surface: 'desktop', props: { hasSurvey: false } };
+  const text = bandText(await h.abovePromptHandler!(host, event, async () => undefined));
 
-  assert.equal(nextCalledWith, event, 'display-only mod must pass event unchanged to next');
-  assert.match(result.text, /likely warm \(50m left, not confirmed\)/);
-  assert.match(result.text, /pings: 2/);
-  assert.match(result.text, /keep-warm until 18:00/);
-  assert.doesNotMatch(result.text, /read share/i, 'read share must be omitted when no request usage was reported');
+  assert.match(text, /likely warm \(50m left, not confirmed\)/);
+  assert.match(text, /pings: 2/);
+  assert.match(text, /keep-warm until 18:00/);
+  assert.doesNotMatch(text, /read share/i, 'read share must be omitted when no request usage was reported');
+
+  // A survey holds the band: the mod yields to it.
+  let yielded = false;
+  await h.abovePromptHandler!(host, { surface: 'desktop', props: { hasSurvey: true } }, async () => {
+    yielded = true;
+    return undefined;
+  });
+  assert.equal(yielded, true);
+
+  // The records path is absolute: `~` is expanded with HOME, since $.fs.read does not expand it.
+  const seen: string[] = [];
+  await mod.renderStatusBand(fakeHost(async (p) => { seen.push(p); return '{"bases":[]}'; }), {}, {});
+  assert.deepEqual(seen, ['/home/dev/.faber/cache/desktop-bases.json']);
 });
 
 test('06 AC-18: the band in a fork past the likely-warm time shows unknown', async () => {
@@ -133,14 +160,10 @@ test('06 AC-18: the band in a fork past the likely-warm time shows unknown', asy
     };
   });
 
-  const host = {
-    fs: {
-      read: async (p: string) => fs.readFileSync(p, 'utf8'),
-    },
-  };
+  const host = fakeHost(async (p: string) => fs.readFileSync(p, 'utf8'), { id: 'sess-fork-18', cwd: e.project });
   const text = await mod.renderStatusBand(
     host,
-    { sessionId: 'sess-fork-18', cwd: e.project, lastRequestAt: new Date(ninetyMinAgo).toISOString() },
+    { lastRequestAt: new Date(ninetyMinAgo).toISOString() },
     { recordsPath: reg.file, now: () => now },
   );
 
@@ -154,42 +177,44 @@ test('06 AC-42: the band without readable records shows only the session own num
   const now = Date.parse('2026-12-11T12:00:00.000Z');
 
   // Host refuses $.fs.read (e.g. managed settings or another mod blocked file read).
-  const host = {
-    fs: {
-      read: async () => {
-        throw new Error('EACCES: file read refused by policy');
-      },
-    },
-  };
+  const host = fakeHost(async () => {
+    throw new Error('EACCES: file read refused by policy');
+  }, { id: 'sess-42' });
 
   const h = makeHarness(mod, { recordsPath: '~/.faber/cache/desktop-bases.json', now: () => now });
-  assert.ok(h.apiResponseHandler);
+  assert.ok(h.turnStepHandler);
   assert.ok(h.abovePromptHandler);
 
-  // Session reports its own last-request usage via api.response.
-  await h.apiResponseHandler!(
-    host,
-    {
-      usage: {
-        cache_read_input_tokens: 60000,
-        cache_creation_input_tokens: 1000,
-        input_tokens: 100,
-      },
+  // The session reports its own last-request usage in the turn.step result; the mod forwards the
+  // stream's chunks and returns the result unchanged.
+  const stepResult = {
+    usage: {
+      cache_read_input_tokens: 60000,
+      cache_creation_input_tokens: 1000,
+      input_tokens: 100,
     },
-    async () => undefined,
-  );
+  };
+  async function* beneath(): AsyncGenerator<unknown, unknown> {
+    yield { chunk: 1 };
+    return stepResult;
+  }
+  const gen = h.turnStepHandler!(host, {}, () => beneath());
+  const chunks: unknown[] = [];
+  let step = await gen.next();
+  while (!step.done) {
+    chunks.push(step.value);
+    step = await gen.next();
+  }
+  assert.deepEqual(chunks, [{ chunk: 1 }]);
+  assert.equal(step.value, stepResult);
 
-  const result = (await h.abovePromptHandler!(
-    host,
-    { sessionId: 'sess-42', surface: 'desktop' },
-    async () => undefined,
-  )) as { text: string };
+  const text = bandText(await h.abovePromptHandler!(host, { surface: 'desktop', props: {} }, async () => undefined));
 
-  assert.match(result.text, /records not available/i);
-  assert.match(result.text, /60000 read, 1000 written \(98% read share\)/);
-  assert.doesNotMatch(result.text, /likely warm/i);
-  assert.doesNotMatch(result.text, /pings:/i);
-  assert.doesNotMatch(result.text, /keep-warm until/i);
+  assert.match(text, /records not available/i);
+  assert.match(text, /60000 read, 1000 written \(98% read share\)/);
+  assert.doesNotMatch(text, /likely warm/i);
+  assert.doesNotMatch(text, /pings:/i);
+  assert.doesNotMatch(text, /keep-warm until/i);
 
   // Verify statusLine setting is never configured or used in the plugin (FR-05.4).
   const modSource = fs.readFileSync(MOD_PATH, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');

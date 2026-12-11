@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { status } from '../src/core.js';
 import {
   DesktopBaseRegistry,
+  resolveDesktopBaseId,
   saveDesktopPluginSettings,
   startDesktopBase,
 } from '../src/desktop-base.js';
@@ -57,6 +58,11 @@ function makeFakeHoldFactory() {
 
 // Group C: Keep-warm (FR-03)
 
+/** A time on the test day in the machine's local time zone (HH:MM end times are local). */
+function localTime(h: number, m: number): number {
+  return new Date(2026, 11, 11, h, m, 0, 0).getTime();
+}
+
 test('06 AC-04: answering no to keep-warm schedules nothing', () => {
   const e = setup();
   const res = startDesktopBase(e.home, e.ctx().config, {
@@ -74,7 +80,7 @@ test('06 AC-04: answering no to keep-warm schedules nothing', () => {
 
 test('06 AC-05: a keep-warm end time in the past is refused', () => {
   const e = setup();
-  const t1400 = Date.parse('2026-12-11T14:00:00.000Z');
+  const t1400 = localTime(14, 0);
   const res = startDesktopBase(e.home, e.ctx().config, {
     project: e.project,
     model: 'claude-opus-5-5',
@@ -162,7 +168,7 @@ test('06 AC-19: turning keep-warm on shows the estimated cost first', () => {
   const e = setup();
   // Create ~37K-token (~148 KB) desktop packet.
   fs.writeFileSync(path.join(e.project, 'docs', 'master-prd.md'), '# PRD\n' + 'x'.repeat(148_000));
-  const t0900 = Date.parse('2026-12-11T09:00:00.000Z');
+  const t0900 = localTime(9, 0);
   const res = startDesktopBase(e.home, e.ctx().config, {
     project: e.project,
     model: 'claude-opus-5-5',
@@ -181,6 +187,7 @@ test('06 AC-19: turning keep-warm on shows the estimated cost first', () => {
   assert.equal(plan.cost.readWeight, 0.05);
   assert.ok(plan.cost.onePingEquivalents > 0);
   assert.ok(plan.cost.idleSpanPings >= 10);
+  assert.equal(plan.until, new Date(localTime(18, 0)).toISOString(), 'HH:MM is read in local time');
   assert.ok(plan.cost.idleSpanEquivalents > plan.cost.onePingEquivalents);
   assert.ok(plan.cost.rewriteEquivalents > plan.cost.onePingEquivalents);
 });
@@ -449,7 +456,7 @@ test('06 AC-29: with keep-awake off, no sleep hold is taken', () => {
     now: clock,
   });
 
-  const plan = planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '18:00', now: clock, platform: 'darwin' });
+  const plan = planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '18:00', now: localTime(14, 0), platform: 'darwin' });
   assert.match(plan.keepAwakeNote, /may sleep/i);
 
   const hold = makeFakeHoldFactory();
@@ -522,7 +529,7 @@ test('06 AC-37: on Windows keep-awake is shown as not available', () => {
     hostSessionId: 'local_sess-base-37',
     now: clock,
   });
-  const plan = planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '18:00', now: clock, platform: 'win32' });
+  const plan = planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '18:00', now: localTime(14, 0), platform: 'win32' });
   assert.match(plan.keepAwakeNote, /not available on this system/i);
 
   const hold = makeFakeHoldFactory();
@@ -765,4 +772,19 @@ test('06 AC-15 (05 AC-23): a base older than its packet is shown as stale', () =
   const cliRes = e.cli(['status', '--project', e.project]);
   assert.equal(cliRes.code, 0, cliRes.stderr);
   assert.match(cliRes.stdout, /stale: packet changed, start a new base/i);
+});
+
+test('06 AC-04: keep-warm commands find the session\'s own base without a base ID (the base command prints only files)', () => {
+  const e = setup();
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-own',
+    hostSessionId: 'local_sess-own',
+    now: localTime(9, 0),
+  });
+  assert.equal(resolveDesktopBaseId(e.home, undefined, { CLAUDE_CODE_SESSION_ID: 'sess-own' }), res.base.id);
+  assert.equal(resolveDesktopBaseId(e.home, 'explicit-id', { CLAUDE_CODE_SESSION_ID: 'sess-own' }), 'explicit-id');
+  assert.throws(() => resolveDesktopBaseId(e.home, undefined, { CLAUDE_CODE_SESSION_ID: 'sess-other' }), /no current desktop base/);
+  assert.throws(() => resolveDesktopBaseId(e.home, undefined, {}), /--base <id> is required/);
 });

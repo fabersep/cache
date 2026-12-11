@@ -238,7 +238,8 @@ export function estimateDesktopKeepWarmCost(opts: {
 }
 
 /**
- * Parse a keep-warm end time (`HH:MM` on the current day or ISO-8601 timestamp) and refuse times in the past (AC-05).
+ * Parse a keep-warm end time (`HH:MM` in local time on the current local day, or an ISO-8601 timestamp)
+ * and refuse times in the past (AC-05).
  */
 export function parseKeepWarmUntil(input: string, nowMs: number): { ok: true; untilMs: number; untilIso: string } | { ok: false; error: string } {
   const raw = input.trim();
@@ -250,7 +251,7 @@ export function parseKeepWarmUntil(input: string, nowMs: number): { ok: true; un
     const m = Number(hhmm[2]);
     if (h < 0 || h > 23 || m < 0 || m > 59) return { ok: false, error: `invalid time "${raw}"; use HH:MM (24-hour)` };
     const d = new Date(nowMs);
-    d.setUTCHours(h, m, 0, 0);
+    d.setHours(h, m, 0, 0);
     untilMs = d.getTime();
   } else {
     untilMs = Date.parse(raw);
@@ -521,6 +522,25 @@ export class DesktopBaseRegistry {
       fs.renameSync(tmp, this.file);
     });
   }
+}
+
+/**
+ * The base a keep-warm command acts on: the `--base` given, else the current base recorded for this
+ * session (`CLAUDE_CODE_SESSION_ID`), since the base command prints only file paths (AC-30).
+ */
+export function resolveDesktopBaseId(
+  home: string,
+  explicit: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (explicit?.trim()) return explicit.trim();
+  const sessionId = env.CLAUDE_CODE_SESSION_ID?.trim();
+  if (!sessionId) throw new PacketError('--base <id> is required outside a desktop base session');
+  const base = [...new DesktopBaseRegistry(home).load()]
+    .reverse()
+    .find((b) => b.sessionId === sessionId && b.status === 'current');
+  if (!base) throw new PacketError('no current desktop base is recorded for this session; run faber-cache desktop-base first');
+  return base.id;
 }
 
 /**

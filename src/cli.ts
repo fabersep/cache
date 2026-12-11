@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
-import { DesktopBaseRegistry, startDesktopBase } from './desktop-base.js';
+import { DesktopBaseRegistry, resolveDesktopBaseId, startDesktopBase } from './desktop-base.js';
 import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError } from './desktop-watcher.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
@@ -26,6 +26,9 @@ Usage (--project defaults to the current folder):
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
   faber-cache open [--project <dir>] [--route system-prompt|fork] [--engine e] [--model m] [--print]
   faber-cache desktop-base [--project <dir>] [--model m] [--json]
+  faber-cache desktop-keep-warm-plan [--base <id>] --until <HH:MM|ISO|no> [--json]
+  faber-cache desktop-watch [--base <id>] [--until <ISO>]
+  faber-cache desktop-watcher-error [--base <id>] --code <n>
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
   faber-cache doctor [--json]
   faber-cache context [--engine claude|agy] [--scope user|project|local] [--surface all|cli|desktop]
@@ -233,10 +236,9 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'desktop-keep-warm-plan': {
-      if (!values.base) throw new CacheError('--base <id> is required');
       if (!values.until) throw new CacheError('--until <HH:MM|ISO|no> is required');
       const plan = planDesktopKeepWarm(ctx.home, {
-        baseId: values.base,
+        baseId: resolveDesktopBaseId(ctx.home, values.base),
         until: values.until,
         now: ctx.now(),
       });
@@ -254,19 +256,17 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'desktop-watch': {
-      if (!values.base) throw new CacheError('--base <id> is required');
-      if (!values.until) throw new CacheError('--until <ISO> is required');
-      const watcher = new DesktopKeepWarmWatcher({
-        home: ctx.home,
-        baseId: values.base,
-        until: values.until,
-      });
+      const baseId = resolveDesktopBaseId(ctx.home, values.base);
+      // Default to the end time the keep-warm plan recorded for this base.
+      const until = values.until ?? new DesktopBaseRegistry(ctx.home).get(baseId)?.keepWarm?.until ?? undefined;
+      if (!until) throw new CacheError('--until <ISO> is required: no keep-warm end time is recorded for this base');
+      const watcher = new DesktopKeepWarmWatcher({ home: ctx.home, baseId, until });
       return await watcher.run();
     }
     case 'desktop-watcher-error': {
-      if (!values.base) throw new CacheError('--base <id> is required');
+      const baseId = resolveDesktopBaseId(ctx.home, values.base);
       const code = Number(values.code ?? 1);
-      recordWatcherError(ctx.home, values.base, Number.isFinite(code) ? code : 1, ctx.now());
+      recordWatcherError(ctx.home, baseId, Number.isFinite(code) ? code : 1, ctx.now());
       console.log(`keep-warm stopped with an error (exit ${code})`);
       return 0;
     }

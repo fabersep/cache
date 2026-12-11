@@ -47,19 +47,21 @@ Reply concisely with:
 
 ## Step 5: Offer keep-warm (off by default)
 
-Ask the developer whether they want to keep this base warm and until what time (suggest the end of the working day, e.g. `18:00`; accept `no`).
+Ask the developer whether they want to keep this base warm and until what time (suggest the end of the working day, e.g. `18:00`, in their local time; accept `no`).
+
+The keep-warm commands below find this session's base by itself (through `CLAUDE_CODE_SESSION_ID`), so no base ID is needed, and the watcher uses the end time the plan recorded.
 
 - If the developer answers **no**:
-  Run `faber-cache desktop-keep-warm-plan --base <base-id> --until no` and start no watcher.
+  Run `faber-cache desktop-keep-warm-plan --until no` and start no watcher.
 - If the developer gives an end time:
-  1. Run `faber-cache desktop-keep-warm-plan --base <base-id> --until <HH:MM>` first.
+  1. Run `faber-cache desktop-keep-warm-plan --until <HH:MM>` first.
   2. If the time has already passed, tell the developer the time has passed and ask again without starting a watcher.
   3. Show the estimated cost of one ping and of a fully idle span until the end time next to the cost of writing the base again (marked as estimated), and state the keep-awake note (on macOS by default the computer stays awake until the end time; `keepAwake: false` in `~/.faber/cache/desktop-plugin.json` turns it off; on Windows keep-awake is not available).
   4. Start the watcher as a background command (`run_in_background: true`):
      ```bash
-     faber-cache desktop-watch --base <base-id> --until <until-iso>
+     faber-cache desktop-watch
      ```
   5. **Handling watcher exits (answer is in the exit code — do NOT read the watcher's output file):**
-     - **Exit code `0` (ping):** Start the same `faber-cache desktop-watch --base <base-id> --until <until-iso>` command in the background again, then reply briefly (`ping`).
+     - **Exit code `0` (ping):** Start the same `faber-cache desktop-watch` command in the background again, then reply briefly (`ping`).
      - **Exit code `3` (stop):** Start nothing and reply briefly (`keep-warm stopped`).
-     - **Any other exit code (failure):** Do **not** restart the watcher. Run `faber-cache desktop-watcher-error --base <base-id> --code <exit-code>` and reply that keep-warm stopped with an error.
+     - **Any other exit code (failure):** Do **not** restart the watcher. Run `faber-cache desktop-watcher-error --code <exit-code>` and reply that keep-warm stopped with an error.

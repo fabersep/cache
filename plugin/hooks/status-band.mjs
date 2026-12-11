@@ -1,8 +1,9 @@
 /**
  * Optional Claude desktop status band mod (feature 06 FR-05, R-03).
  * Draws above the prompt (`AbovePrompt`) in a base or fork session.
- * Display-only: changes no prompt, tool, or context; reads only `~/.faber/cache/desktop-bases.json`
- * via the host `$.fs.read` capability and never uses the `statusLine` setting.
+ * Display-only: changes no prompt, tool, or context; reads only `desktop-bases.json` under the cache
+ * home (`FABER_CACHE_HOME`, default `~/.faber/cache`) via the host `$.fs.read` capability and never
+ * uses the `statusLine` setting.
  */
 
 export const DEFAULT_LIFETIME_MS = 60 * 60_000;
@@ -123,14 +124,57 @@ export function formatStatusBand({
   return `faber-cache: ${parts.join(' | ')}`;
 }
 
+/**
+ * The absolute records path: `$.fs.read` takes a path relative to the working directory or absolute,
+ * and does not expand `~`, so the cache home comes from `FABER_CACHE_HOME` or `HOME`.
+ */
+export async function resolveRecordsPath($, options = {}) {
+  let home = null;
+  let cacheHome = null;
+  try {
+    home = (await $.env.get('HOME')) || null;
+  } catch {
+    home = null;
+  }
+  const expand = (p) => (p.startsWith('~/') && home ? `${home}/${p.slice(2)}` : p);
+  if (options.recordsPath) return expand(options.recordsPath);
+  try {
+    cacheHome = (await $.env.get('FABER_CACHE_HOME')) || null;
+  } catch {
+    cacheHome = null;
+  }
+  if (cacheHome) return `${expand(cacheHome).replace(/\/+$/, '')}/desktop-bases.json`;
+  return expand(DEFAULT_RECORDS_PATH);
+}
+
+/** This session's ID and folder from the host (`$.session`), else from the event. */
+async function sessionContext($, e) {
+  let sessionId = null;
+  let project = null;
+  try {
+    sessionId = (await $.session.id()) || null;
+  } catch {
+    sessionId = null;
+  }
+  try {
+    project = (await $.session.cwd()) || null;
+  } catch {
+    project = null;
+  }
+  return {
+    sessionId: sessionId ?? e?.sessionId ?? e?.session_id ?? null,
+    project: project ?? e?.cwd ?? e?.project ?? null,
+  };
+}
+
 /** Read desktop-bases.json through the mod host's `$.fs.read` and format the AbovePrompt band. */
 export async function renderStatusBand($, e, options = {}) {
-  const recordsPath = options.recordsPath || DEFAULT_RECORDS_PATH;
+  const recordsPath = await resolveRecordsPath($, options);
   const nowMs = typeof options.now === 'function' ? options.now() : Date.now();
   const lifetimeMs = options.lifetimeMs || DEFAULT_LIFETIME_MS;
 
-  const sessionUsage = extractSessionUsage(e) || options.lastUsage || null;
-  const sessionLastRequestAt = e?.lastRequestAt ?? e?.session?.lastRequestAt ?? options.lastRequestAt ?? null;
+  const sessionUsage = options.lastUsage || extractSessionUsage(e) || null;
+  const sessionLastRequestAt = options.lastRequestAt ?? e?.lastRequestAt ?? e?.session?.lastRequestAt ?? null;
 
   let bases = null;
   let recordsUnreadable = false;
@@ -142,12 +186,7 @@ export async function renderStatusBand($, e, options = {}) {
     recordsUnreadable = true;
   }
 
-  const base = recordsUnreadable
-    ? null
-    : findMatchingBase(bases, {
-        sessionId: e?.sessionId ?? e?.session_id ?? e?.session?.id ?? null,
-        project: e?.cwd ?? e?.project ?? null,
-      });
+  const base = recordsUnreadable ? null : findMatchingBase(bases, await sessionContext($, e));
 
   return formatStatusBand({
     base,
@@ -161,33 +200,34 @@ export async function renderStatusBand($, e, options = {}) {
 
 /**
  * Claude Code mod entry point (FR-05).
- * Display-only: observes usage if reported and draws `AbovePrompt` without altering prompts, tools, or context.
+ * Display-only: observes each model response's usage (`turn.step`) and draws one dim line in the
+ * `AbovePrompt` band; it changes no prompt, tool, response or context.
  */
 export const register = (on, options = {}) => {
   let observedUsage = null;
   let observedRequestAt = null;
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const prev = typeof next === 'function' ? await next(e) : undefined;
+    if (e?.props?.hasSurvey) return next(e);
     const text = await renderStatusBand($, e, {
       ...options,
       lastUsage: observedUsage,
       lastRequestAt: observedRequestAt,
     });
-    if (!text) return prev;
-    if (prev && typeof prev === 'object' && Array.isArray(prev.children)) {
-      return { ...prev, children: [...prev.children, { type: 'text', text }] };
-    }
-    return { text };
+    if (!text) return next(e);
+    const { Text } = $.ui.resolve(e);
+    return globalThis.h(Text, { dimColor: true }, text);
   });
 
-  // Observe-only hook for session-reported usage when available; never modifies the event.
-  on('api.response', async (_$, e, next) => {
-    const u = extractSessionUsage(e);
+  // Observe-only: the response of each model request carries its usage. `turn.step` streams, so the
+  // hook is an async generator that forwards every chunk and returns the result unchanged.
+  on('turn.step', async function* (_$, e, next) {
+    const result = yield* next(e);
+    const u = extractSessionUsage(result);
     if (u) {
       observedUsage = u;
       observedRequestAt = typeof options.now === 'function' ? options.now() : Date.now();
     }
-    return typeof next === 'function' ? await next(e) : undefined;
+    return result;
   });
 };
