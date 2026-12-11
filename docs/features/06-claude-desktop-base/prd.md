@@ -8,7 +8,7 @@ last_updated: 2026-12-11
 
 # Claude Desktop Base Plugin — Product Requirements Document (PRD)
 
-> **Purpose:** how a developer gets FaberSEP Cache's saving in the Claude desktop app: a separate Claude plugin with the `faber-base` skill (a morning base session that holds the packet), an optional keep-warm until a chosen time, and a status line. The plugin calls the same `faber-cache` commands as the terminal; packet, records and `status` are [feature 05](../05-claude-usage/prd.md)'s. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [../../research/README.md](../../research/README.md) (findings ledger), especially the desktop morning base tests and the desktop fork check of 2026-12-09.
+> **Purpose:** how a developer gets FaberSEP Cache's saving in the Claude desktop app: a separate Claude plugin with the `faber-base` skill (a morning base session that holds the packet), an optional keep-warm until a chosen time, and a status band above the prompt (a mod). The plugin calls the same `faber-cache` commands as the terminal; packet, records and `status` are [feature 05](../05-claude-usage/prd.md)'s. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [../../research/README.md](../../research/README.md) (findings ledger), especially the desktop morning base tests and the desktop fork check of 2026-12-09.
 >
 > **Origin (2026-12-10):** split out of feature 05, whose `FR-05`, `FR-07`, desktop parts of `FR-04` and `FR-06`, research gates `R-01` to `R-03` and their scenarios moved here. The owner removed master PRD `NG-01` and `NG-02` the same day.
 
@@ -22,7 +22,7 @@ last_updated: 2026-12-11
 | **`faber-base` skill**: morning base that loads the packet | `v0.5` | `P0` | Developer in the desktop app | `Draft`; `R-01` answered 2026-12-10 |
 | **Keep-warm** until a time the developer chooses (background watcher) | `v0.5` | `P0` | Developer in the desktop app | `Draft`; `R-02` answered 2026-12-10, watcher measured 2026-12-11 |
 | **Base in `faber-cache status`** (pings, likely warm until, cost) | `v0.5` | `P0` | Developer | `Draft` |
-| **Status line** above the prompt | `v0.5` | `P1` | Developer in the desktop app | `Draft`; research gate `R-03` |
+| **Status band** above the prompt (a mod) | `v0.5` | `P1` | Developer in the desktop app | `Approved`; research gate `R-03` answered |
 | **Fork activity** recorded by a plugin hook; holds pings back and shows in status | `v0.5` | `P1` | Developer in the desktop app | `Draft`; `R-04` answered 2026-12-10 |
 
 ---
@@ -42,7 +42,7 @@ So in the desktop app the saving comes only through a base that the developer fo
 - In the morning the developer runs `faber-base` once in a new session in the project folder. That session is the project's base.
 - Each task starts with the app's Fork action on the base. Forks read the base from cache, and keep it warm while the developer works.
 - When the developer expects gaps of over an hour (lunch, meetings), keep-warm pings the base until a stop time they chose, and then stops by itself.
-- `faber-cache status` and the status line show the base, pings, "likely warm until" (not confirmed) and what keep-warm cost against one rewrite.
+- `faber-cache status` and the status band show the base, pings, "likely warm until" (not confirmed) and what keep-warm cost against one rewrite.
 
 ### 2.3 Rough cost of keep-warm (for the owner's decision, `OQ-01`)
 For a base of about 85K tokens (desktop head about 47K plus a 37K packet), one ping is two requests that each read the base, writing about 800 tokens in total (measured 2026-12-11, answer in the exit code). On Claude Opus 5.5 prices (input $4, 1-hour cache write $8, cache read $0.20, output $20 per million tokens):
@@ -71,9 +71,9 @@ The watcher pings only after 50 minutes with no prompt in the base or its forks,
 ## 4. Functional Requirements
 
 ### FR-01: Plugin
-1. The desktop side ships as a separate Claude plugin, apart from the npm package `@fabersep/cache`. It holds the `faber-base` skill and the optional status line, and calls `faber-cache` commands for everything else.
+1. The desktop side ships as a separate Claude plugin, apart from the npm package `@fabersep/cache`. It holds the `faber-base` skill and the optional status band (a mod), and calls `faber-cache` commands for everything else.
 2. When `faber-cache` is not installed or too old for the plugin, the skill says so with the install command and records nothing.
-3. Removing the plugin removes the skill and the line; records in the cache home stay.
+3. Removing the plugin removes the skill and the band; records in the cache home stay.
 
 ### FR-02: Morning base
 1. When the developer runs `faber-base` in a new desktop session in a project folder, the session runs one `faber-cache` command that renders the desktop packet into files that each fit one `Read` call, records a base (project, model, start time, packet hash, a base ID, the session ID and the app's host session ID, both from the command's environment; the model as the plugin's `SessionStart` hook reports it, `R-08`) and prints only the list of files; the skill then reads each file with `Read`, so the packet becomes part of the session. A single large command output does not: Claude Code replaces it with a short preview and a file path (`R-01`, measured 2026-12-10). The record says the base was started, not that its prefix was cached.
@@ -99,10 +99,11 @@ The watcher pings only after 50 minutes with no prompt in the base or its forks,
 3. A base whose packet changed after the base was started is shown as stale, with the advice to start a new base.
 4. It shows the cost of pings and stops against writing the base again, with the base model's own price ratios (Claude Opus 5.5: cache read 0.05 of input, as in §2.3); the weights of feature 01 `FR-09.6` (cache read 0.1) are the fallback when the model's prices are unknown. Requests whose token counts are not reported to this tool are estimated from the base size (the packet plus the measured desktop head, about 47K tokens, as in §2.3) and the measured requests per ping and stop (`FR-03.3`, `FR-03.4`), and marked as estimated.
 
-### FR-05: Status line
-1. The plugin's optional line shows, in a base or fork: the base's state, minutes to the end of its lifetime, ping attempts so far, keep-warm end time, and the last request's cache read share (read against read, write and input of that request, as the session reports it).
-2. The state is "likely warm until" one lifetime after the later of the session's own last request and the base's last recorded attempt, marked not confirmed, then "unknown". The line never claims a confirmed warm base; the read and write numbers are shown as reported.
-3. It only displays; it changes no prompt, tool or context. Where it can be drawn (above the prompt is known to work) and whether it can read this tool's records is research gate `R-03`. When the records cannot be read, it shows only the session's own numbers.
+### FR-05: Status band
+1. The plugin's optional **status band** is a mod (a hooks module in the plugin) that draws above the prompt in a base or a fork: the base's state, minutes to the end of its lifetime, ping attempts so far and the keep-warm end time; and the last request's cache read share (read against read, write and input of that request) when the mod's documented inputs report that request's usage, otherwise it is left out.
+2. The state is "likely warm until" one lifetime after the later of the session's own last request and the base's last recorded attempt, marked not confirmed, then "unknown". The band never claims a confirmed warm base; the read and write numbers are shown as reported.
+3. It only displays; it changes no prompt, tool or context. It reads this tool's records under the cache home with the mod's file read (`R-03`, measured 2026-12-11); when the records cannot be read (an organization's managed settings or another mod refuse the read), it says so and shows only what the session itself reports.
+4. The `statusLine` setting is not used: it did not run in the desktop app (`R-03`). When mods are turned off, no band is drawn and `faber-cache status` stays the source.
 
 ---
 
@@ -117,7 +118,7 @@ flowchart TD
     D --> F["Each task: Fork the base"]
     E --> F
     F --> G["Fork reads the whole base, writes only its own part, refreshes the base"]
-    G --> H["faber-cache status and the status line: pings, likely warm until, cost"]
+    G --> H["faber-cache status and the status band: pings, likely warm until, cost"]
 ```
 
 ---
@@ -184,3 +185,5 @@ Benchmark input: a `faber-base` base forked K times over a working day, with and
 | 2026-12-10 | waiver | whole spec (content moved from feature 05, reviewed 2026-12-09) | claude-opus-5-5 | — | owner: no further review round needed | private |
 | 2026-12-11 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
 | 2026-12-11 | approval | whole spec | — | — | approved by the owner, with the recommended answers to `OQ-01` and `OQ-02` | private |
+| 2026-12-11 | waiver | FR-05 (status band as a mod), AC-16 to AC-18, AC-42 | — | — | owner: change made directly after the `R-03` answer; no review round needed | private |
+| 2026-12-11 | approval | FR-05, AC-16 to AC-18, AC-42 | — | — | approved by the owner | private |
