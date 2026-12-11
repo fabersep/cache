@@ -7,12 +7,13 @@ last_updated: 2026-12-11
 
 # Claude Code: the research gates before the v0.5 build (2026-12-11)
 
-> **Purpose:** answers to feature 05 `R-04` and `R-08` (the rest) and feature 06 `R-08` and `R-03`. Each gate was measured until one result answered it. The desktop app halves of the feature 06 gates are still open.
+> **Purpose:** answers to feature 05 `R-04` and `R-08` (the rest) and feature 06 `R-08` and `R-03`. Each gate was measured until one result answered it.
 
 ## 0. Setup
 
 - Claude Code `2.1.345` (terminal), macOS, model `haiku` (`claude-haiku-5-5`), effort `low`, claude.ai subscription login.
-- Fresh scratch folders outside the repository. Runs started from a clean environment (`HOME`, `USER`, `PATH` only). The measuring setup's user settings and plugins were loaded; no setting of fork mode and no deny rule for forks was among them.
+- The desktop app checks (sections 3 and 4): one Code tab session, Claude Code `2.1.345`, `claude-haiku-5-5`, in a scratch folder with a logging `SessionStart` hook, a `statusLine` command and a probe mod under `.claude/skills/`.
+- Fresh scratch folders outside the repository. Terminal runs started from a clean environment (`HOME`, `USER`, `PATH` only). The measuring setup's user settings and plugins were loaded; no setting of fork mode and no deny rule for forks was among them.
 - Documentation read the same day from `code.claude.com/docs/en/`: `sub-agents`, `env-vars`, `hooks`, `cli-reference`, `monitoring-usage`, `desktop`, `plugins/mods/*`, `plugins/loading`, `agent-sdk/typescript`; and `platform.claude.com/docs/en/api/overview`.
 
 ## 1. Feature 05 `R-04`: fork mode in headless runs
@@ -35,22 +36,21 @@ One `claude -p --output-format stream-json` run, `--allowedTools Agent`, without
 
 ## 3. Feature 06 `R-08`: the model in `SessionStart` input
 
-**Answer so far: not guaranteed; the desktop app is not yet measured.**
+**Answer: no. The desktop app's input did not name the model.**
 
 1. The hooks documentation lists `model` as an **optional** `SessionStart` field: it "can be omitted, for example after `/clear` or when a session is restored through conversation recovery".
 2. A headless `claude -p --model haiku` run on `2.1.345` omitted it: the input held `session_id`, `transcript_path`, `cwd`, `hook_event_name` and `source` only.
-3. Whatever the desktop app shows, the build needs the spec's fallback for a missing field (the skill passes the model, and `status` marks it as reported by the session).
+3. The desktop app session's input omitted it too (`source: "startup"`); it held the same fields plus `scratchpad_dir`.
+4. So the build uses the spec's fallback: the skill passes the model it runs on, and `status` marks it as reported by the session.
 
 ## 4. Feature 06 `R-03`: where a plugin can draw, and what it can read
 
-**Answer so far (documentation and one headless check; nothing seen on the desktop screen yet).**
+**Answer: through a mod, above the prompt and in the footer places; yes, it can read files under the cache home. The `statusLine` setting did not run.**
 
 1. A plugin draws through a **mod** (a hooks module in the plugin). Mods work in the terminal and in the desktop app's Code tab (local sessions from `2.1.286`; not in WSL, and not over SSH for a locally installed mod).
 2. Places listed for the desktop app: the band above the prompt (`AbovePrompt`), a cell right of the prompt (`BesidePrompt`, from `2.1.331`), the footer mode labels and the hint line (`SessionMode`, `PromptHint`), panes, and rows in the transcript. The documentation puts a mod's toasts and status line (`$.ui.status`) in one stack directly above the prompt in the VS Code panel and under the prompt in the terminal; their place in the desktop app is not stated.
 3. The plugin documentation read lists no way for a plugin to set the `statusLine` setting, and the desktop documentation does not say whether the app runs it.
-4. A mod reads files with `$.fs.read`, "with the same permissions as the user running Claude Code". A scratch plugin loaded with `--plugin-dir` in a headless run read a marker file under the cache home (`~/.faber/cache`). Headless runs draw nothing, so drawing was not checked.
-5. An organization's managed settings, or another mod earlier in the chain, can stop mods or refuse their file reads.
-
-## 5. Still to check in the desktop app
-
-One desktop session in a scratch folder with a logging `SessionStart` hook, a `statusLine` command and a probe mod, to see: whether the input names the model; whether the app runs `statusLine`; which places the mod is asked to draw, and what shows on screen; whether it reads the marker file there.
+4. A mod reads files with `$.fs.read`, "with the same permissions as the user running Claude Code". In the desktop app session the probe mod read a marker file under the cache home (`~/.faber/cache`) at session start.
+5. In the desktop app the mod was asked to draw `AbovePrompt`, `SessionMode` and `PromptHint`, each with surface `desktop`, once the session was on screen. `BesidePrompt` was not asked for in this window (a narrow split pane; not examined further). No drawing hook had been called before the session was opened on screen. These results are from the hook's log; how the text looks on screen was not checked.
+6. The `statusLine` command of the folder's settings did not run in the desktop app, although the `SessionStart` hook of the same file did.
+7. An organization's managed settings, or another mod earlier in the chain, can stop mods or refuse their file reads.
