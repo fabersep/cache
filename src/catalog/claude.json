@@ -17,6 +17,19 @@
       "docs": "docs/reference/claude-code/exclude-dynamic-system-prompt-sections.md"
     },
     {
+      "id": "CLAUDE_CODE_FORK_SUBAGENT",
+      "name": "fork mode (CLAUDE_CODE_FORK_SUBAGENT)",
+      "kind": "setting",
+      "surface": "both",
+      "key": "CLAUDE_CODE_FORK_SUBAGENT",
+      "type": "boolean",
+      "switch": "setting",
+      "verifiedVersion": "2.1.345",
+      "summary": "Forks inside one session read the parent from cache.",
+      "effect": "On: fork subagents inside one session read the parent prefix from cache. Off: fork subagents are disabled (CLAUDE_CODE_FORK_SUBAGENT=0).",
+      "docs": "docs/research/2026-12-11-v05-build-gates.md"
+    },
+    {
       "id": "Task",
       "name": "Task",
       "kind": "builtin-tool",

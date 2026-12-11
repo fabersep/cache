@@ -6,7 +6,8 @@ import { Profile } from '../config.js';
 import { sha256 } from '../packet.js';
 import { Usage } from '../records.js';
 
-export type Mode = 'fixed' | 'default' | 'prefix';
+export type Route = 'system-prompt' | 'fork';
+export type Mode = 'fixed' | 'default' | 'prefix' | 'system-prompt';
 
 export const FIXED_SYSTEM_PROMPT =
   'You are a careful software assistant working on one task at a time in this project. ' +
@@ -38,6 +39,10 @@ export interface RunOptions {
   cwd: string;
   stdin: string;
   resume?: string;
+  /** Rendered packet file path for `--append-system-prompt-file` on the system-prompt route. */
+  appendSystemPromptFile?: string;
+  /** Resolved paths to pass in per-run `--settings {"claudeMdExcludes":[...]}` on the system-prompt route. */
+  excludePaths?: string[];
   maxTurns?: number;
   signal?: AbortSignal;
   /** Called with the child's PID once it starts (tests, MCP clean-up). */
@@ -49,6 +54,8 @@ export interface EngineStatus {
   installed: boolean;
   version: string | null;
   loggedIn: boolean | null;
+  /** Hashed active login identifier when reported by the engine, else null (R-08). */
+  loginId?: string | null;
   message: string;
 }
 
@@ -61,6 +68,7 @@ export function currentDepth(): number {
 }
 
 let versionCache: string | null | undefined;
+let loginIdCache: string | null | undefined;
 
 export function claudeVersion(): string | null {
   if (versionCache !== undefined) return versionCache;
@@ -75,25 +83,44 @@ export function claudeVersion(): string | null {
 
 export function resetVersionCache(): void {
   versionCache = undefined;
+  loginIdCache = undefined;
+}
+
+function parseAuthStatus(stdout: string, exitStatus: number | null): { loggedIn: boolean | null; loginId: string | null } {
+  try {
+    const parsed = JSON.parse(stdout) as Record<string, unknown>;
+    const loggedIn = Boolean(parsed.loggedIn);
+    const orgId = typeof parsed.orgId === 'string' && parsed.orgId.trim() ? parsed.orgId.trim() : null;
+    const authMethod = typeof parsed.authMethod === 'string' ? parsed.authMethod.trim() : '';
+    const loginId = orgId ? sha256(`${authMethod}:${orgId}`).slice(0, 16) : null;
+    return { loggedIn, loginId };
+  } catch {
+    return { loggedIn: exitStatus === 0 ? null : false, loginId: null };
+  }
+}
+
+/** Hashed active login identifier from `claude auth status` when available, else null (R-08). */
+export function claudeLoginId(): string | null {
+  if (loginIdCache !== undefined) return loginIdCache;
+  const out = spawnSync(claudeBin(), ['auth', 'status'], { encoding: 'utf8' });
+  loginIdCache = parseAuthStatus(out.stdout ?? '', out.status).loginId;
+  return loginIdCache;
 }
 
 export function claudeStatus(): EngineStatus {
   const version = claudeVersion();
   if (!version) {
-    return { engine: 'claude', installed: false, version: null, loggedIn: null, message: 'not installed: install Claude Code, then run `claude auth login`' };
+    return { engine: 'claude', installed: false, version: null, loggedIn: null, loginId: null, message: 'not installed: install Claude Code, then run `claude auth login`' };
   }
   const out = spawnSync(claudeBin(), ['auth', 'status'], { encoding: 'utf8' });
-  let loggedIn: boolean | null = null;
-  try {
-    loggedIn = Boolean((JSON.parse(out.stdout) as { loggedIn?: boolean }).loggedIn);
-  } catch {
-    loggedIn = out.status === 0 ? null : false;
-  }
+  const { loggedIn, loginId } = parseAuthStatus(out.stdout ?? '', out.status);
+  loginIdCache = loginId;
   return {
     engine: 'claude',
     installed: true,
     version,
     loggedIn,
+    loginId,
     message: loggedIn === false ? 'logged out: run `claude auth login`' : loggedIn ? 'ok' : 'login state unknown',
   };
 }
@@ -182,7 +209,55 @@ export function keyBits(mode: Mode): { settingSources: string; excludeDynamic: b
     : { settingSources: 'user,project,local', excludeDynamic: excludeDynamicOn(), systemPromptSha: null };
 }
 
-/** Arguments shared by headless runs and the interactive open, so the prefix stays identical. */
+/** Fingerprint of Claude Code settings that shape the system prompt across all settings layers (FR-09.1). */
+export function systemPromptSettingsFingerprint(projectDir: string): string {
+  const files = [
+    path.join(claudeConfigDir(), 'settings.json'),
+    path.join(projectDir, '.claude', 'settings.json'),
+    path.join(projectDir, '.claude', 'settings.local.json'),
+  ];
+  if (process.env.FABER_CACHE_CLAUDE_MANAGED) {
+    files.push(process.env.FABER_CACHE_CLAUDE_MANAGED);
+  }
+  const relevantKeys = ['excludeDynamicSystemPromptSections', 'outputStyle', 'claudeMdExcludes', 'language'] as const;
+  const layers: Array<Record<string, unknown>> = [];
+  for (const file of files) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      continue;
+    }
+    if (typeof raw !== 'object' || raw === null) continue;
+    const obj = raw as Record<string, unknown>;
+    const picked: Record<string, unknown> = {};
+    for (const k of relevantKeys) {
+      if (obj[k] !== undefined) picked[k] = obj[k];
+    }
+    if (Object.keys(picked).length > 0) layers.push(picked);
+  }
+  return sha256(JSON.stringify(layers)).slice(0, 16);
+}
+
+/** Arguments for the system-prompt route (FR-02.1, FR-02.2): packet appended, packet files excluded per run. */
+export function systemPromptSessionArgs(
+  profile: Profile,
+  model: string,
+  packetFile: string,
+  excludePaths: string[],
+): string[] {
+  const args: string[] = [];
+  if (model && model !== 'default') args.push('--model', model);
+  args.push('--append-system-prompt-file', packetFile);
+  if (excludePaths.length > 0) {
+    args.push('--settings', JSON.stringify({ claudeMdExcludes: excludePaths }));
+  }
+  if (profile.tools) args.push('--tools', profile.tools.join(','));
+  if (profile.permissionMode) args.push('--permission-mode', profile.permissionMode);
+  return args;
+}
+
+/** Arguments shared by headless runs and the interactive open on the fork route, so the prefix stays identical. */
 export function sessionArgs(mode: Mode, profile: Profile, model: string): string[] {
   const args: string[] = [];
   if (model && model !== 'default') args.push('--model', model);
@@ -192,7 +267,16 @@ export function sessionArgs(mode: Mode, profile: Profile, model: string): string
   return args;
 }
 
-export function headlessArgs(opts: Pick<RunOptions, 'mode' | 'profile' | 'model' | 'resume'>): string[] {
+export function headlessArgs(opts: Pick<RunOptions, 'mode' | 'profile' | 'model' | 'resume' | 'appendSystemPromptFile' | 'excludePaths'>): string[] {
+  if (opts.mode === 'system-prompt' && opts.appendSystemPromptFile) {
+    return [
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      ...systemPromptSessionArgs(opts.profile, opts.model, opts.appendSystemPromptFile, opts.excludePaths ?? []),
+    ];
+  }
   const args = ['-p', '--output-format', 'stream-json', '--verbose', ...sessionArgs(opts.mode, opts.profile, opts.model)];
   if (opts.resume) args.push('--resume', opts.resume, '--fork-session');
   return args;
@@ -201,6 +285,11 @@ export function headlessArgs(opts: Pick<RunOptions, 'mode' | 'profile' | 'model'
 /** The interactive fork of a warm session (FR-06.1). */
 export function openArgs(mode: Mode, profile: Profile, model: string, session: string): string[] {
   return [...sessionArgs(mode, profile, model), '--resume', session, '--fork-session'];
+}
+
+/** The interactive session on the system-prompt route (feature 05 FR-02.1). */
+export function systemPromptOpenArgs(profile: Profile, model: string, packetFile: string, excludePaths: string[]): string[] {
+  return systemPromptSessionArgs(profile, model, packetFile, excludePaths);
 }
 
 function usageOf(u: Record<string, unknown> | undefined): Usage | null {

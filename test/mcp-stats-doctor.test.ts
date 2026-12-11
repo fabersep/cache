@@ -46,7 +46,7 @@ test('AC-30: the MCP server lists the four tools over stdio', async () => {
 test('AC-31: cache_run returns replies and records', async () => {
   const e = setup();
   const server = new McpServer(e.ctx());
-  const r = await server.callTool('cache_run', { project: e.project, tasks: ['one', 'two'] });
+  const r = await server.callTool('cache_run', { project: e.project, route: 'fork', tasks: ['one', 'two'] });
   const body = payload(r);
   assert.equal(body.results.length, 2);
   for (const x of body.results) {
@@ -70,7 +70,7 @@ test('AC-32: cache_run from inside a fork is refused', async () => {
 
 test('forks are started with a depth marker', async () => {
   const e = setup();
-  await runTask(e.ctx(), { project: e.project, uses: 3 }, 'task');
+  await runTask(e.ctx(), { project: e.project, route: 'fork', uses: 3 }, 'task');
   for (const c of e.calls().filter((x) => x.args[0] === '-p')) assert.equal(c.depth, '1');
 });
 
@@ -86,12 +86,12 @@ test('AC-33: cache_run stays read-only whatever the project config says', async 
 
 test('AC-34: a timed-out cache_run stops its child processes', async () => {
   const e = setup();
-  await warm(e.ctx(), { project: e.project, forceReadOnly: true });
+  await warm(e.ctx(), { project: e.project, route: 'fork', forceReadOnly: true });
   process.env.FAKE_DELAY_MS = '20000';
   const ctx = withConfig(e, { limits: { mcpTimeoutSec: 0.5 } as never });
   const server = new McpServer(ctx);
   const t0 = Date.now();
-  const r = await server.callTool('cache_run', { project: e.project, tasks: ['slow one', 'slow two'] });
+  const r = await server.callTool('cache_run', { project: e.project, route: 'fork', tasks: ['slow one', 'slow two'] });
   assert.ok(Date.now() - t0 < 10_000);
   const body = payload(r);
   assert.deepEqual(body.stopped.sort(), ['slow one', 'slow two']);
@@ -101,16 +101,16 @@ test('AC-34: a timed-out cache_run stops its child processes', async () => {
 
 test('AC-35: calling every MCP tool deletes nothing', async () => {
   const e = setup();
-  const entry = await warm(e.ctx(), { project: e.project, forceReadOnly: true });
-  for (const t of ['a', 'b', 'c', 'd']) await runTask(e.ctx(), { project: e.project }, t);
+  const entry = await warm(e.ctx(), { project: e.project, route: 'fork', forceReadOnly: true });
+  for (const t of ['a', 'b', 'c', 'd']) await runTask(e.ctx(), { project: e.project, route: 'fork' }, t);
   const before = e.records().length;
   const server = new McpServer(e.ctx());
-  await server.callTool('cache_status', { project: e.project });
-  await server.callTool('cache_warm', { project: e.project });
-  await server.callTool('cache_run', { project: e.project, tasks: ['x'] });
-  await server.callTool('cache_open_command', { project: e.project });
+  await server.callTool('cache_status', { project: e.project, route: 'fork' });
+  await server.callTool('cache_warm', { project: e.project, route: 'fork' });
+  await server.callTool('cache_run', { project: e.project, route: 'fork', tasks: ['x'] });
+  await server.callTool('cache_open_command', { project: e.project, route: 'fork' });
   assert.ok(new Registry(e.home).get(entry.key));
-  assert.ok(fs.existsSync(path.join(e.fakeDir, 'sessions', `${entry.baseSession}.json`)));
+  assert.ok(entry.baseSession && fs.existsSync(path.join(e.fakeDir, 'sessions', `${entry.baseSession}.json`)));
   assert.ok(e.records().length >= before);
 });
 
@@ -126,8 +126,8 @@ test('AC-51: a cache_run over the task limit is refused whole', async () => {
 
 test('AC-38: stats show read share, base and warm-up costs, and tokens saved', async () => {
   const e = setup();
-  await warm(e.ctx(), { project: e.project, mode: 'default' });
-  for (const t of ['a', 'b', 'c', 'd', 'e']) await runTask(e.ctx(), { project: e.project, mode: 'default' }, t);
+  await warm(e.ctx(), { project: e.project, route: 'fork', mode: 'default' });
+  for (const t of ['a', 'b', 'c', 'd', 'e']) await runTask(e.ctx(), { project: e.project, route: 'fork', mode: 'default' }, t);
   const r = e.cli(['stats', '--project', e.project, '--json']);
   const [row] = JSON.parse(r.stdout);
   assert.equal(row.runs, 5);
@@ -209,8 +209,8 @@ test('AC-39: doctor names what differs for a cache miss', () => {
 
 test('AC-40: text added at fork time is counted as the fork own tokens', async () => {
   const e = setup();
-  await warm(e.ctx(), { project: e.project });
-  const r = await runTask(e.ctx(), { project: e.project }, 'a task with some extra text added at fork time, as a hook would');
+  await warm(e.ctx(), { project: e.project, route: 'fork' });
+  const r = await runTask(e.ctx(), { project: e.project, route: 'fork' }, 'a task with some extra text added at fork time, as a hook would');
   assert.ok((r.record.readShare ?? 0) >= 0.9);
   assert.equal(r.record.ownTokens, (r.record.first?.input ?? 0) + (r.record.first?.cacheWrite ?? 0));
   assert.ok((r.record.ownTokens ?? 0) > 0);

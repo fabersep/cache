@@ -65,12 +65,67 @@ if (args[0] === 'auth' && args[1] === 'status') {
   process.exit(process.env.FAKE_LOGGED_OUT ? 1 : 0);
 }
 
+async function emitFakeTelemetry(): Promise<void> {
+  const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+  if (!endpoint || !process.env.FAKE_OPEN_TELEMETRY) return;
+  const payload = {
+    resourceLogs: [
+      {
+        scopeLogs: [
+          {
+            logRecords: [
+              {
+                body: { stringValue: 'claude_code.api_request' },
+                attributes: [
+                  { key: 'event.name', value: { stringValue: 'claude_code.api_request' } },
+                  { key: 'query_source', value: { stringValue: 'title' } },
+                  { key: 'input_tokens', value: { intValue: '50' } },
+                  { key: 'cache_creation_tokens', value: { intValue: '0' } },
+                  { key: 'cache_read_tokens', value: { intValue: '0' } },
+                  { key: 'user.email', value: { stringValue: 'secret@example.invalid' } },
+                ],
+              },
+              {
+                body: { stringValue: 'claude_code.api_request' },
+                attributes: [
+                  { key: 'event.name', value: { stringValue: 'claude_code.api_request' } },
+                  { key: 'query_source', value: { stringValue: 'repl_main_thread' } },
+                  { key: 'session.id', value: { stringValue: 'interactive-sess-1' } },
+                  { key: 'input_tokens', value: { intValue: '12' } },
+                  { key: 'cache_creation_tokens', value: { intValue: '30858' } },
+                  { key: 'cache_read_tokens', value: { intValue: '10852' } },
+                  { key: 'output_tokens', value: { intValue: '40' } },
+                  { key: 'user.email', value: { stringValue: 'secret@example.invalid' } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  try {
+    await fetch(`${endpoint}/v1/logs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Telemetry export failure never crashes Claude Code (e.g. sandboxed loopback).
+  }
+}
+
 interface Session {
   blocks: string[];
   isBase: boolean;
 }
 
 async function main(): Promise<void> {
+  if (!args.includes('-p')) {
+    if (process.env.FAKE_OPEN_TELEMETRY) await emitFakeTelemetry();
+    log({ args, cwd: process.cwd(), depth: process.env.FABER_CACHE_DEPTH ?? null, stdin: '', pid: process.pid, at: Date.now() });
+    return;
+  }
   let stdin = '';
   for await (const chunk of process.stdin) stdin += chunk;
   const delay = Number(process.env.FAKE_DELAY_MS ?? 0);
@@ -78,8 +133,10 @@ async function main(): Promise<void> {
   if (delay) await new Promise((r) => setTimeout(r, delay));
 
   const resume = opt('--resume');
+  const appendFile = opt('--append-system-prompt-file');
+  const appendContent = appendFile ? fs.readFileSync(appendFile, 'utf8') : '';
   const sig = JSON.stringify(args.filter((a, i) => !['--resume', '--fork-session'].includes(a) && args[i - 1] !== '--resume'));
-  let prior: Session = { blocks: [sig], isBase: false };
+  let prior: Session = { blocks: appendContent ? [sig, appendContent] : [sig], isBase: false };
   if (resume) {
     try {
       prior = JSON.parse(fs.readFileSync(path.join(dir, 'sessions', `${resume}.json`), 'utf8')) as Session;
@@ -145,7 +202,14 @@ async function main(): Promise<void> {
   if (stdin.includes('Reply with the single word: ready')) reply = 'ready';
 
   const turns = Math.max(1, Number(process.env.FAKE_TURNS ?? 1));
-  const first = { input_tokens: 3, cache_creation_input_tokens: total - read - 3 > 0 ? total - read - 3 : 0, cache_read_input_tokens: read, output_tokens: 2 };
+  const overrideRead = process.env.FAKE_FIRST_READ !== undefined ? Number(process.env.FAKE_FIRST_READ) : null;
+  const overrideWrite = process.env.FAKE_FIRST_WRITE !== undefined ? Number(process.env.FAKE_FIRST_WRITE) : null;
+  const first = {
+    input_tokens: 3,
+    cache_creation_input_tokens: overrideWrite !== null ? overrideWrite : (total - read - 3 > 0 ? total - read - 3 : 0),
+    cache_read_input_tokens: overrideRead !== null ? overrideRead : read,
+    output_tokens: 2,
+  };
   out({ type: 'system', subtype: 'init', session_id: session });
   let sumRead = 0;
   let sumWrite = 0;

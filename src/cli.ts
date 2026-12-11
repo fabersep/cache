@@ -4,12 +4,15 @@ import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
+import { DesktopBaseRegistry, resolveDesktopBaseId, startDesktopBase } from './desktop-base.js';
+import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError } from './desktop-watcher.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
-import { Mode, claudeStatus } from './engines/claude.js';
+import { Mode, Route, claudeStatus } from './engines/claude.js';
 import { serveStdio } from './mcp.js';
 import { PacketError } from './packet.js';
+import { computeAllPacketChurn } from './records.js';
 import { computeStats, formatStatsRow } from './stats.js';
 import { getPackageVersion } from './version.js';
 
@@ -17,11 +20,15 @@ const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a 
 
 Usage (--project defaults to the current folder):
   faber-cache init [--project <dir>]
-  faber-cache status [--project <dir>] [--profile p] [--mode fixed|default|prefix] [--engine claude|agy] [--json]
-  faber-cache warm [--project <dir>] [--profile p] [--mode fixed|default] [--model m]
-  faber-cache run [--project <dir>] [--profile p] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
+  faber-cache status [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--json]
+  faber-cache warm [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default] [--model m]
+  faber-cache run [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
-  faber-cache open [--project <dir>] [--engine e] [--model m] [--print]
+  faber-cache open [--project <dir>] [--route system-prompt|fork] [--engine e] [--model m] [--print]
+  faber-cache desktop-base [--project <dir>] [--model m] [--json]
+  faber-cache desktop-keep-warm-plan [--base <id>] --until <HH:MM|ISO|no> [--json]
+  faber-cache desktop-watch [--base <id>] [--until <ISO>]
+  faber-cache desktop-watcher-error [--base <id>] --code <n>
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
   faber-cache doctor [--json]
   faber-cache context [--engine claude|agy] [--scope user|project|local] [--surface all|cli|desktop]
@@ -35,12 +42,16 @@ Files live in ${'$'}FABER_CACHE_HOME (default ~/.faber/cache).`;
 const OPTIONS = {
   project: { type: 'string' },
   profile: { type: 'string' },
+  route: { type: 'string' },
   mode: { type: 'string' },
   engine: { type: 'string' },
   model: { type: 'string' },
   uses: { type: 'string' },
   tasks: { type: 'string' },
   'task-file': { type: 'string' },
+  base: { type: 'string' },
+  until: { type: 'string' },
+  code: { type: 'string' },
   since: { type: 'string' },
   print: { type: 'boolean' },
   unset: { type: 'boolean' },
@@ -66,6 +77,13 @@ export function parseTasks(content: string, file: string): string[] {
   return content.split('\n').map((t) => t.trim()).filter(Boolean);
 }
 
+/** A stored UTC time as the developer's local HH:MM; records keep the full UTC ISO time. */
+function localHHMM(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 function pct(x: number | null): string {
   return x === null ? '-' : `${Math.round(x * 1000) / 10}%`;
 }
@@ -73,6 +91,10 @@ function pct(x: number | null): string {
 function summary(r: TaskResult): string {
   const rec = r.record;
   const read = rec.first ? `${rec.first.cacheRead} read, ${rec.first.cacheWrite} written` : 'no usage';
+  if (rec.route === 'system-prompt' || rec.mode === 'system-prompt') {
+    const note = rec.note ? `, ${rec.note}` : '';
+    return `system-prompt/${rec.profile}, first request ${read}${note}`;
+  }
   const miss = rec.cacheMiss ? ', CACHE MISS' : '';
   const unverified = rec.unverified ? `, ${rec.note ?? UNVERIFIED_MESSAGE}` : '';
   return `${rec.base}, ${rec.mode}/${rec.profile}, first request ${read}, read share ${pct(rec.readShare)}${miss}${unverified}`;
@@ -97,6 +119,7 @@ async function main(argv: string[]): Promise<number> {
   const req: TaskRequest = {
     project: values.project ?? process.cwd(),
     profile: values.profile,
+    route: values.route as Route | undefined,
     mode: values.mode as Mode | undefined,
     engine: values.engine,
     model: values.model,
@@ -125,17 +148,161 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       console.log(`${s.project}\ncurrent key: ${s.currentKey}`);
-      if (!s.rows.length) console.log('no bases');
+      const lastChange = s.packet.lastChangedAt ? `, last change ${s.packet.lastChangedAt}` : '';
+      console.log(`packet (${s.packet.hash}, ~${s.packet.estimatedTokens} tokens${lastChange}): ${s.packet.files.join(', ')}`);
+      if (s.packet.skipped.length) console.log(`  skipped: ${s.packet.skipped.join(', ')}`);
+      if (s.packet.excluded.length) console.log(`  excluded by developer: ${s.packet.excluded.join(', ')}`);
+      if (s.printedWarning?.outdated) console.log(`warning: ${s.printedWarning.message}`);
+      if (s.churnWarning) console.log(`warning: ${s.churnWarning.message}`);
+      for (const k of s.systemPromptKeys) {
+        const span = k.firstRunAt && k.lastRunAt ? `, ${localHHMM(k.firstRunAt)}–${localHHMM(k.lastRunAt)} local` : '';
+        console.log(
+          `${k.key === s.currentKey ? '*' : ' '} ${k.key}  system-prompt/${k.profile}  ${k.model}  claude ${k.engineVersion}  (${k.runCount} ${k.runCount === 1 ? 'run' : 'runs'}${span})`,
+        );
+        for (const run of k.runs) {
+          const usage = run.cacheRead !== null && run.cacheWrite !== null
+            ? `${run.cacheRead} read, ${run.cacheWrite} written`
+            : run.kind === 'open'
+              ? 'launched, usage unknown'
+              : 'usage unknown';
+          const badge = run.newKey && run.changedParts.length ? `  [new key: ${run.changedParts.join(', ')} changed]` : '';
+          console.log(`    ${run.at}  ${run.kind}  ${usage}${badge}`);
+        }
+        if (k.likelyExpired) {
+          console.log('  likely expired (next session writes the packet once)');
+        } else if (k.likelyWarmUntil) {
+          const hhmm = localHHMM(k.likelyWarmUntil);
+          console.log(`  likely warm until ${hhmm} local (${k.likelyWarmUntil}, not confirmed${k.loginScoped ? '' : '; not scoped to the login'})`);
+        }
+        if (k.warmupCount > 0) {
+          console.log(
+            `  warm-up cost: ${k.warmupCount} warm-up${k.warmupCount === 1 ? '' : 's'}, ${k.warmupCostEquivalents} input-token equivalents (vs ~${k.packetRewriteEquivalents} to write the packet again)`,
+          );
+        }
+      }
+      if (!s.loginScoped && !s.systemPromptKeys.some((k) => k.likelyWarmUntil)) {
+        console.log('likely-warm time: not scoped to the login');
+      }
+      if (!s.hasRecords) console.log('no record yet');
+      for (const db of s.desktopBases) {
+        const kw = db.keepWarm;
+        const marker = db.status === 'current' ? '*' : ' ';
+        const modelLabel = db.modelSource === 'session' ? `${db.model} (reported by session)` : db.model;
+        const stateLabel =
+          db.status === 'replaced'
+            ? `replaced${db.replacedAt ? ` at ${db.replacedAt}` : ''}`
+            : 'current, started (not confirmed)';
+        const staleLabel = db.status === 'current' && db.stale ? '  [stale: packet changed, start a new base]' : '';
+        console.log(
+          `${marker} ${db.id}  desktop-base  ${modelLabel}  packet ${db.packetHash}  started ${db.startedAt}  [${stateLabel}]${staleLabel}`,
+        );
+        if (db.status === 'current') {
+          if (db.warmState === 'likely-warm' && db.likelyWarmUntil) {
+            const hhmm = localHHMM(db.likelyWarmUntil);
+            console.log(`    likely warm until ${hhmm} local (${db.likelyWarmUntil}, not confirmed)`);
+          } else {
+            console.log('    state: unknown (forks may have kept it warm)');
+          }
+          if (kw && (kw.enabled || kw.state !== 'off')) {
+            const untilPart = kw.until ? `until ${kw.until}` : 'off';
+            const stopPart = kw.stoppedAt ? `, stopped ${kw.stoppedAt}` : '';
+            const lapsePart = kw.lapsedAt ? `, lapsed ${kw.lapsedAt}` : '';
+            const errPart = kw.state === 'error' ? `, error (exit ${kw.errorCode ?? '?'})` : '';
+            console.log(
+              `    keep-warm: ${untilPart}, watcher ${db.watcherStatus}, ${kw.pings} ping attempts, keep-awake ${db.keepAwakeStatus}${stopPart}${lapsePart}${errPart}`,
+            );
+          }
+          if (db.lastBasePromptAt) console.log(`    last base prompt: ${db.lastBasePromptAt}`);
+          if (db.lastForkPromptAt) console.log(`    last fork prompt: ${db.lastForkPromptAt}`);
+          if (db.costEstimate.recordedPings > 0 || db.costEstimate.recordedStops > 0) {
+            console.log(
+              `    keep-warm cost (estimated): ${db.costEstimate.recordedPings} pings, ${db.costEstimate.recordedStops} stops (~${db.costEstimate.recordedEquivalents} input-token equivalents vs ~${db.costEstimate.rewriteEquivalents} to write the base again)`,
+            );
+          }
+        }
+      }
       for (const r of s.rows) {
         console.log(
           `${r.current ? '*' : ' '} ${r.key}  ${r.mode}/${r.profile}  ${r.model}  ${r.engine} ${r.engineVersion}  ${r.fresh ? 'fresh' : 'expired'}  uses ${r.uses}  read ${r.lastReadMinAgo} min ago${r.warm ? '  warm' : ''}`,
         );
       }
+      console.log(`note: ${s.unseenSessionsNote}`);
+      return 0;
+    }
+    case 'desktop-base': {
+      const res = startDesktopBase(ctx.home, ctx.config, {
+        project: req.project,
+        model: values.model,
+        now: ctx.now(),
+      });
+      if (values.json) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        for (const f of res.chunkFiles) console.log(f);
+      }
+      return 0;
+    }
+    case 'desktop-keep-warm-plan': {
+      if (!values.until) throw new CacheError('--until <HH:MM|ISO|no> is required');
+      const plan = planDesktopKeepWarm(ctx.home, {
+        baseId: resolveDesktopBaseId(ctx.home, values.base),
+        until: values.until,
+        now: ctx.now(),
+      });
+      if (values.json) {
+        console.log(JSON.stringify(plan, null, 2));
+      } else if (!plan.enabled) {
+        console.log(`keep-warm off for base ${plan.baseId}`);
+      } else if (plan.cost) {
+        console.log(`keep-warm until ${plan.until ? localHHMM(plan.until) : '?'} local (${plan.until}) (estimated):`);
+        console.log(
+          `  one ping: ~${plan.cost.onePingEquivalents} input-token equivalents; idle span (${plan.cost.idleSpanPings} pings): ~${plan.cost.idleSpanEquivalents} (vs ~${plan.cost.rewriteEquivalents} to write the base again)`,
+        );
+        console.log(`  keep-awake: ${plan.keepAwakeNote}`);
+      }
+      return 0;
+    }
+    case 'desktop-watch': {
+      const baseId = resolveDesktopBaseId(ctx.home, values.base);
+      // Default to the end time the keep-warm plan recorded for this base.
+      const until = values.until ?? new DesktopBaseRegistry(ctx.home).get(baseId)?.keepWarm?.until ?? undefined;
+      if (!until) throw new CacheError('--until <ISO> is required: no keep-warm end time is recorded for this base');
+      const watcher = new DesktopKeepWarmWatcher({ home: ctx.home, baseId, until });
+      return await watcher.run();
+    }
+    case 'desktop-watcher-error': {
+      const baseId = resolveDesktopBaseId(ctx.home, values.base);
+      const code = Number(values.code ?? 1);
+      recordWatcherError(ctx.home, baseId, Number.isFinite(code) ? code : 1, ctx.now());
+      console.log(`keep-warm stopped with an error (exit ${code})`);
+      return 0;
+    }
+    case 'desktop-hook-prompt': {
+      let raw = '';
+      if (!process.stdin.isTTY) {
+        for await (const chunk of process.stdin) raw += String(chunk);
+      }
+      let sessionId: string | null = process.env.CLAUDE_CODE_SESSION_ID?.trim() || null;
+      let prompt = '';
+      if (raw.trim()) {
+        try {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          if (typeof parsed.session_id === 'string' && parsed.session_id.trim()) sessionId = parsed.session_id.trim();
+          if (typeof parsed.prompt === 'string') prompt = parsed.prompt;
+        } catch {
+          // Ignore malformed hook input; never block the prompt.
+        }
+      }
+      new DesktopBaseRegistry(ctx.home).recordPromptActivity({ sessionId, prompt, now: ctx.now() });
       return 0;
     }
     case 'warm': {
       const e = await warm(ctx, req);
-      console.log(`base ${e.baseSession}${e.warmSession ? `, warm ${e.warmSession}` : ''} (${e.mode}/${e.profile}, key ${e.key})`);
+      if (e.route === 'system-prompt') {
+        console.log(`warm-up sent (system-prompt/${e.profile}, key ${e.key}, packet ${e.packetFile})`);
+      } else {
+        console.log(`base ${e.baseSession}${e.warmSession ? `, warm ${e.warmSession}` : ''} (${e.mode}/${e.profile}, key ${e.key})`);
+      }
       return 0;
     }
     case 'run': {
@@ -160,7 +327,7 @@ async function main(argv: string[]): Promise<number> {
       return results.every((r) => r.ok) ? 0 : 1;
     }
     case 'open': {
-      const plan = await planOpen(ctx, req);
+      const plan = await planOpen(ctx, req, { print: Boolean(values.print) });
       if (values.print) {
         console.log(plan.command);
         return 0;
@@ -174,7 +341,11 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       if (!rows.length) console.log('no records');
-      console.log(rows.map(formatStatsRow).join('\n\n'));
+      if (rows.length) console.log(rows.map(formatStatsRow).join('\n\n'));
+      const shownProjects = new Set(rows.filter((r) => r.churnWarning).map((r) => r.project));
+      const extraChurn = computeAllPacketChurn(ctx.home, ctx.now(), values.project ? resolveProject(values.project) : undefined)
+        .filter((w) => !shownProjects.has(w.project));
+      for (const w of extraChurn) console.log(`warning (${w.project}): ${w.message}`);
       return 0;
     }
     case 'model': {
@@ -225,6 +396,8 @@ async function main(argv: string[]): Promise<number> {
         console.log(`mode ${m.engine}/${m.mode}: ${m.state}${flags}${m.measuredOn ? ` (${m.measuredOn})` : ''}; ${m.note}`);
       }
       for (const miss of d.misses) console.log(`cache miss ${miss.at} ${miss.key} read ${pct(miss.readShare)}: ${miss.differs.join('; ')}`);
+      for (const limit of d.limits) console.log(`limit: ${limit}`);
+      for (const w of d.churnWarnings) console.log(`warning (${w.project}): ${w.message}`);
       return 0;
     }
     default:

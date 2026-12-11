@@ -22,7 +22,7 @@ export interface Env {
   bin: string;
   agyBin: string;
   ctx: (over?: Partial<Context>) => Context;
-  calls: () => Array<{ args: string[]; cwd: string; depth: string | null; stdin: string; pid: number }>;
+  calls: () => Array<{ args: string[]; cwd: string; depth: string | null; stdin: string; pid: number; at: number }>;
   agyCalls: () => Array<{ args: string[]; cwd: string; depth: string | null; content: string; pid: number }>;
   records: () => RunRecord[];
   writeConfig: (c: Partial<Config>) => void;
@@ -37,6 +37,8 @@ const FAKE_KEYS = [
   'FAKE_FAIL_WARMUPS',
   'FAKE_BASE_GAP',
   'FAKE_TURNS',
+  'FAKE_FIRST_READ',
+  'FAKE_FIRST_WRITE',
   'FAKE_AGY_VERSION',
   'FAKE_AGY_CACHE_RATIO',
   'FAKE_AGY_TURNS',
@@ -46,6 +48,7 @@ const FAKE_KEYS = [
   'FABER_CACHE_DEPTH',
   'FAKE_CTX_COST',
   'FAKE_CTX_CONNECTING',
+  'FAKE_OPEN_TELEMETRY',
   'FABER_CACHE_CONTEXT_TIMEOUT_SEC',
 ];
 

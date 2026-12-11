@@ -1,0 +1,15 @@
+{
+  "modules": ["./status-band.mjs"],
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "faber-cache desktop-hook-prompt"
+          }
+        ]
+      }
+    ]
+  }
+}

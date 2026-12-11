@@ -112,13 +112,13 @@ test('isFresh short-circuits on fresh lastRead and uses forkActivity when lastRe
 test('status reports lastReadMinAgo consistent with forkActivity', async () => {
   const e = setup();
   const t0 = 1_000_000_000;
-  const entry = await warm(e.ctx({ now: () => t0 }), { project: e.project });
+  const entry = await warm(e.ctx({ now: () => t0 }), { project: e.project, route: 'fork' });
   const st = status(
     e.ctx({
       now: () => t0 + 90 * 60_000,
       forkActivity: () => t0 + 85 * 60_000,
     }),
-    { project: e.project },
+    { project: e.project, route: 'fork' },
   );
   const row = st.rows.find((r) => r.key === entry.key);
   assert.ok(row);

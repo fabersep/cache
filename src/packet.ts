@@ -1,24 +1,51 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { Config, DEFAULT_PACKET, expandHome, projectConfig } from './config.js';
 import { HygieneFinding, scanHygiene } from './hygiene.js';
+import { recordPacketRender } from './records.js';
 
 export const READY_LINE = 'Reply with the single word: ready';
+
+const ENTRY_BASENAMES = new Set(['AGENTS.md', 'CLAUDE.md', 'CLAUDE.local.md']);
+const MEMORY_BASENAME = 'MEMORY.md';
+const MAX_IMPORT_DEPTH = 5;
 
 export interface PacketFile {
   /** The name as configured (relative or `~/`), never an absolute machine path. */
   label: string;
+  /** Resolved path on disk (used for per-run exclusions, never written into the packet text). */
+  resolvedPath: string;
   bytes: number;
   sha: string;
   content: string;
+  /** True for entry files, their imports, and the memory index (files Claude Code auto-loads). */
+  autoLoaded: boolean;
 }
 
 export interface Packet {
+  /** Resolved project folder this packet was assembled for. */
+  project: string;
   files: PacketFile[];
-  /** The packet as the first message, without the ready line or a task. */
+  /** Files looked for that did not exist on disk. */
+  skipped: string[];
+  /** Files left out because the developer's own settings exclude them from automatic loading. */
+  excluded: string[];
+  /** Resolved paths of the packet's own auto-loaded files, for per-run exclusion (FR-02.2). */
+  excludePaths: string[];
+  /** Content hash of the packet (deterministic, independent of file mtimes). */
+  hash: string;
+  /** The packet body as the first message (fork/prefix routes), without the ready line or a task. */
   text: string;
+  /** The rendered packet file text with the fixed snapshot note and no time stamp (FR-01.2). */
+  renderedText: string;
   bytes: number;
+}
+
+export interface BuildPacketOptions {
+  /** Override developer `claudeMdExcludes` patterns; when omitted, read from Claude Code settings layers. */
+  devExcludes?: string[];
 }
 
 export class PacketError extends Error {
@@ -31,26 +58,233 @@ export function sha256(text: string): string {
   return crypto.createHash('sha256').update(text).digest('hex');
 }
 
-/**
- * The project's packet: its files in order (FR-01.1), refused when over the size limit or when a
- * file holds a secret or a machine path (FR-01.5, FR-10.1). Nothing is sent before this passes.
- */
-export function buildPacket(config: Config, projectDir: string): Packet {
-  const configured = projectConfig(config, projectDir).packet;
-  const names = configured ?? DEFAULT_PACKET;
-  const files: PacketFile[] = [];
-  for (const label of names) {
-    const full = path.resolve(projectDir, expandHome(label));
-    let content: string;
+function claudeSettingsFiles(projectDir: string): string[] {
+  const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  const files = [
+    path.join(configDir, 'settings.json'),
+    path.join(projectDir, '.claude', 'settings.json'),
+    path.join(projectDir, '.claude', 'settings.local.json'),
+  ];
+  if (process.env.FABER_CACHE_CLAUDE_MANAGED) {
+    files.push(process.env.FABER_CACHE_CLAUDE_MANAGED);
+  }
+  return files;
+}
+
+/** Read the developer's own `claudeMdExcludes` patterns across all Claude Code settings layers. */
+export function readDeveloperExcludes(projectDir: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const file of claudeSettingsFiles(projectDir)) {
+    let raw: unknown;
     try {
-      content = fs.readFileSync(full, 'utf8');
+      raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch {
-      if (configured) throw new PacketError(`packet file not found: ${label}`);
       continue;
     }
-    files.push({ label, bytes: Buffer.byteLength(content), sha: sha256(content), content });
+    if (typeof raw !== 'object' || raw === null) continue;
+    const excludes = (raw as Record<string, unknown>).claudeMdExcludes;
+    if (!Array.isArray(excludes)) continue;
+    for (const item of excludes) {
+      if (typeof item === 'string' && item.trim() && !seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+      }
+    }
   }
-  if (files.length === 0) throw new PacketError('the packet is empty: no packet file was found');
+  return out;
+}
+
+function toPosix(p: string): string {
+  return p.split(path.sep).join('/');
+}
+
+function globToRegExp(pattern: string): RegExp {
+  let re = '^';
+  let i = 0;
+  while (i < pattern.length) {
+    const ch = pattern[i];
+    if (ch === '*') {
+      if (pattern[i + 1] === '*') {
+        if (pattern[i + 2] === '/') {
+          re += '(?:.*/)?';
+          i += 3;
+        } else {
+          re += '.*';
+          i += 2;
+        }
+      } else {
+        re += '[^/]*';
+        i += 1;
+      }
+    } else if (ch === '?') {
+      re += '[^/]';
+      i += 1;
+    } else if ('\\^$.|+()[]{}'.includes(ch)) {
+      re += `\\${ch}`;
+      i += 1;
+    } else {
+      re += ch;
+      i += 1;
+    }
+  }
+  re += '$';
+  return new RegExp(re);
+}
+
+/** Match a resolved file path against a single `claudeMdExcludes` entry (exact path or glob). */
+export function matchesExcludePattern(resolvedFile: string, pattern: string, projectDir: string): boolean {
+  const expanded = expandHome(pattern.trim());
+  const normFile = toPosix(path.normalize(resolvedFile));
+  const relFile = toPosix(path.relative(projectDir, resolvedFile));
+  const hasGlob = /[*?]/.test(expanded);
+  if (!hasGlob) {
+    const target = path.isAbsolute(expanded)
+      ? toPosix(path.normalize(expanded))
+      : toPosix(path.normalize(path.resolve(projectDir, expanded)));
+    return normFile === target;
+  }
+  const normPattern = toPosix(expanded);
+  const rx = globToRegExp(normPattern);
+  if (rx.test(normFile)) return true;
+  if (!relFile.startsWith('..') && rx.test(relFile)) return true;
+  return false;
+}
+
+function isExcludedByDeveloper(resolvedFile: string, patterns: string[], projectDir: string): boolean {
+  return patterns.some((p) => matchesExcludePattern(resolvedFile, p, projectDir));
+}
+
+function labelForPath(resolvedFile: string, projectDir: string): string {
+  const rel = path.relative(projectDir, resolvedFile);
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+    return toPosix(rel);
+  }
+  const home = os.homedir();
+  const relHome = path.relative(home, resolvedFile);
+  if (relHome && !relHome.startsWith('..') && !path.isAbsolute(relHome)) {
+    return `~/${toPosix(relHome)}`;
+  }
+  return path.basename(resolvedFile);
+}
+
+/** Extract `@path` imports from a markdown entry file, skipping fenced code blocks and inline code. */
+export function extractImports(content: string): string[] {
+  const refs: string[] = [];
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*(?:`{3,}|~{3,})/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const stripped = line.replace(/`[^`]*`/g, '');
+    const rx = /(?:^|[\s(])@((?:~\/|\.\.?\/|[A-Za-z0-9_.-])[^\s"'`<>()[\]{},;:]*)/g;
+    let m: RegExpExecArray | null;
+    while ((m = rx.exec(stripped)) !== null) {
+      const ref = m[1].replace(/[.)]+$/, '');
+      if (ref) refs.push(ref);
+    }
+  }
+  return refs;
+}
+
+function isAutoLoadedLabel(label: string): boolean {
+  const base = path.basename(label);
+  return ENTRY_BASENAMES.has(base) || base === MEMORY_BASENAME;
+}
+
+function isEntryLabel(label: string): boolean {
+  return ENTRY_BASENAMES.has(path.basename(label));
+}
+
+function safeIsFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The project's packet: its files in order (FR-01.1), refused when empty, over the size limit,
+ * or when a file holds a secret or a machine path (FR-01.3 / feature 01 FR-01.5). Nothing is sent
+ * before this passes.
+ */
+export function buildPacket(config: Config, projectDir: string, opts: BuildPacketOptions = {}): Packet {
+  const configured = projectConfig(config, projectDir).packet;
+  const names = configured ?? DEFAULT_PACKET;
+  const devExcludes = opts.devExcludes ?? readDeveloperExcludes(projectDir);
+
+  const files: PacketFile[] = [];
+  const skipped: string[] = [];
+  const excluded: string[] = [];
+  const visited = new Set<string>();
+  const excludedSet = new Set<string>();
+
+  const addFile = (label: string, resolvedPath: string, autoLoaded: boolean, followImports: boolean, depth: number): void => {
+    const norm = path.normalize(resolvedPath);
+    if (visited.has(norm)) return;
+
+    if (isExcludedByDeveloper(norm, devExcludes, projectDir)) {
+      visited.add(norm);
+      if (!excludedSet.has(label)) {
+        excludedSet.add(label);
+        excluded.push(label);
+      }
+      return;
+    }
+
+    let content: string;
+    try {
+      content = fs.readFileSync(norm, 'utf8');
+    } catch {
+      skipped.push(label);
+      return;
+    }
+
+    visited.add(norm);
+    files.push({
+      label,
+      resolvedPath: norm,
+      bytes: Buffer.byteLength(content),
+      sha: sha256(content),
+      content,
+      autoLoaded,
+    });
+
+    if (followImports && depth < MAX_IMPORT_DEPTH) {
+      const baseDir = path.dirname(norm);
+      for (const ref of extractImports(content)) {
+        const target = ref.startsWith('~/')
+          ? path.normalize(expandHome(ref))
+          : path.normalize(path.resolve(baseDir, ref));
+        // Confine relative imports to projectDir (SEC-06).
+        if (!ref.startsWith('~/')) {
+          const relToProject = path.relative(projectDir, target);
+          if (relToProject.startsWith('..') || path.isAbsolute(relToProject)) continue;
+        }
+        if (visited.has(target)) continue;
+        if (!safeIsFile(target)) continue;
+        const childLabel = labelForPath(target, projectDir);
+        addFile(childLabel, target, true, true, depth + 1);
+      }
+    }
+  };
+
+  for (const label of names) {
+    const full = path.resolve(projectDir, expandHome(label));
+    addFile(label, full, isAutoLoadedLabel(label), isEntryLabel(label), 0);
+  }
+
+  if (files.length === 0) {
+    const lookedFor = [
+      ...skipped.map((s) => `missing: ${s}`),
+      ...excluded.map((e) => `excluded: ${e}`),
+    ];
+    throw new PacketError('the packet is empty: no packet file was found', lookedFor);
+  }
 
   const bytes = files.reduce((n, f) => n + f.bytes, 0);
   if (bytes > config.limits.maxPacketBytes) {
@@ -67,7 +301,53 @@ export function buildPacket(config: Config, projectDir: string): Packet {
   if (findings.length) throw new PacketError('packet refused by the secret and machine-path scan', findings);
 
   const text = files.map((f) => `===== ${f.label} =====\n${f.content.trimEnd()}\n`).join('\n');
-  return { files, text, bytes };
+  const hash = sha256(text).slice(0, 16);
+  const snapshotNote = [
+    `[FaberSEP Cache packet snapshot — hash: ${hash}]`,
+    `Files: ${files.map((f) => f.label).join(', ')}`,
+    'This is a snapshot copy of the listed files. The current content of any file is what reading the file returns.',
+    '',
+  ].join('\n');
+  const renderedText = `${snapshotNote}\n${text}`;
+  const excludePaths = files.filter((f) => f.autoLoaded).map((f) => f.resolvedPath);
+
+  return { project: projectDir, files, skipped, excluded, excludePaths, hash, text, renderedText, bytes };
+}
+
+export interface RenderPacketOptions {
+  /** Override timestamp (ms since epoch) recorded in packet history. */
+  now?: number;
+  /** Override project path recorded in packet history. */
+  project?: string;
+}
+
+/**
+ * Write the rendered packet to cache home under a filename containing its content hash (FR-01.2),
+ * and record the render with its hash and per-file hashes (FR-04.1).
+ * Idempotent: identical bytes are not rewritten, and old packets are never deleted (FR-01.4).
+ */
+export function renderPacket(home: string, packet: Packet, opts: RenderPacketOptions = {}): string {
+  const dir = path.join(home, 'packets');
+  const file = path.join(dir, `packet-${packet.hash}.md`);
+  let needsWrite = true;
+  try {
+    if (fs.readFileSync(file, 'utf8') === packet.renderedText) needsWrite = false;
+  } catch {
+    // Not written yet.
+  }
+  if (needsWrite) {
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, packet.renderedText, 'utf8');
+    fs.renameSync(tmp, file);
+  }
+  const project = opts.project ?? packet.project;
+  if (project) {
+    const fileHashes: Record<string, string> = {};
+    for (const f of packet.files) fileHashes[f.label] = f.sha;
+    recordPacketRender(home, project, packet.hash, fileHashes, opts.now ?? Date.now());
+  }
+  return file;
 }
 
 function formatFinding(label: string, h: HygieneFinding): string {
