@@ -85,6 +85,12 @@ export interface DesktopBaseRecord {
   /** Last first prompt of a new fork: the only fork prompt that reads (and refreshes) the base's cache entry (FR-03.6). */
   lastForkStartAt?: string | null;
   forkSessionIds?: string[];
+  /** Host session IDs of this base's known forks, so a fork of a fork joins this base (FR-02.8). */
+  forkHostIds?: string[];
+  /** Sub-base: the base whose fork this session was when the skill ran in it (FR-02.7). */
+  parentId?: string | null;
+  /** False for a base with no packet, kept warm by `faber-cache-keep-warm` (FR-06); missing means true. */
+  packet?: boolean;
   keepWarm?: DesktopKeepWarm;
   /** Cache usage of the base and each fork, per session ID, from the plugin's `Stop` hook (FR-05.4). */
   sessionUsage?: Record<string, DesktopSessionUsage>;
@@ -171,6 +177,8 @@ export interface DesktopCostEstimate {
   recordedEquivalents: number;
   idleSpanPings: number;
   idleSpanEquivalents: number;
+  /** Where the base size came from: the session's last recorded request (FR-03.11) or packet + desktop head. */
+  sizeSource: 'session' | 'packet';
   estimated: true;
 }
 
@@ -195,9 +203,22 @@ export interface StartDesktopBaseRequest {
   maxChunkLines?: number;
 }
 
+/** Another current base of the same project and model, still active (FR-02.6). */
+export interface ActiveDesktopBase {
+  id: string;
+  startedAt: string;
+  model: string;
+}
+
 export interface StartDesktopBaseResult {
   base: DesktopBaseRecord;
   replacedBaseId: string | null;
+  /** Set for a sub-base: the base this session was a fork of (FR-02.7). No packet files are listed then. */
+  parentBaseId: string | null;
+  /** An active base of the same project and model in another session, for the skill's warning (FR-02.6). */
+  activeBase: ActiveDesktopBase | null;
+  /** The session title the skill sets through the app's title tool (FR-07.2). */
+  title: string;
   chunkFiles: string[];
   packetFiles: string[];
   appLoadedFiles: string[];
@@ -270,11 +291,16 @@ export function estimateDesktopKeepWarmCost(opts: {
   pings?: number;
   stops?: number;
   spanMinutes?: number;
+  /** The session's own size from its `Stop` hook record (last request: read + write + input), when known (FR-03.11). */
+  sessionTokens?: number | null;
 }): DesktopCostEstimate {
   const { read: readWeight, write1h: writeWeight } = desktopModelPriceWeights(opts.model);
   const packetTokens = Math.ceil(opts.packetBytes / 4);
-  const baseTokens = DESKTOP_HEAD_TOKENS + packetTokens;
-  const rewriteTokens = Math.max(packetTokens, baseTokens - DESKTOP_SHARED_HEAD_TOKENS);
+  const fromSession = typeof opts.sessionTokens === 'number' && opts.sessionTokens > 0;
+  const baseTokens = fromSession ? opts.sessionTokens! : DESKTOP_HEAD_TOKENS + packetTokens;
+  const rewriteTokens = fromSession
+    ? Math.max(0, baseTokens - DESKTOP_SHARED_HEAD_TOKENS)
+    : Math.max(packetTokens, baseTokens - DESKTOP_SHARED_HEAD_TOKENS);
 
   const onePingEquivalents = Math.round(
     DESKTOP_PING_REQUESTS * baseTokens * readWeight + DESKTOP_PING_WRITE_TOKENS * writeWeight,
@@ -306,8 +332,62 @@ export function estimateDesktopKeepWarmCost(opts: {
     recordedEquivalents,
     idleSpanPings,
     idleSpanEquivalents,
+    sizeSource: fromSession ? 'session' : 'packet',
     estimated: true,
   };
+}
+
+/** A base's own recorded size: its last request as kept by the `Stop` hook (FR-05.4), or null before that. */
+export function baseSessionTokens(base: DesktopBaseRecord): number | null {
+  if (!base.sessionId) return null;
+  const size = base.sessionUsage?.[base.sessionId]?.lastRequestSize;
+  return typeof size === 'number' && size > 0 ? size : null;
+}
+
+/** Last time a base was likely read: start, ping, stop, base prompt, new fork, own last request (FR-02.6, FR-04). */
+export function baseLastActivityMs(base: DesktopBaseRecord): number {
+  const ts = (iso: string | null | undefined): number => {
+    if (!iso) return 0;
+    const t = Date.parse(iso);
+    return Number.isNaN(t) ? 0 : t;
+  };
+  const kw = base.keepWarm;
+  const own = base.sessionId ? base.sessionUsage?.[base.sessionId]?.lastRequestAt : null;
+  return Math.max(
+    ts(base.startedAt),
+    ts(kw?.lastPingAt),
+    ts(kw?.stoppedAt),
+    ts(base.lastBasePromptAt),
+    ts(base.lastForkStartAt),
+    ts(own),
+  );
+}
+
+/**
+ * Whether a base is still active for the second-base guard: its watcher's heartbeat is fresh, or it
+ * was last read within one lifetime (FR-02.6).
+ */
+export function isDesktopBaseActive(base: DesktopBaseRecord, nowMs: number, lifetimeMs = 60 * 60_000): boolean {
+  if (base.status !== 'current') return false;
+  const kw = base.keepWarm;
+  const hb = kw?.heartbeatAt ? Date.parse(kw.heartbeatAt) : NaN;
+  if (kw?.state === 'running' && !Number.isNaN(hb) && nowMs - hb <= DESKTOP_HEARTBEAT_STALE_MS) return true;
+  const last = baseLastActivityMs(base);
+  return last > 0 && nowMs - last <= lifetimeMs;
+}
+
+/** Short model name for a title: `claude-opus-5-5` -> `Opus 5.5`; anything else as given. */
+export function displayModelName(model: string): string {
+  const m = /^(?:claude-)?([a-z]+)-(\d+)-(\d+)(?:$|[-@\[])/i.exec(model.trim());
+  if (!m) return model.trim() || 'unknown';
+  return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}.${m[3]}`;
+}
+
+/** The base's session title: `Base · <project folder name> · <model> · <day.month>` in local time (FR-07.2). */
+export function desktopBaseTitle(projectDir: string, model: string, nowMs: number): string {
+  const d = new Date(nowMs);
+  const day = `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+  return `Base \u00b7 ${path.basename(projectDir)} \u00b7 ${displayModelName(model)} \u00b7 ${day}`;
 }
 
 /**
@@ -510,11 +590,15 @@ export class DesktopBaseRegistry {
     return b?.status === 'replaced';
   }
 
+  /**
+   * Record a base. A base is known by its session (FR-02.3): only a current base of the **same**
+   * session is replaced (the skill run again there); bases of other sessions are never replaced.
+   */
   record(base: DesktopBaseRecord): { replacedBaseId: string | null } {
     let replacedBaseId: string | null = null;
     this.mutate((data) => {
       for (const existing of data.bases) {
-        if (existing.project === base.project && existing.model === base.model && existing.status === 'current') {
+        if (base.sessionId && existing.sessionId === base.sessionId && existing.status === 'current') {
           existing.status = 'replaced';
           existing.replacedAt = base.startedAt;
           existing.replacedBy = base.id;
@@ -547,19 +631,31 @@ export class DesktopBaseRegistry {
   recordPromptActivity(opts: {
     sessionId: string | null;
     prompt: string;
+    /** This session's own host session ID (`CLAUDE_CODE_HOST_SESSION_ID`), kept for forks of forks (FR-02.8). */
+    hostSessionId?: string | null;
     now?: number;
-  }): { kind: 'base' | 'fork' | 'ignored'; baseId: string | null } {
+  }): { kind: 'base' | 'fork' | 'ignored'; baseId: string | null; firstPrompt: boolean } {
     const { sessionId, prompt } = opts;
-    if (!sessionId) return { kind: 'ignored', baseId: null };
+    const hostId = opts.hostSessionId?.trim() || null;
+    const keepHost = (b: DesktopBaseRecord): void => {
+      if (!hostId || hostId === b.hostSessionId) return;
+      if (!b.forkHostIds) b.forkHostIds = [];
+      if (!b.forkHostIds.includes(hostId)) b.forkHostIds.push(hostId);
+    };
+    if (!sessionId) return { kind: 'ignored', baseId: null, firstPrompt: false };
     const atIso = new Date(opts.now ?? Date.now()).toISOString();
-    let result: { kind: 'base' | 'fork' | 'ignored'; baseId: string | null } = { kind: 'ignored', baseId: null };
+    let result: { kind: 'base' | 'fork' | 'ignored'; baseId: string | null; firstPrompt: boolean } = {
+      kind: 'ignored',
+      baseId: null,
+      firstPrompt: false,
+    };
 
     this.mutate((data) => {
       // 1. Direct prompt in a base session.
       const ownBase = [...data.bases].reverse().find((b) => b.sessionId === sessionId);
       if (ownBase) {
         ownBase.lastBasePromptAt = atIso;
-        result = { kind: 'base', baseId: ownBase.id };
+        result = { kind: 'base', baseId: ownBase.id, firstPrompt: false };
         return;
       }
 
@@ -568,20 +664,28 @@ export class DesktopBaseRegistry {
       const knownForkBase = [...data.bases].reverse().find((b) => b.forkSessionIds?.includes(sessionId));
       if (knownForkBase) {
         knownForkBase.lastForkPromptAt = atIso;
-        result = { kind: 'fork', baseId: knownForkBase.id };
+        keepHost(knownForkBase);
+        result = { kind: 'fork', baseId: knownForkBase.id, firstPrompt: false };
         return;
       }
 
       // 3. First prompt of a fork: carries the app's fork note naming the parent's hostSessionId.
+      // The parent is a base, or a fork of a base that is not a base itself; then the new fork joins
+      // the nearest base up the chain, whose whole prefix it reads too (FR-02.8).
       const parentHostId = extractForkParentHostId(prompt);
       if (!parentHostId) return;
-      const parentBase = [...data.bases].reverse().find((b) => b.hostSessionId === parentHostId);
+      const newestFirst = [...data.bases].reverse();
+      const byRank = (b: DesktopBaseRecord): number => (b.status === 'current' ? 0 : 1);
+      const ranked = newestFirst.map((b, i) => ({ b, i })).sort((x, y) => byRank(x.b) - byRank(y.b) || x.i - y.i).map((x) => x.b);
+      const parentBase =
+        ranked.find((b) => b.hostSessionId === parentHostId) ?? ranked.find((b) => b.forkHostIds?.includes(parentHostId));
       if (!parentBase) return;
       if (!parentBase.forkSessionIds) parentBase.forkSessionIds = [];
       if (!parentBase.forkSessionIds.includes(sessionId)) parentBase.forkSessionIds.push(sessionId);
+      keepHost(parentBase);
       parentBase.lastForkPromptAt = atIso;
       parentBase.lastForkStartAt = atIso;
-      result = { kind: 'fork', baseId: parentBase.id };
+      result = { kind: 'fork', baseId: parentBase.id, firstPrompt: true };
     });
 
     return result;
@@ -766,8 +870,11 @@ export function resolveDesktopBaseId(
 
 /**
  * Render the desktop packet into Read-sized files and record a new desktop morning base (FR-02.1).
- * A second base for the same project and model replaces the older one (FR-02.3); bases on
- * different models stay separate (FR-02.5).
+ * - A base is known by its session (FR-02.3): run again in the same session it refreshes that base;
+ *   it never replaces a base of another session.
+ * - Run in a known fork of a base it starts a sub-base (FR-02.7): the packet is already in the fork's
+ *   context, so no packet file is listed and the parent stays current.
+ * - Another active base of the same project and model is returned for the skill's warning (FR-02.6).
  */
 export function startDesktopBase(
   home: string,
@@ -778,11 +885,6 @@ export function startDesktopBase(
   const projectDir = resolveProject(req.project);
   const now = req.now ?? Date.now();
   const dp = buildDesktopPacket(config, projectDir);
-  const chunkFiles = renderDesktopPacket(home, dp, {
-    now,
-    maxChunkBytes: req.maxChunkBytes,
-    maxChunkLines: req.maxChunkLines,
-  });
 
   const model = req.model?.trim() || 'unknown';
   const modelSource: DesktopModelSource = req.modelSource ?? (req.model?.trim() ? 'session' : 'unknown');
@@ -790,6 +892,38 @@ export function startDesktopBase(
   const hostSessionId =
     req.hostSessionId !== undefined ? req.hostSessionId : (env.CLAUDE_CODE_HOST_SESSION_ID?.trim() || null);
   const settings = loadDesktopPluginSettings(home);
+
+  const reg = new DesktopBaseRegistry(home);
+  const known = [...reg.load()].reverse();
+  const own = sessionId ? known.find((b) => b.sessionId === sessionId && b.status === 'current') : undefined;
+  // Sub-base: this session is a known fork of a current base, or refreshes a sub-base it already is.
+  const forkOf = sessionId
+    ? known.find((b) => b.status === 'current' && b.sessionId !== sessionId && b.forkSessionIds?.includes(sessionId))
+    : undefined;
+  const parentId = own?.parentId ?? (own ? null : forkOf?.id ?? null);
+
+  let activeBase: ActiveDesktopBase | null = null;
+  if (!parentId) {
+    const lifetimeMs = config.lifetimeMin * 60_000;
+    const other = known.find(
+      (b) =>
+        b.project === projectDir &&
+        b.model === model &&
+        b.packet !== false &&
+        !b.parentId &&
+        (!sessionId || b.sessionId !== sessionId) &&
+        isDesktopBaseActive(b, now, lifetimeMs),
+    );
+    if (other) activeBase = { id: other.id, startedAt: other.startedAt, model: other.model };
+  }
+
+  const chunkFiles = parentId
+    ? []
+    : renderDesktopPacket(home, dp, {
+        now,
+        maxChunkBytes: req.maxChunkBytes,
+        maxChunkLines: req.maxChunkLines,
+      });
 
   const base: DesktopBaseRecord = {
     id: crypto.randomUUID().slice(0, 12),
@@ -813,17 +947,112 @@ export function startDesktopBase(
     lastForkPromptAt: null,
     lastForkStartAt: null,
     forkSessionIds: [],
+    forkHostIds: [],
+    parentId,
+    packet: true,
     keepWarm: defaultKeepWarm(settings.keepAwake),
   };
 
-  const reg = new DesktopBaseRegistry(home);
   const { replacedBaseId } = reg.record(base);
 
   return {
     base,
     replacedBaseId,
+    parentBaseId: parentId,
+    activeBase,
+    title: desktopBaseTitle(projectDir, model, now),
     chunkFiles,
     packetFiles: base.packetFiles,
     appLoadedFiles: base.appLoadedFiles,
   };
+}
+
+/**
+ * Find a session's transcript by its ID under the Claude Code config folder (`$CLAUDE_CONFIG_DIR`,
+ * default `~/.claude`): `projects/<folder>/<session-id>.jsonl`. Null when not found.
+ */
+export function findSessionTranscript(sessionId: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) return null;
+  const root = env.CLAUDE_CONFIG_DIR?.trim() || path.join(env.HOME ?? '', '.claude');
+  const projects = path.join(root, 'projects');
+  let dirs: string[];
+  try {
+    dirs = fs.readdirSync(projects);
+  } catch {
+    return null;
+  }
+  for (const d of dirs) {
+    const file = path.join(projects, d, `${sessionId}.jsonl`);
+    if (fs.existsSync(file)) return file;
+  }
+  return null;
+}
+
+export interface KeepWarmSessionResult {
+  base: DesktopBaseRecord;
+  /** True when this session was already a current base: only its keep-warm end time changes (FR-06.3). */
+  existing: boolean;
+}
+
+/**
+ * Record the session the `faber-cache-keep-warm` skill runs in as a base with no packet (FR-06.2),
+ * so the watcher, the fork hook, `status` and the band treat it like any base. Nothing is rendered
+ * or read. Its size is taken from its own transcript when it can be found (FR-03.11).
+ */
+export function recordKeepWarmSession(
+  home: string,
+  req: { project: string; model?: string; sessionId?: string | null; hostSessionId?: string | null; now?: number },
+  env: NodeJS.ProcessEnv = process.env,
+): KeepWarmSessionResult {
+  const projectDir = resolveProject(req.project);
+  const now = req.now ?? Date.now();
+  const sessionId = req.sessionId !== undefined ? req.sessionId : (env.CLAUDE_CODE_SESSION_ID?.trim() || null);
+  if (!sessionId) throw new PacketError('faber-cache-keep-warm runs only inside a desktop session (CLAUDE_CODE_SESSION_ID is not set)');
+  const hostSessionId =
+    req.hostSessionId !== undefined ? req.hostSessionId : (env.CLAUDE_CODE_HOST_SESSION_ID?.trim() || null);
+  const reg = new DesktopBaseRegistry(home);
+  const own = [...reg.load()].reverse().find((b) => b.sessionId === sessionId && b.status === 'current');
+  if (own) return { base: own, existing: true };
+
+  const model = req.model?.trim() || 'unknown';
+  const settings = loadDesktopPluginSettings(home);
+  const base: DesktopBaseRecord = {
+    id: crypto.randomUUID().slice(0, 12),
+    project: projectDir,
+    model,
+    modelSource: req.model?.trim() ? 'session' : 'unknown',
+    startedAt: new Date(now).toISOString(),
+    packetHash: '',
+    desktopPacketHash: '',
+    packetBytes: 0,
+    packetFiles: [],
+    appLoadedFiles: [],
+    chunkFiles: [],
+    sessionId,
+    hostSessionId,
+    confirmed: false,
+    status: 'current',
+    replacedAt: null,
+    replacedBy: null,
+    lastBasePromptAt: null,
+    lastForkPromptAt: null,
+    lastForkStartAt: null,
+    forkSessionIds: [],
+    forkHostIds: [],
+    parentId: null,
+    packet: false,
+    keepWarm: defaultKeepWarm(settings.keepAwake),
+  };
+  const transcriptPath = findSessionTranscript(sessionId, env);
+  if (transcriptPath) {
+    try {
+      const usage = summarizeTranscriptUsage(fs.readFileSync(transcriptPath, 'utf8'), sessionId, now);
+      usage.transcriptPath = transcriptPath;
+      if (usage.requests > 0) base.sessionUsage = { [sessionId]: usage };
+    } catch {
+      // Unreadable transcript: the estimate falls back until the Stop hook records the size.
+    }
+  }
+  reg.record(base);
+  return { base, existing: false };
 }

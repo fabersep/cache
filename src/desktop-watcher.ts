@@ -4,6 +4,7 @@ import {
   DESKTOP_IDLE_GAP_MIN,
   DesktopBaseRecord,
   DesktopBaseRegistry,
+  baseSessionTokens,
   DesktopCostEstimate,
   estimateDesktopKeepWarmCost,
   loadDesktopPluginSettings,
@@ -126,6 +127,7 @@ export function planDesktopKeepWarm(
   const cost = estimateDesktopKeepWarmCost({
     model: base.model,
     packetBytes: base.packetBytes,
+    sessionTokens: baseSessionTokens(base),
     pings: base.keepWarm?.pings ?? 0,
     stops: base.keepWarm?.stoppedAt ? 1 : 0,
     spanMinutes,

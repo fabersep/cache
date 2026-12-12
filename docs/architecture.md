@@ -45,7 +45,7 @@ It drives the engines' own CLIs under the developer's existing logins; it never 
 | `src/stats.ts`, `src/doctor.ts` | Read the records; engines installed and logged in, measured modes, what differs for a flagged miss | `FR-09.3`, `FR-09.4`, `FR-12.5` |
 | `src/mcp.ts` | Four tools over stdio; depth marker, read-only profile, task, turn and time limits, children stopped on timeout or disconnect | `FR-08` |
 | `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `desktop-base` (and the desktop plugin's `desktop-*` commands and hooks), `stats`, `doctor`, `mcp` | `FR-12` |
-| `plugin/` | Separate Claude desktop plugin (`faber-cache-base` skill); calls `faber-cache` commands and keeps no packet logic of its own | feature 06 `FR-01`, `FR-02` |
+| `plugin/` | Separate Claude desktop plugin (`faber-cache-base` and `faber-cache-keep-warm` skills, hooks, status band mod); calls `faber-cache` commands and keeps no packet logic of its own | feature 06 `FR-01`, `FR-02`, `FR-06` |
 
 ## 3. Data on disk
 

@@ -4,7 +4,13 @@ import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
-import { DesktopBaseRegistry, recordSessionUsage, resolveDesktopBaseId, startDesktopBase } from './desktop-base.js';
+import {
+  DesktopBaseRegistry,
+  recordKeepWarmSession,
+  recordSessionUsage,
+  resolveDesktopBaseId,
+  startDesktopBase,
+} from './desktop-base.js';
 import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError } from './desktop-watcher.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
@@ -26,6 +32,7 @@ Usage (--project defaults to the current folder):
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
   faber-cache open [--project <dir>] [--route system-prompt|fork] [--engine e] [--model m] [--print]
   faber-cache desktop-base [--project <dir>] [--model m] [--json]
+  faber-cache desktop-keep-warm-session [--project <dir>] [--model m] [--json]
   faber-cache desktop-keep-warm-plan [--base <id>] --until <HH:MM|ISO|default|no> [--json]
   faber-cache desktop-watch [--base <id>] [--until <ISO>]
   faber-cache desktop-watcher-error [--base <id>] --code <n>
@@ -184,7 +191,20 @@ async function main(argv: string[]): Promise<number> {
         console.log('likely-warm time: not scoped to the login');
       }
       if (!s.hasRecords) console.log('no record yet');
-      for (const db of s.desktopBases) {
+      // Bases as a tree: a sub-base is listed under its parent (FR-02.7).
+      const ids = new Set(s.desktopBases.map((b) => b.id));
+      const ordered: { db: (typeof s.desktopBases)[number]; depth: number }[] = [];
+      const visit = (parentId: string | null, depth: number): void => {
+        for (const db of s.desktopBases) {
+          const p = db.parentId && ids.has(db.parentId) ? db.parentId : null;
+          if (p !== parentId) continue;
+          ordered.push({ db, depth });
+          visit(db.id, depth + 1);
+        }
+      };
+      visit(null, 0);
+      for (const { db, depth } of ordered) {
+        const indent = '  '.repeat(depth);
         const kw = db.keepWarm;
         const marker = db.status === 'current' ? '*' : ' ';
         const modelLabel = db.modelSource === 'session' ? `${db.model} (reported by session)` : db.model;
@@ -193,8 +213,10 @@ async function main(argv: string[]): Promise<number> {
             ? `replaced${db.replacedAt ? ` at ${db.replacedAt}` : ''}`
             : 'current, started (not confirmed)';
         const staleLabel = db.status === 'current' && db.stale ? '  [stale: packet changed, start a new base]' : '';
+        const packetLabel = db.packet === false ? 'no packet' : `packet ${db.packetHash}`;
+        const parentLabel = db.parentId ? `  (child of base ${db.parentId})` : '';
         console.log(
-          `${marker} ${db.id}  desktop-base  ${modelLabel}  packet ${db.packetHash}  started ${db.startedAt}  [${stateLabel}]${staleLabel}`,
+          `${indent}${marker} ${db.id}  desktop-base  ${modelLabel}  ${packetLabel}  started ${db.startedAt}  [${stateLabel}]${staleLabel}${parentLabel}`,
         );
         if (db.status === 'current') {
           if (db.warmState === 'likely-warm' && db.likelyWarmUntil) {
@@ -239,7 +261,30 @@ async function main(argv: string[]): Promise<number> {
       if (values.json) {
         console.log(JSON.stringify(res, null, 2));
       } else {
+        // Standard output is only the packet files to read (AC-30); notes for the skill go to stderr.
         for (const f of res.chunkFiles) console.log(f);
+        if (res.parentBaseId) {
+          const parent = new DesktopBaseRegistry(ctx.home).get(res.parentBaseId);
+          const at = parent ? ` (started ${localHHMM(parent.startedAt)})` : '';
+          console.error(`sub-base of base ${res.parentBaseId}${at}: the packet is already in this session; read no file`);
+        }
+        if (res.activeBase) {
+          console.error(
+            `warning: a base of this project on ${res.activeBase.model} was already active (base ${res.activeBase.id}, started ${localHHMM(res.activeBase.startedAt)}); forking it gives the same start`,
+          );
+        }
+        console.error(`title: ${res.title}`);
+      }
+      return 0;
+    }
+    case 'desktop-keep-warm-session': {
+      const res = recordKeepWarmSession(ctx.home, { project: req.project, model: values.model, now: ctx.now() });
+      if (values.json) {
+        console.log(JSON.stringify(res, null, 2));
+      } else if (res.existing) {
+        console.log(`this session is already base ${res.base.id}; only its keep-warm end time changes`);
+      } else {
+        console.log(`recorded this session as base ${res.base.id} with no packet`);
       }
       return 0;
     }
@@ -284,6 +329,7 @@ async function main(argv: string[]): Promise<number> {
         for await (const chunk of process.stdin) raw += String(chunk);
       }
       let sessionId: string | null = process.env.CLAUDE_CODE_SESSION_ID?.trim() || null;
+      const hostSessionId = process.env.CLAUDE_CODE_HOST_SESSION_ID?.trim() || null;
       let prompt = '';
       if (raw.trim()) {
         try {
@@ -294,7 +340,7 @@ async function main(argv: string[]): Promise<number> {
           // Ignore malformed hook input; never block the prompt.
         }
       }
-      new DesktopBaseRegistry(ctx.home).recordPromptActivity({ sessionId, prompt, now: ctx.now() });
+      new DesktopBaseRegistry(ctx.home).recordPromptActivity({ sessionId, prompt, hostSessionId, now: ctx.now() });
       return 0;
     }
     case 'desktop-hook-stop': {
