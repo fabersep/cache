@@ -57,6 +57,12 @@ last_updated: 2026-12-12
 | `AC-39` | `FR-07.2` | Happy Path | The skill's installation check works on Windows | `Pending` |
 | `AC-40` | `FR-07.3` | Edge Case | Keep-awake says it is not available on Windows | `Pending` |
 | `AC-41` | `FR-07.4` | Happy Path | The Windows checklist ends with a report | `Pending` |
+| `AC-42` | `FR-05.3` | Edge Case | The band shows health, expiry and context warnings once each, in order, and a fork keeps its own time | `Pending` |
+| `AC-43` | `FR-06.5` | Error Handling | The desktop report skill sends nothing without a yes to the shown report | `Pending` |
+| `AC-44` | `FR-06.2` | Happy Path | The report names the project only by a stable short hash and keeps no error message text | `Pending` |
+| `AC-45` | `FR-06.5` | Error Handling | When the secret scan cannot run, nothing is offered for sending on either surface | `Pending` |
+| `AC-46` | `FR-04.1` | Edge Case | A fork after the base's likely-warm time that writes the base again is not broken | `Pending` |
+| `AC-47` | `FR-04.1` | Error Handling | A fork inside the base's likely-warm time that writes the base again marks it broken | `Pending` |
 
 ---
 
@@ -144,19 +150,19 @@ last_updated: 2026-12-12
 ### Group D: Desktop signals
 
 #### Scenario AC-14: A fork whose first request rewrote the packet marks the base broken
-- **GIVEN:** a desktop base with a 37K-token packet, the band's input reporting request usage, and a fork on the base's model
-- **WHEN:** the fork's first request writes 66K to cache
-- **THEN:** the band shows the base as broken
+- **GIVEN:** a desktop base with a 37K-token packet and a fork on the base's model whose first prompt came inside the base's likely-warm time
+- **WHEN:** the fork's first request writes 66K to cache and the plugin's `Stop` hook records that request
+- **THEN:** the base is marked broken in the records and the band shows it as broken
 
 #### Scenario AC-15: A fork on another model is not flagged
 - **GIVEN:** a desktop base on one model
-- **WHEN:** a fork switched to another model writes the whole base on its first request
+- **WHEN:** a fork switched to another model writes the whole base on its first request and the plugin's `Stop` hook records that request with its model
 - **THEN:** the base is not marked broken and the band says the fork is on another model
 
 #### Scenario AC-16: No reported usage, no inference
-- **GIVEN:** an ok desktop base and a band input that does not report request usage
-- **WHEN:** a fork sends its first prompt
-- **THEN:** the base stays ok and the band shows no usage
+- **GIVEN:** an ok desktop base and a fork whose transcript the plugin's `Stop` hook cannot read, so no first-request counts or model are recorded
+- **WHEN:** the fork's first turn ends
+- **THEN:** the base stays ok and the band shows no usage for the fork
 
 #### Scenario AC-17: An app update marks the base likely dropped
 - **GIVEN:** a desktop base recorded with Claude Code version A
@@ -196,9 +202,9 @@ last_updated: 2026-12-12
 - **THEN:** the output ends with the report line
 
 #### Scenario AC-24: Desktop band shows the state with the report line
-- **GIVEN:** a desktop base marked likely dropped
-- **WHEN:** the band draws in a fork of that base
-- **THEN:** it shows "likely dropped", the cause and the report line instead of "likely warm until"
+- **GIVEN:** a desktop base marked likely dropped and a fork of it whose own likely-warm time has not passed
+- **WHEN:** the band draws in the base and in the fork
+- **THEN:** the base shows "likely dropped", the cause and the report line instead of "likely warm until"; the fork keeps its own likely-warm time and adds a mark that its base is likely dropped, with the report line
 
 #### Scenario AC-25: An unexpected error prints one line and is logged
 - **GIVEN:** a command of this tool that fails with an unexpected error
@@ -225,10 +231,10 @@ last_updated: 2026-12-12
 #### Scenario AC-29: The report removes paths, names and e-mail addresses
 - **GIVEN:** records holding the home folder path, the full project path and an e-mail address
 - **WHEN:** the developer runs `faber-cache report --print`
-- **THEN:** the report shows `~`, the project folder's base name, and no e-mail address
+- **THEN:** the report shows `~`, the project's short hash in place of its path and folder name, and no e-mail address
 
 #### Scenario AC-30: The report replaces a found secret with a marker
-- **GIVEN:** a logged error whose message holds an API key
+- **GIVEN:** a logged error whose stack names a file whose path holds an API key
 - **WHEN:** the developer runs `faber-cache report --print`
 - **THEN:** the key is replaced by a marker and the report says one item was removed
 
@@ -288,3 +294,33 @@ last_updated: 2026-12-12
 - **GIVEN:** the Windows tester checklist in the repository
 - **WHEN:** a tester follows it to the end
 - **THEN:** the last step produces a report file with `faber-cache report --print`
+
+#### Scenario AC-42: The band shows health, expiry and context warnings once each, in order, and a fork keeps its own time
+- **GIVEN:** a fork of a base marked broken, whose own likely-warm time has passed and whose last request reports 160,000 tokens of context
+- **WHEN:** the status band draws
+- **THEN:** it shows its own likely-warm time with the expired warning, a mark that its base is broken, and the context-size warning, each once, in the order health, expiry, context size
+
+#### Scenario AC-43: The desktop report skill sends nothing without a yes to the shown report
+- **GIVEN:** a desktop session with a health warning and `gh` logged in
+- **WHEN:** the developer runs the plugin's report skill, sees the whole report and answers anything other than yes
+- **THEN:** no issue is opened, nothing leaves the machine, and the report file stays in the cache home
+
+#### Scenario AC-44: The report names the project only by a stable short hash and keeps no error message text
+- **GIVEN:** a project folder named "acme-billing" and a logged error whose first message line holds a sentence from a prompt and a line of a packet file
+- **WHEN:** the developer runs `faber-cache report --print` twice
+- **THEN:** "acme-billing", the prompt sentence and the packet line appear nowhere; both reports name the project by the same short hash, and the error shows its time, command, class, code and stack file and line names
+
+#### Scenario AC-45: When the secret scan cannot run, nothing is offered for sending on either surface
+- **GIVEN:** a health warning and a secret scan that fails to run
+- **WHEN:** the developer runs `faber-cache report` in the terminal, or the plugin's report skill in the desktop app
+- **THEN:** the report is written to the file, no question to send is asked, no issue is opened and no link is printed, and the output says sending was disabled because the scan could not run
+
+#### Scenario AC-46: A fork after the base's likely-warm time that writes the base again is not broken
+- **GIVEN:** a desktop base whose likely-warm time ended at 13:00 and a packet of 50,000 tokens
+- **WHEN:** a fork sends its first prompt at 14:10, the plugin's prompt hook records it (moving the base's likely-warm time on), and its first request writes 58,000 tokens
+- **THEN:** the base is not marked broken and no report line is shown; from that prompt the base's likely-warm time runs again as usual
+
+#### Scenario AC-47: A fork inside the base's likely-warm time that writes the base again marks it broken
+- **GIVEN:** a desktop base whose likely-warm time ends at 13:00 and a packet of 50,000 tokens
+- **WHEN:** a fork sends its first prompt at 12:30 and its first request, on the base's model, writes 58,000 tokens
+- **THEN:** the base is marked broken with the fork's write and the packet size as evidence, and the report line is shown

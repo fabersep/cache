@@ -50,6 +50,7 @@ last_updated: 2026-12-12
 | `AC-32` | `FR-06.1` | Edge Case | Card with no activity | `Pending` |
 | `AC-33` | `FR-07.1` | Happy Path | README explains stats and the card | `Pending` |
 | `AC-34` | `FR-07.2` | Happy Path | Card JSON stable within a format version | `Pending` |
+| `AC-35` | `FR-03.5`, `FR-03.8` | Edge Case | A base refreshed in a session with earlier work uses the byte estimate | `Pending` |
 
 ---
 
@@ -130,9 +131,9 @@ last_updated: 2026-12-12
 ### Group C: Desktop usage from session files (FR-03)
 
 #### Scenario AC-13: Fork usage is its first own request
-- **GIVEN:** a fork whose session file holds the parent's copied requests followed by the fork's own requests
+- **GIVEN:** a backfilled fork whose session file holds the parent's copied requests, one of them later than the backfilled time, followed by the fork's own requests
 - **WHEN:** the developer runs `faber-cache stats`
-- **THEN:** the fork's usage is the token counts of the first request after the fork's first-prompt time, not of any copied request
+- **THEN:** the fork's usage is the token counts of the earliest request carrying the fork's session ID, not of any copied request; a fork with no request carrying its ID is counted as unknown
 
 #### Scenario AC-14: A repeated request counts once
 - **GIVEN:** a session file that repeats one request's token counts on three lines
@@ -140,12 +141,12 @@ last_updated: 2026-12-12
 - **THEN:** that request's tokens are counted once
 
 #### Scenario AC-15: Ping usage is matched
-- **GIVEN:** a recorded ping and a request in the base's session file after the ping's time
+- **GIVEN:** a recorded ping whose wake has two requests in the base's session file (restart the watcher, reply)
 - **WHEN:** the developer runs `faber-cache stats`
-- **THEN:** the ping's cost is that request's token counts priced with the stated weights
+- **THEN:** the ping's cost is both requests' token counts priced with the stated weights; a ping whose requests cannot be found is counted as unknown and the net saving is marked as leaving it out
 
 #### Scenario AC-16: Packet size measured from the base
-- **GIVEN:** a base whose request before reading the packet files was 49,000 tokens and whose first request after reading them was 70,000 tokens
+- **GIVEN:** a base whose recorded first request was 49,000 tokens and whose recorded last request of the skill's turn was 70,000 tokens
 - **WHEN:** the developer runs `faber-cache stats`
 - **THEN:** the packet size used for that base is 21,000 tokens, not marked as estimated
 
@@ -177,14 +178,14 @@ last_updated: 2026-12-12
 ### Group D: Saving and price (FR-04, FR-05)
 
 #### Scenario AC-22: Desktop saving is net of base and pings
-- **GIVEN:** a base with a packet of 20,000 tokens written at a one-hour lifetime, two forks that each read at least 20,000 tokens from cache, and one ping costing 6,000 input-token equivalents
+- **GIVEN:** a base with a packet of 20,000 tokens written at a one-hour lifetime, a head read of 15,000 tokens, two forks that each read at least 35,000 tokens from cache, and one ping costing 6,000 input-token equivalents
 - **WHEN:** the developer runs `faber-cache stats`
 - **THEN:** the desktop saving is 2 × 20,000 × 0.9 − 20,000 × 2 − 6,000 = −10,000, shown as not paid back yet
 
 #### Scenario AC-23: Fork that read less than the packet
-- **GIVEN:** a packet of 20,000 tokens and a fork whose first request read 12,000 tokens from cache
+- **GIVEN:** a packet of 20,000 tokens, a head read of 15,000 tokens and a fork whose first request read 27,000 tokens from cache; a second fork that read 15,000 (head only); a third fork of a base whose head read is unknown
 - **WHEN:** the developer runs `faber-cache stats`
-- **THEN:** that fork adds 12,000 × 0.9 = 10,800 input-token equivalents to the gross saving
+- **THEN:** the first fork adds (27,000 − 15,000) × 0.9 = 10,800 input-token equivalents to the gross saving, the second adds nothing, and the third is counted as unknown
 
 #### Scenario AC-24: Not paid back yet
 - **GIVEN:** a desktop route whose net saving is at or below zero
@@ -242,3 +243,8 @@ last_updated: 2026-12-12
 - **GIVEN:** two cards of the same card format version made from different activity
 - **WHEN:** someone who received both compares their JSON lines
 - **THEN:** both have the same field names and types
+
+#### Scenario AC-35: A base refreshed in a session with earlier work uses the byte estimate
+- **GIVEN:** a session that worked on a task for 80,000 tokens, then ran the base skill, with a packet of 24,000 bytes
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** the packet size used for that base is 6,000 tokens, marked as estimated, not the growth across the session

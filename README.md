@@ -186,7 +186,7 @@ These numbers come from a cost model with a 50K base on Opus 5.5 prices, not fro
 |---|---|---|
 | New session for the same task | `/clear` in the same session, or a new `faber-cache open` | The app's **Fork** on the **base**, not on the long fork |
 | What the new session reads from cache | The project files, which sit in the system prompt | The whole base |
-| `/compact` | Keeps the project files: they are in the system prompt, which compaction keeps. A `/compact` with your own instructions works, but `/faber-handoff` gives a summary file and keeps the cached files out of it | **Do not use it.** It summarizes the whole history, and in a fork the history starts with the base, so the master PRD and architecture the base loaded become a few lines of summary. The compacted session no longer starts from the warm base. A hand-off to a new fork of the base costs the same and keeps both |
+| `/compact` (reasoning, not yet measured) | Keeps the project files: they are in the system prompt, which compaction keeps. A `/compact` with your own instructions works, but `/faber-handoff` gives a summary file and keeps the cached files out of it | **Do not use it.** It summarizes the whole history, and in a fork the history starts with the base, so the master PRD and architecture the base loaded become a few lines of summary. The compacted session no longer starts from the warm base. A hand-off to a new fork of the base costs the same and keeps both |
 
 Claude Code's automatic compaction starts near the model's context limit, far above 150K, so it does not help on either surface. (The `/compact` and `/clear` rows are reasoning, not yet measured.)
 

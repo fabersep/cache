@@ -2,7 +2,7 @@
 id: feature.claude-desktop-base.acceptance_criteria
 type: acceptance_criteria
 feature: claude-desktop-base
-status: approved
+status: in_review
 last_updated: 2026-12-12
 ---
 
@@ -80,6 +80,9 @@ last_updated: 2026-12-12
 | `AC-62` | `FR-07` | Edge Case | Later fork prompts, the base and other sessions get no title instruction | `Draft` |
 | `AC-63` | `FR-07` | Edge Case | Without the app's title tool the base keeps its title and says so | `Draft` |
 | `AC-64` | `FR-07` | Happy Path | Named forks read the whole base (manual measurement) | `Draft` |
+| `AC-65` | `FR-05`, `FR-06` | Edge Case | A base with no packet shows the warning | `Draft` |
+| `AC-66` | `FR-05` | Edge Case | The warning uses the last request, not the session's totals | `Draft` |
+| `AC-67` | `FR-05` | Happy Path | The `Stop` hook keeps the size fields, and older records count as unknown | `Draft` |
 
 ---
 
@@ -308,7 +311,7 @@ last_updated: 2026-12-12
 - **WHEN:** the band is drawn
 - **THEN:** it starts with the warning mark, draws in the warning color, says the cache likely expired at the clock time one lifetime after that request and that the next message writes it again, shows the fork's first read and totals, and shows no pings or keep-warm
 
-#### Scenario AC-42: The band without readable records shows only the session's own numbers
+#### Scenario AC-42: The band without readable records draws nothing
 - **GIVEN:** the plugin's status band is on in a base, and reading this tool's records is refused
 - **WHEN:** the band is drawn
 - **THEN:** it draws nothing, since it cannot tell the session to be a base or a fork
@@ -394,7 +397,7 @@ last_updated: 2026-12-12
 
 #### Scenario AC-58: No warning below the threshold, without usage, or in the base
 - **GIVEN:** the plugin's status band is on with the default threshold
-- **WHEN:** a fork's last request reports 120,000 tokens in total, or a fork reports no usage, or the base session's last request reports 160,000
+- **WHEN:** a fork's last request reports 120,000 tokens in total, or a fork reports no usage, or a base with a packet reports a last request of 160,000
 - **THEN:** the band shows no hand-off warning in any of the three
 
 #### Scenario AC-59: The hand-off threshold follows the plugin setting
@@ -428,3 +431,18 @@ last_updated: 2026-12-12
 - **GIVEN:** a `faber-cache-base` base with its title set
 - **WHEN:** two forks are started and each sets its own title on its first prompt
 - **THEN:** each fork's first request reads the whole base from cache, each fork has its task's name as its title, and the base keeps its own
+
+#### Scenario AC-65: A base with no packet shows the warning
+- **GIVEN:** a session kept warm with `faber-cache-keep-warm` (a base with no packet) and the default threshold
+- **WHEN:** its last request reports 160,000 tokens
+- **THEN:** the band shows the hand-off warning, naming a fork of the project's morning base as the next step
+
+#### Scenario AC-66: The warning uses the last request, not the session's totals
+- **GIVEN:** a fork whose requests sum to 400,000 tokens and whose last request is 90,000 tokens
+- **WHEN:** the band draws
+- **THEN:** it shows the context as about 90K and no hand-off warning
+
+#### Scenario AC-67: The `Stop` hook keeps the size fields, and older records count as unknown
+- **GIVEN:** a base recorded in a new session whose skill turn ended at 70,000 tokens, a fork of it, and a base recorded before these fields existed
+- **WHEN:** a turn ends in the new base and in the fork and the plugin's `Stop` hook runs
+- **THEN:** the records keep the transcript path, the first request's cache read, input, write and model, the last request's time and size, and for the base its skill-turn size of 70,000 and that the skill turn was the first; for the older base these fields are shown as unknown until its next turn

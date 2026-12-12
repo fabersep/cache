@@ -44,7 +44,7 @@ last_updated: 2026-12-12
 
 - **NG-01 (No upload, no telemetry):** the tool never sends stats or cards over the network, not even optionally. Sharing is the user copying the card by hand.
 - **NG-02 (No collection channel):** there is no service, issue, form or publishing step for cards; a user who wants to share a card copies it and sends it wherever they choose.
-- **NG-03 (No message content):** stats read only token counts and times from the engine's session files, never prompts, replies, file contents or tool output.
+- **NG-03 (No message content):** stats read only token counts, session IDs, request identities, times and model names from the engine's session files, never prompts, replies, file contents or tool output.
 - **NG-04 (Claude Code only for desktop usage):** desktop fork usage is read for Claude Code session files only; other engines' desktop apps are out of scope.
 - **NG-05 (No exact desktop saving):** the desktop saving is a conservative estimate of the packet's share (`FR-04`); the app's own shared head, which is cached without this tool, is never counted as saving.
 - **NG-06 (No history before this version):** desktop pings and stops before this version are known only as the counters already in the base list; bases still listed are read once for their forks (`FR-02.4`), older activity is not reconstructed.
@@ -66,17 +66,17 @@ last_updated: 2026-12-12
 6. `faber-cache stats` with no period flag keeps its current behavior and adds the desktop route to each project's block.
 
 ### FR-02: Desktop activity history
-1. These desktop events each append one line to the host-local records (the same monthly files as feature 01 `FR-09.1`): a base recorded (`faber-cache desktop-base`), a ping attempt, a fork's first prompt, a keep-warm stop (end time, fork stop, error), and a base replaced.
+1. These desktop events each append one line to the host-local records (the same monthly files as feature 01 `FR-09.1`): a base recorded (`faber-cache desktop-base`), a ping attempt, a fork's first prompt, a keep-warm stop (end time, fork stop, error), a base replaced, and a base turn end (written by the `Stop` hook at the end of each turn of a base, so a ping's wake has an end).
 2. Each line holds the time, project, model, the desktop base's ID, the session ID it concerns, and the event kind. A fork's line also holds the base it was forked from.
 3. Writing a record never changes what the desktop commands print or how long they take beyond a file append; a failed append is reported on standard error and the command still succeeds.
 4. The first time `stats` runs after an upgrade, bases still in the base list add one "base recorded" line each and one "fork first prompt" line per listed fork session (time unknown is recorded as the base's start time and marked `backfilled`); this happens once per base.
 
 ### FR-03: Desktop usage from session files
-1. For each recorded desktop base, fork and ping, `stats` reads the engine's own session file for that session, if present, and takes only token counts: input, cache write (with the one-hour part when given), cache read and output.
+1. For each recorded desktop base, fork and ping, `stats` uses the counts feature 06 `FR-05.4` recorded and, for what those lack, reads the engine's own session file for that recorded session at the path the `Stop` hook gave, if present, taking only session IDs, request identities (to count a request once), request times and token counts: input, cache write (with the one-hour part when given), cache read and output (feature 05 `NG-06`). A session with no hook record (for example a backfilled base) and no readable file is `unknown`; when the file is gone but hook records exist, the recorded numbers are used and only what needs the file (ping wakes) is `unknown`.
 2. A **request** is counted once even when the session file repeats it across several lines.
-3. For a fork, the fork's **first own request** is the first request after the fork's recorded first-prompt time; requests copied from the parent's history into the fork's file are never counted for the fork.
-4. For a ping, the request is the first one after the ping's recorded time in the base's session file.
-5. For the base, the **packet load** is the growth of the base's request size across the turn that read the packet files (the first request after the last packet file was read, minus the request before the first packet file was read); this is the packet's size in tokens.
+3. For a fork, its **own requests** are the requests whose session ID is the fork's (requests copied from the parent's history carry the parent's ID and are never counted for the fork); the **first own request** is the earliest of them. A recorded or backfilled time is never used to pick requests; when no request carries the fork's session ID, its usage is `unknown`.
+4. For a ping, its cost is every request in the base's session file from the ping's recorded time up to the base's next `Stop` hook record, which ends that wake (measured: 2 requests for a ping, 1 for a stop, feature 06 `FR-03.3`); a wake whose requests cannot be found is `unknown`.
+5. For the base, the **head** is its first request's size and cache read, and the **packet load** is the size of its last request in the skill's turn minus the size of its first request, both as recorded by feature 06 `FR-05.4`; this measures the packet (plus the skill's own short command output, a list of paths) only when the skill's turn was the session's first, as recorded (feature 06 `FR-05.4`); a sub-base (feature 06 `FR-02.7`) reads no packet files, so it takes its parent base's head and packet size (or the byte estimate when the parent's is unknown) for its forks' saving and adds no packet load cost of its own; for a base refreshed in a session that already held other work, the packet size is estimated from bytes (`FR-03.8`). No tool names, message text or file names are read to find it. A base with no packet (feature 06 `FR-06`) has no packet saving: its forks and pings are listed apart as kept-warm sessions with their costs, and add nothing to and take nothing from the packet saving.
 6. Results are cached under the cache home by session ID and file size, so a later `stats` reads only files that grew.
 7. A missing, unreadable or unrecognized session file never fails `stats`: that session's usage is `unknown`, counted in the summary's unknown count, and left out of every sum, mean and saving.
 8. When the packet load cannot be measured, the packet size is estimated from the packet's bytes at 4 bytes per token and marked `estimated` wherever it is used.
@@ -84,11 +84,11 @@ last_updated: 2026-12-12
 
 ### FR-04: Conservative saving
 1. Terminal and runner routes keep the saving of feature 01 `FR-09.6`.
-2. For the desktop route, each fork with known usage saves `min(fork's first-request cache read, packet tokens) × (1 − 0.1)` input-token equivalents: the packet read from cache instead of sent as fresh input.
+2. For the desktop route, each fork with known usage saves `clamp(fork's first-request cache read − head read, 0, packet tokens) × (1 − cache-read ratio)` input-token equivalents: the packet read from cache instead of sent as fresh input. The **head read** is the cache read of the base's request before the first packet file was read (`FR-03.5`), the part every new session reads anyway; when it is unknown, the saving of that base's forks is `unknown`, not zero.
 3. From the desktop route's total saving, the period subtracts the packet load's cost in the base (its cache write) and every ping's cost (input, cache write, cache read and output of the ping's request), so the saving is net of what the base and keep-warm cost.
-4. A fork whose first request read less than the packet tokens is counted with what it read; a fork with unknown usage adds nothing.
+4. A fork whose first request read less than head plus packet is counted with what it read above the head (a fork that read only the head, a cache miss, saves nothing); a fork with unknown usage adds nothing and is counted as unknown.
 5. A net saving at or below zero is shown as "not paid back yet" with the forks, pings and costs that led to it, never as a negative saving.
-6. Weights are those of feature 01 `FR-09.6` (input 1, cache write 1.25 five-minute or 2 one-hour, cache read 0.1, output 5).
+6. Weights are the model's own price ratios from the shipped price table, as feature 06 `FR-04.4` uses them (for example cache read 0.05 of input on Claude Opus 5.5), so `stats` and `status` agree; feature 01 `FR-09.6` (input 1, cache write 1.25 five-minute or 2 one-hour, cache read 0.1, output 5) is the fallback when the model's prices are unknown. The `0.1` in `FR-04.2` is that model's cache-read ratio.
 
 ### FR-05: Dollars at list price
 1. The package ships a dated table of public list prices per model family (dollars per million fresh input tokens); dollars are input-token equivalents times that price.
@@ -136,7 +136,7 @@ flowchart TD
 | **Conflicting period flags** (`--today` with `--week` or `--since`) | Error naming the flags, exit 2, nothing printed otherwise |
 | **Session file missing or moved** | That session counts as `unknown`; summary shows the unknown count |
 | **Session file format changed after an app update** | Same as missing; `faber-cache doctor` says desktop usage could not be read and on which engine version |
-| **Fork file holds the parent's copied history** | Only requests after the fork's first-prompt time count for the fork (`FR-03.3`) |
+| **Fork file holds the parent's copied history** | Only requests carrying the fork's own session ID count for the fork; times never pick requests (`FR-03.3`) |
 | **Same request repeated over several lines** | Counted once (`FR-03.2`) |
 | **Packet load not measurable** (base read the packet in an unusual order) | Packet size estimated from bytes and marked `estimated` (`FR-03.8`) |
 | **Ping failed before the request** | The ping attempt is counted; its cost is zero; no request is matched to it |
@@ -167,3 +167,5 @@ flowchart TD
 
 | Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gpt-6.2-sol | budget | private |
+| 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |

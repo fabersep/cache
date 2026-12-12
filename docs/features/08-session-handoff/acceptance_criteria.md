@@ -8,7 +8,7 @@ last_updated: 2026-12-12
 
 # Session Hand-off — Acceptance Criteria (BDD)
 
-> **Purpose:** the testable contract for [prd.md](prd.md). Tests run against a fake Claude Code unless a scenario says "manual measurement" (a real run on a named version, cheapest model, recorded under `docs/research/` and in the findings ledger) or "manual check" (a person looks at the session). The desktop band warning is tested in feature 06 (`AC-46` to `AC-48`).
+> **Purpose:** the testable contract for [prd.md](prd.md). Tests run against a fake Claude Code unless a scenario says "manual measurement" (a real run on a named version, cheapest model, recorded under `docs/research/` and in the findings ledger) or "manual check" (a person looks at the session). The desktop band warning is tested in feature 06 (`AC-57` to `AC-59`, `AC-65`, `AC-66`).
 
 ---
 
@@ -20,7 +20,7 @@ last_updated: 2026-12-12
 | `AC-02` | `FR-01` | Error Handling | The hand-off command in the desktop base is refused and creates nothing | `Draft` |
 | `AC-03` | `FR-01` | Happy Path | The latest option gives the newest hand-off of the project and keeps it | `Draft` |
 | `AC-04` | `FR-01` | Error Handling | The latest option without a hand-off says so | `Draft` |
-| `AC-05` | `FR-01` | Edge Case | Hand-off files older than 7 days are removed when a new path is written | `Draft` |
+| `AC-05` | `FR-01` | Edge Case | Hand-off files older than 7 days are removed by the next hand-off, base or open command | `Draft` |
 | `AC-06` | `FR-01` | Happy Path | The hand-off command works in a terminal session with no desktop base | `Draft` |
 | `AC-07` | `FR-05` | Happy Path | The terminal status line warns at the threshold | `Draft` |
 | `AC-08` | `FR-05` | Edge Case | The terminal status line below the threshold or without usage shows no warning | `Draft` |
@@ -28,6 +28,15 @@ last_updated: 2026-12-12
 | `AC-10` | `FR-05` | Edge Case | `open` keeps the developer's own status line | `Draft` |
 | `AC-11` | `FR-02`, `FR-03` | Happy Path | A desktop hand-off leaves out the cached files and continues in a new fork of the base (manual check) | `Draft` |
 | `AC-12` | `FR-02`, `FR-03` | Happy Path | A terminal hand-off continues after `/clear` with the packet read from cache (manual measurement) | `Draft` |
+| `AC-13` | `FR-01` | Happy Path | The id option gives the named hand-off | `Draft` |
+| `AC-14` | `FR-03` | Happy Path | Continue names the task and sets the desktop session title | `Draft` |
+| `AC-15` | `FR-04` | Happy Path | Both skills are available in the terminal and in the desktop app from one plugin | `Draft` |
+| `AC-16` | `FR-06` | Happy Path | The README says when to move on and what the summary holds and leaves out | `Draft` |
+| `AC-17` | `FR-01` | Edge Case | A long session kept warm with no packet can hand off to a fork of the morning base | `Draft` |
+| `AC-18` | `FR-01` | Happy Path | The done option removes only the named hand-off of the project | `Draft` |
+| `AC-19` | `FR-02` | Happy Path | The hand-off reply says where the summary is and when it is removed | `Draft` |
+| `AC-20` | `FR-03` | Happy Path | Continue removes the hand-off after reading it | `Draft` |
+| `AC-21` | `FR-03` | Error Handling | Continue keeps the hand-off when it cannot read it | `Draft` |
 
 ---
 
@@ -63,10 +72,10 @@ last_updated: 2026-12-12
 - **WHEN:** a session runs `faber-cache handoff --latest --project .`
 - **THEN:** it exits with an error that there is no hand-off for the project and prints no path
 
-#### Scenario AC-05: Hand-off files older than 7 days are removed when a new path is written
-- **GIVEN:** hand-off files for the project written 8 days and 2 days ago
-- **WHEN:** a session runs `faber-cache handoff --project .`
-- **THEN:** the 8-day-old file is gone and the 2-day-old file is kept
+#### Scenario AC-05: Hand-off files older than 7 days are removed by the next hand-off, base or open command
+- **GIVEN:** hand-off files written 8 days and 2 days ago, for this project and for another project
+- **WHEN:** any one of `faber-cache handoff --latest --project .`, `faber-cache desktop-base --project .` or `faber-cache open --print --project .` runs
+- **THEN:** both 8-day-old files are gone and both 2-day-old files are kept
 
 #### Scenario AC-06: The hand-off command works in a terminal session with no desktop base
 - **GIVEN:** no desktop base for the project, and a session started by `faber-cache open`
@@ -106,3 +115,48 @@ last_updated: 2026-12-12
 - **GIVEN:** a `faber-cache open` session that worked on a task
 - **WHEN:** the developer runs `/faber-handoff`, then `/clear`, then `/faber-continue`
 - **THEN:** the summary follows the rules of `AC-11`, and the first request after `/clear` reads at least 90% of the packet's tokens above a matched control
+
+#### Scenario AC-13: The id option gives the named hand-off
+- **GIVEN:** a project with two hand-off files written at 10:00 and 11:00
+- **WHEN:** the developer runs the hand-off command with the id of the 10:00 file
+- **THEN:** the path of the 10:00 file is printed and both files stay
+
+#### Scenario AC-14: Continue names the task and sets the desktop session title
+- **GIVEN:** a hand-off whose summary names the task "fix keep-warm lapse" and its first open step
+- **WHEN:** the developer runs `/faber-continue` as the first message of a new fork of the base in the desktop app
+- **THEN:** the reply names that task and its first open step in one line, and the session's title becomes "fix keep-warm lapse (cont.)"; in a terminal session the same reply is given and no title is set
+
+#### Scenario AC-15: Both skills are available in the terminal and in the desktop app from one plugin
+- **GIVEN:** the FaberSEP Cache Claude plugin is installed
+- **WHEN:** the developer lists the plugin's skills in a terminal session and in a desktop session
+- **THEN:** `faber-handoff` and `faber-continue` are listed in both, and the plugin's description says it serves both surfaces
+
+#### Scenario AC-16: The README says when to move on and what the summary holds and leaves out
+- **GIVEN:** the released README
+- **WHEN:** a reader looks for moving to a new session
+- **THEN:** it says a new task always moves on, the same task at about 150K and no later than 200K, lists what the summary holds and leaves out, and says for each surface what `/compact` does, marked as not yet measured until research gates `R-02` and `R-03` answer
+
+#### Scenario AC-17: A long session kept warm with no packet can hand off to a fork of the morning base
+- **GIVEN:** a desktop session kept warm with no packet and a morning base of the same project on the same model
+- **WHEN:** the developer runs `/faber-handoff` in it
+- **THEN:** the summary file is written, and the reply says to fork the morning base, not this session, and run `/faber-continue` there; with no morning base on that model it says to start one first
+
+#### Scenario AC-18: The done option removes only the named hand-off of the project
+- **GIVEN:** a project with two hand-off files written at 10:00 and 11:00, and a file in another project's folder
+- **WHEN:** a session runs `faber-cache handoff --done` with the id of the 10:00 file, and then with the path of the other project's file
+- **THEN:** the 10:00 file is gone and the 11:00 file stays; the second call exits with an error and the other project's file stays
+
+#### Scenario AC-19: The hand-off reply says where the summary is and when it is removed
+- **GIVEN:** a fork of a desktop base that worked on a task
+- **WHEN:** the developer runs `/faber-handoff`
+- **THEN:** the reply names the summary file's path, says `/faber-continue` reads it and then removes it, says an unused summary is removed after 7 days, and gives the next step
+
+#### Scenario AC-20: Continue removes the hand-off after reading it
+- **GIVEN:** one hand-off file for the project
+- **WHEN:** the developer runs `/faber-continue` in a new session and the file is read
+- **THEN:** the reply names the task, the file is gone afterwards, and a second `faber-cache handoff --latest --project .` says there is no hand-off
+
+#### Scenario AC-21: Continue keeps the hand-off when it cannot read it
+- **GIVEN:** a hand-off file the session cannot read (for example its permission is removed)
+- **WHEN:** the developer runs `/faber-continue`
+- **THEN:** the skill reports the read error and the file is still there
