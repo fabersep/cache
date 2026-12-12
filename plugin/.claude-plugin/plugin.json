@@ -1,7 +1,7 @@
 {
   "name": "faber-cache-desktop",
   "version": "0.1.0",
-  "description": "Claude desktop morning base plugin for FaberSEP Cache (faber-base skill).",
+  "description": "Claude desktop morning base plugin for FaberSEP Cache (faber-cache-base skill).",
   "author": {
     "name": "FaberSEP"
   },

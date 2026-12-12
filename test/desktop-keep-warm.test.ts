@@ -20,7 +20,7 @@ import {
 import { setup } from './helpers.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
-const SKILL_FILE = path.join(REPO_ROOT, 'plugin', 'skills', 'faber-base', 'SKILL.md');
+const SKILL_FILE = path.join(REPO_ROOT, 'plugin', 'skills', 'faber-cache-base', 'SKILL.md');
 const HOOKS_FILE = path.join(REPO_ROOT, 'plugin', 'hooks', 'hooks.json');
 
 function makeFakeHoldFactory() {

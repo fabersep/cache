@@ -5,7 +5,7 @@
     {
       "name": "faber-cache-desktop",
       "source": "./plugin",
-      "description": "Claude desktop morning base for FaberSEP Cache: the faber-base skill, keep-warm, and a status band."
+      "description": "Claude desktop morning base for FaberSEP Cache: the faber-cache-base skill, keep-warm, and a status band."
     }
   ]
 }

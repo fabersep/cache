@@ -14,26 +14,26 @@ import { setup } from './helpers.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const PLUGIN_DIR = path.join(REPO_ROOT, 'plugin');
-const SKILL_FILE = path.join(PLUGIN_DIR, 'skills', 'faber-base', 'SKILL.md');
+const SKILL_FILE = path.join(PLUGIN_DIR, 'skills', 'faber-cache-base', 'SKILL.md');
 const MANIFEST_FILE = path.join(PLUGIN_DIR, '.claude-plugin', 'plugin.json');
 
 // Group A: Plugin (FR-01)
 
-test('06 AC-01: installing the plugin gives the faber-base skill', () => {
+test('06 AC-01: installing the plugin gives the faber-cache-base skill', () => {
   assert.ok(fs.existsSync(MANIFEST_FILE), 'plugin manifest must exist');
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_FILE, 'utf8')) as Record<string, unknown>;
   assert.equal(manifest.name, 'faber-cache-desktop');
   assert.equal(typeof manifest.version, 'string');
 
-  assert.ok(fs.existsSync(SKILL_FILE), 'faber-base SKILL.md must exist');
+  assert.ok(fs.existsSync(SKILL_FILE), 'faber-cache-base SKILL.md must exist');
   const skill = fs.readFileSync(SKILL_FILE, 'utf8');
-  assert.match(skill, /^---\n[\s\S]*name:\s*faber-base[\s\S]*---/);
+  assert.match(skill, /^---\n[\s\S]*name:\s*faber-cache-base[\s\S]*---/);
 
   // Simulate installing the plugin into a user plugins directory and check availability.
   const e = setup();
   const installedDir = path.join(path.dirname(e.home), 'plugins', 'faber-cache-desktop');
   fs.cpSync(PLUGIN_DIR, installedDir, { recursive: true });
-  assert.ok(fs.existsSync(path.join(installedDir, 'skills', 'faber-base', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(installedDir, 'skills', 'faber-cache-base', 'SKILL.md')));
 });
 
 test('06 AC-02: the skill without faber-cache names the install command and records nothing', () => {
@@ -59,7 +59,7 @@ test('06 AC-31: removing the plugin keeps the records', () => {
   const e = setup();
   const installedDir = path.join(path.dirname(e.home), 'plugins', 'faber-cache-desktop');
   fs.cpSync(PLUGIN_DIR, installedDir, { recursive: true });
-  const installedSkill = path.join(installedDir, 'skills', 'faber-base', 'SKILL.md');
+  const installedSkill = path.join(installedDir, 'skills', 'faber-cache-base', 'SKILL.md');
   assert.ok(fs.existsSync(installedSkill));
 
   const res = startDesktopBase(e.home, e.ctx().config, {

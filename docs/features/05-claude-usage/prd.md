@@ -2,8 +2,8 @@
 id: feature.claude-usage.prd
 type: prd
 feature: claude-usage
-status: approved
-last_updated: 2026-12-11
+status: in_review
+last_updated: 2026-12-12
 ---
 
 # Claude Code Usage and Integration — Product Requirements Document (PRD)
@@ -50,7 +50,7 @@ Measured on 2026-12-09 (findings ledger): every fresh Claude Code session writes
 - **NG-03:** no persistent change to the developer's settings files for the system-prompt route; the exclusion of auto-loaded files applies to the sessions this tool starts only.
 - **NG-04:** no desktop app route in this feature; the desktop base, its keep-warm and the status line are feature 06. This feature never starts or forks a desktop app session.
 - **NG-05:** no background timer or daemon of this tool's own; the only keep-warm is feature 06's job inside a desktop base, with a stop time the developer chose.
-- **NG-06:** the product never reads the desktop app's or Claude Code's internal files (session files included); its numbers come only from Claude Code's documented outputs, this tool's commands and the optional desktop line. Manual measurements for the release gate may read session files; that is the measurer's work, not the product's.
+- **NG-06:** the product never reads the desktop app's or Claude Code's internal files, and never reads message content (prompts, replies, file contents, tool output) from any file. One exception (owner, 2026-12-12, feature 07 `OQ-02`): for sessions this tool recorded (a desktop base or a known fork), it reads only token counts, session IDs, request identities, request times and model names from the session transcript whose path the plugin's `Stop` hook input documents (feature 06 `FR-05.4`, feature 07 `FR-03`); an unreadable file gives `unknown`. Its other numbers come only from Claude Code's documented outputs, this tool's commands and the optional desktop line. Manual measurements for the release gate may read session files; that is the measurer's work, not the product's.
 
 ---
 
@@ -128,7 +128,7 @@ flowchart TD
     C --> D{"Several tasks at once?"}
     D -->|No| E["Session writes the packet once an hour; later sessions read it"]
     D -->|Yes| G["One warm-up request, then all tasks read it"]
-    B -->|Desktop app| H["Feature 06: faber-base skill, forks, keep-warm"]
+    B -->|Desktop app| H["Feature 06: faber-cache-base skill, forks, keep-warm"]
     E --> K["faber-cache status: runs, likely warm until, cost"]
     G --> K
     H --> K
@@ -195,3 +195,5 @@ Benchmark input:
 | 2026-12-10 | waiver | FR-06.1, §8.1, AC-52, AC-60, AC-63, AC-64, AC-65 (round 5 fixes the reviewer did not see) | — | — | owner: no further review round needed for these items | private |
 | 2026-12-11 | waiver | whole spec | — | — | owner: the 2026-12-09 review (5 rounds, cap) is enough; no new review round | private |
 | 2026-12-11 | approval | whole spec | — | — | approved by the owner, with the recommended answer to `OQ-04` | private |
+| 2026-12-12 | discussion | NG-06 (transcript token counts exception) | claude-opus-5-5 | gpt-6.2-sol | budget | private |
+| 2026-12-12 | discussion | NG-06 (transcript token counts exception) | claude-opus-5-5 | gemini-4-neon-medium | done | private |

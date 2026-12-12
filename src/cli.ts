@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
-import { DesktopBaseRegistry, resolveDesktopBaseId, startDesktopBase } from './desktop-base.js';
+import { DesktopBaseRegistry, recordSessionUsage, resolveDesktopBaseId, startDesktopBase } from './desktop-base.js';
 import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError } from './desktop-watcher.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
@@ -26,7 +26,7 @@ Usage (--project defaults to the current folder):
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
   faber-cache open [--project <dir>] [--route system-prompt|fork] [--engine e] [--model m] [--print]
   faber-cache desktop-base [--project <dir>] [--model m] [--json]
-  faber-cache desktop-keep-warm-plan [--base <id>] --until <HH:MM|ISO|no> [--json]
+  faber-cache desktop-keep-warm-plan [--base <id>] --until <HH:MM|ISO|default|no> [--json]
   faber-cache desktop-watch [--base <id>] [--until <ISO>]
   faber-cache desktop-watcher-error [--base <id>] --code <n>
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
@@ -244,7 +244,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'desktop-keep-warm-plan': {
-      if (!values.until) throw new CacheError('--until <HH:MM|ISO|no> is required');
+      if (!values.until) throw new CacheError('--until <HH:MM|ISO|default|no> is required');
       const plan = planDesktopKeepWarm(ctx.home, {
         baseId: resolveDesktopBaseId(ctx.home, values.base),
         until: values.until,
@@ -295,6 +295,27 @@ async function main(argv: string[]): Promise<number> {
         }
       }
       new DesktopBaseRegistry(ctx.home).recordPromptActivity({ sessionId, prompt, now: ctx.now() });
+      return 0;
+    }
+    case 'desktop-hook-stop': {
+      let raw = '';
+      if (!process.stdin.isTTY) {
+        for await (const chunk of process.stdin) raw += String(chunk);
+      }
+      let sessionId: string | null = process.env.CLAUDE_CODE_SESSION_ID?.trim() || null;
+      let transcriptPath: string | null = null;
+      if (raw.trim()) {
+        try {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          if (typeof parsed.session_id === 'string' && parsed.session_id.trim()) sessionId = parsed.session_id.trim();
+          if (typeof parsed.transcript_path === 'string' && parsed.transcript_path.trim()) {
+            transcriptPath = parsed.transcript_path.trim();
+          }
+        } catch {
+          // Ignore malformed hook input; never block the session.
+        }
+      }
+      recordSessionUsage(ctx.home, { sessionId, transcriptPath, now: ctx.now() });
       return 0;
     }
     case 'warm': {

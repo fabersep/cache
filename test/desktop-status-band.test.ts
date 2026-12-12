@@ -116,10 +116,11 @@ test('06 AC-17: the band shows likely warm after a ping with no later request', 
   const event = { surface: 'desktop', props: { hasSurvey: false } };
   const text = bandText(await h.abovePromptHandler!(host, event, async () => undefined));
 
-  assert.match(text, /likely warm \(50m left, not confirmed\)/);
-  assert.match(text, /pings: 2/);
-  assert.ok(text.includes(`keep-warm until ${localHHMM('2026-12-11T18:00:00.000Z')}`), text);
-  assert.doesNotMatch(text, /read share/i, 'read share must be omitted when no request usage was reported');
+  assert.ok(text.startsWith('faber-cache base'), text);
+  assert.ok(text.includes(`warm until ~${localHHMM(new Date(tenMinAgo + 60 * 60_000).toISOString())}`), text);
+  assert.ok(text.includes(`keep-warm until ${localHHMM('2026-12-11T18:00:00.000Z')} (2 pings)`), text);
+  assert.match(text, /0 forks/);
+  assert.doesNotMatch(text, /this session:/, 'totals are omitted until the Stop hook recorded them');
 
   // A survey holds the band: the mod yields to it.
   let yielded = false;
@@ -135,11 +136,10 @@ test('06 AC-17: the band shows likely warm after a ping with no later request', 
   assert.deepEqual(seen, ['/home/dev/.faber/cache/desktop-bases.json']);
 });
 
-test('06 AC-18: the band in a fork past the likely-warm time shows unknown', async () => {
+test('06 AC-18: the band in a fork past the likely-warm time warns, and shows no pings', async () => {
   const mod = await loadMod();
   const e = setup();
   const now = Date.parse('2026-12-11T14:00:00.000Z');
-  const eightyMinAgo = now - 80 * 60_000;
   const ninetyMinAgo = now - 90 * 60_000;
 
   const res = startDesktopBase(e.home, e.ctx().config, {
@@ -156,29 +156,67 @@ test('06 AC-18: the band in a fork past the likely-warm time shows unknown', asy
     now: ninetyMinAgo,
   });
   reg.update(res.base.id, (b) => {
-    b.keepWarm = {
-      ...b.keepWarm!,
-      enabled: true,
-      until: '2026-12-11T18:00:00.000Z',
-      state: 'running',
-      pings: 3,
-      lastPingAt: new Date(eightyMinAgo).toISOString(),
+    b.keepWarm = { ...b.keepWarm!, enabled: true, until: '2026-12-11T18:00:00.000Z', state: 'running', pings: 3 };
+    b.sessionUsage = {
+      'sess-fork-18': {
+        firstRead: 65139,
+        read: 1828083,
+        write: 53750,
+        input: 44,
+        output: 900,
+        requests: 20,
+        lastRequestAt: new Date(ninetyMinAgo).toISOString(),
+        updatedAt: new Date(ninetyMinAgo).toISOString(),
+      },
     };
   });
 
   const host = fakeHost(async (p: string) => fs.readFileSync(p, 'utf8'), { id: 'sess-fork-18', cwd: e.project });
-  const text = await mod.renderStatusBand(
-    host,
-    { lastRequestAt: new Date(ninetyMinAgo).toISOString() },
-    { recordsPath: reg.file, now: () => now },
-  );
+  const h = makeHarness(mod, { recordsPath: reg.file, now: () => now });
+  const tree = (await h.abovePromptHandler!(host, { surface: 'desktop', props: {} }, async () => undefined)) as {
+    props?: Record<string, unknown>;
+  };
+  const text = bandText(tree);
 
-  assert.ok(text.includes(`faber-cache: unknown | pings: 3 | keep-warm until ${localHHMM('2026-12-11T18:00:00.000Z')}`), text);
-  assert.doesNotMatch(text, /likely warm/i);
-  assert.doesNotMatch(text, /expired/i);
+  assert.ok(text.startsWith('\u26a0 faber-cache fork'), text);
+  assert.match(text, /start: 65\.1K from cache/);
+  assert.match(text, /this session: 1\.83M read, 53\.8K written, 44 uncached/);
+  assert.ok(text.includes(`cache likely expired at ${localHHMM(new Date(ninetyMinAgo + 60 * 60_000).toISOString())}`), text);
+  assert.equal(tree.props?.color, 'yellow', 'an expired band draws in the warning color');
+  assert.doesNotMatch(text, /ping/i, 'a fork shows no pings');
+  assert.doesNotMatch(text, /keep-warm/i);
+
+  // A fresh fork: no warning, dim, and the end time is a clock time.
+  const fresh = await mod.renderStatusBand(host, {}, { recordsPath: reg.file, now: () => ninetyMinAgo + 5 * 60_000 });
+  assert.ok(fresh.startsWith('faber-cache fork'), fresh);
+  assert.ok(fresh.includes(`warm until ~${localHHMM(new Date(ninetyMinAgo + 60 * 60_000).toISOString())}`), fresh);
 });
 
-test('06 AC-42: the band without readable records shows only the session own numbers', async () => {
+test('06 AC-46: the band stays empty in a session that is neither the base nor a known fork', async () => {
+  const mod = await loadMod();
+  const e = setup();
+  const now = Date.parse('2026-12-11T10:00:00.000Z');
+  startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-46',
+    hostSessionId: 'local_sess-base-46',
+    now,
+  });
+  const reg = new DesktopBaseRegistry(e.home);
+  // Same project, opened without Fork.
+  const host = fakeHost(async (p: string) => fs.readFileSync(p, 'utf8'), { id: 'sess-new-46', cwd: e.project });
+  const h = makeHarness(mod, { recordsPath: reg.file, now: () => now });
+  let yielded = false;
+  await h.abovePromptHandler!(host, { surface: 'desktop', props: {} }, async () => {
+    yielded = true;
+    return undefined;
+  });
+  assert.equal(yielded, true, 'the mod draws nothing and yields');
+  assert.equal(await mod.renderStatusBand(host, {}, { recordsPath: reg.file, now: () => now }), '');
+});
+
+test('06 AC-42: the band without readable records draws nothing', async () => {
   const mod = await loadMod();
   const now = Date.parse('2026-12-11T12:00:00.000Z');
 
@@ -214,13 +252,12 @@ test('06 AC-42: the band without readable records shows only the session own num
   assert.deepEqual(chunks, [{ chunk: 1 }]);
   assert.equal(step.value, stepResult);
 
-  const text = bandText(await h.abovePromptHandler!(host, { surface: 'desktop', props: {} }, async () => undefined));
-
-  assert.match(text, /records not available/i);
-  assert.match(text, /60000 read, 1000 written \(98% read share\)/);
-  assert.doesNotMatch(text, /likely warm/i);
-  assert.doesNotMatch(text, /pings:/i);
-  assert.doesNotMatch(text, /keep-warm until/i);
+  let yielded = false;
+  await h.abovePromptHandler!(host, { surface: 'desktop', props: {} }, async () => {
+    yielded = true;
+    return undefined;
+  });
+  assert.equal(yielded, true, 'without records the session cannot be told to be a base or fork, so nothing is drawn');
 
   // Verify statusLine setting is never configured or used in the plugin (FR-05.4).
   const modSource = fs.readFileSync(MOD_PATH, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');

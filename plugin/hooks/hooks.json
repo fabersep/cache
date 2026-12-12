@@ -1,5 +1,7 @@
 {
-  "modules": ["./status-band.mjs"],
+  "modules": [
+    "./status-band.mjs"
+  ],
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -7,6 +9,16 @@
           {
             "type": "command",
             "command": "faber-cache desktop-hook-prompt"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "faber-cache desktop-hook-stop"
           }
         ]
       }
