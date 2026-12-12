@@ -16,11 +16,11 @@ last_updated: 2026-12-12
 
 | Capability | Target Release | Priority | Primary User / Caller | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Health signals (terminal and desktop)** | `v0.6` | `P0 (Must Have)` | Developer with many agents | `Planned` |
-| **Health warning where the developer looks** | `v0.6` | `P0 (Must Have)` | Developer with many agents | `Planned` |
-| **`faber-cache report`** | `v0.6` | `P0 (Must Have)` | Developer, maintainer | `Planned` |
-| **Windows in automated tests** | `v0.6` | `P1 (Should Have)` | Maintainer | `Planned` |
-| **Windows tester checklist** | `v0.6` | `P1 (Should Have)` | Tester on Windows | `Planned` |
+| **Health signals (terminal and desktop)** | `v0.6` | `P0 (Must Have)` | Developer with many agents | `Built` |
+| **Health warning where the developer looks** | `v0.6` | `P0 (Must Have)` | Developer with many agents | `Built` |
+| **`faber-cache report`** | `v0.6` | `P0 (Must Have)` | Developer, maintainer | `Built` |
+| **Windows in automated tests** | `v0.6` | `P1 (Should Have)` | Maintainer | `Built` (first Windows CI run pending) |
+| **Windows tester checklist** | `v0.6` | `P1 (Should Have)` | Tester on Windows | `Built` |
 
 ---
 
@@ -143,7 +143,7 @@ flowchart TD
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
 | **R-01** | Does the desktop status band's documented input report the last request's usage (cache read, write, input), and can the band or the plugin's hook write a record to the cache home? | `FR-04.1` | `Answered` by feature 06 `FR-05.4` (built 2026-12-12): the `Stop` hook writes each recorded session's counts to the cache home; the band only displays |
-| **R-02** | Where can the desktop plugin learn the Claude Code version running a session, without reading internal files (hook input, environment, a command)? | `FR-04.2` | `Open` |
+| **R-02** | Where can the desktop plugin learn the Claude Code version running a session, without reading internal files (hook input, environment, a command)? | `FR-04.2` | `Partly answered` (2026-12-12): the desktop app passes `CLAUDE_CODE_DESKTOP_APP_VERSION` to the commands a session runs (seen in a session's command environment), and its bundled Claude Code updates with it; `FR-04.2` compares that value. Whether hook commands get it too is checked by the first app update after this build; without it no state is set |
 | **R-03** | Can `faber-cache` and the plugin hook run under the desktop app on Windows (command lookup, environment variables naming the session), and does the session file folder name match the rule used on macOS? | `FR-07` | `Open`; answered by the first Windows tester run |
 | **GAP-01** | A changed fork note cannot be detected per prompt (`FR-04.5`); only the daily fork count hints at it | `FR-04.5` | Accepted limit |
 | **OQ-01** | Which repository receives issues: `fabersep/cache` only, or the desktop plugin's issues there too? Recommended: `fabersep/cache` for both, with a label for the surface | `FR-06.4` | `Closed` (owner, 2026-12-12): accepted as recommended |
