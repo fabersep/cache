@@ -48,26 +48,26 @@ Restart the Claude desktop app after installing the plugin. There is no account,
 
 ## In the Claude desktop app
 
-1. **Morning:** open a new session in your project and run `/faber-cache-base 18:00`. It loads your project files and keeps the base warm until 18:00.
-2. **Every task:** use the app's **Fork** action on the base. The fork starts knowing your project, read from cache.
-3. **A long task:** at about 150K tokens of context run `/faber-handoff`, fork the base again and start with `/faber-continue`.
-4. **Evening:** `faber-cache stats --today` shows what the day cost and saved.
+1. **Morning:** open a new session in your project and run `/faber-cache-base 18:00`. It loads your project files into this **base** session and keeps it warm until 18:00.
+2. **Every task:** use the app's **Fork** action on the base. The fork starts already knowing your project, read from cache.
 
-Keep forks on the base's model: another model writes the whole base again. A session opened without **Fork** does not use the base. [Desktop guide](docs/guide.md#claude-desktop-app-code-tab)
+That is all. Keep forks on the base's model (another model writes the whole base again); a session opened without **Fork** does not use the base. `faber-cache stats --today` shows what the day cost and saved. [Desktop guide](docs/guide.md#claude-desktop-app-code-tab)
 
 ## In the terminal
 
 ```bash
 cd my-project
-faber-cache open                    # an interactive session that starts from the warm base
-faber-cache run --tasks tasks.txt   # one headless fork per task, four at a time
+faber-cache open
 ```
 
-- `open` builds the base if there is none from the last hour; every later `open` that hour starts cheap.
-- `run` suits reviews, checks and test prompts. Tasks are read-only unless you pass `--profile card`.
-- Any Claude Code session can hand work to forks through the MCP server: `claude mcp add faber-cache -- faber-cache mcp`.
+- `open` starts a normal Claude Code session with your project files already in it. Open one whenever you start something new.
+- The first `open` of the hour writes the project files to cache; every new `open` within the hour reads them and starts the hour again. There is nothing to keep warm.
 
-[Terminal guide](docs/guide.md#terminal)
+[Terminal guide](docs/guide.md#terminal), including `faber-cache run` for several headless tasks at once and the MCP server.
+
+## Long tasks (optional)
+
+Every request sends the whole conversation again, so a session gets dearer as it grows. When **one task** keeps going and its session has grown about **100K tokens past its start** (about 150K for a typical project; the status band tells you), run `/faber-handoff`, open a new fork (or `/clear` in the terminal) and start with `/faber-continue`. A new task simply goes in a new fork. [Why 100K](docs/how-it-works.md#long-tasks-optional)
 
 ## Everyday commands
 
@@ -90,6 +90,7 @@ faber-cache run --tasks tasks.txt   # one headless fork per task, four at a time
 
 ## Learn more
 
+- **[How it works](docs/how-it-works.md):** what the base, a fork, keep-warm and `open` do, simply and then in detail.
 - **[What it saves](docs/savings.md):** the cost model, one real working day, short forks against one long session, and when it does not pay.
 - **[User guide](docs/guide.md):** the desktop app and the terminal step by step, every command, models, hand-off, stats, files.
 - **[How it is built](docs/architecture.md)**, **[product and specs](docs/master-prd.md)**, **[measurements](docs/research/README.md)**, **[changelog](CHANGELOG.md)**.

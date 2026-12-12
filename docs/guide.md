@@ -34,7 +34,7 @@ Restart the desktop app. The plugin adds the skills below, two hooks that track 
 
 **During the day**
 
-- When a fork reaches about 150K tokens of context and the same task goes on, run `/faber-handoff`, fork the base again and start with `/faber-continue` ([why 150K](#how-long-to-keep-one-session)). A new task always goes in a new fork.
+- Optional, for long tasks: when a fork has grown about 100K tokens past the base (about 150K for a 50K base) and the same task goes on, run `/faber-handoff`, fork the base again and start with `/faber-continue` ([why](#how-long-to-keep-one-session)). A new task always goes in a new fork.
 - The status band in the base and in each fork shows whether the base is likely warm, keep-warm, the fork count and, in a fork, the context size.
 - A long break in a long session that is not a base: `/faber-cache-keep-warm 18:00` keeps it warm with no packet.
 - Something looks wrong: `/faber-cache-report` writes a redacted report and opens an issue only if you say yes.
@@ -61,9 +61,12 @@ cd my-project
 faber-cache open
 ```
 
-`open` builds the base if there is none from the last hour, then starts a normal interactive Claude Code session in your terminal, forked from it. The session starts already knowing your project files, with your own settings, hooks, skills and MCP servers. Measured: the first request of an interactive fork read 100% of the base from cache (research §1d).
+`open` starts a normal interactive Claude Code session in your terminal with your project files added to its system prompt, with your own settings, hooks, skills and MCP servers. The files Claude Code would load by itself are left out for that session, so nothing is sent twice.
 
-What it saves: a session that would otherwise load 34K tokens of project files pays for them at a twentieth of the price (a cache read at 0.1x instead of a cache write at 2x). The first `open` in an hour pays for the base. Every later one that hour is cheap.
+- **The first `open` of the hour writes the project files to cache. Every new `open` within the hour reads them** (measured: a second interactive session read 36,344 tokens from cache) and starts the hour again.
+- **There is nothing to keep warm and no base to manage.** After an hour with no new session, the next `open` writes the files once more.
+- Open a new session whenever you start something new; for one long task, see [How long to keep one session](#how-long-to-keep-one-session).
+- `open --route fork` keeps the older way: a headless base, and an interactive fork of it.
 
 #### Choosing the model
 
@@ -89,25 +92,39 @@ Two things to know:
 - It runs in a terminal. A session started with the **+** button in the Claude desktop app is a fresh session and does not start from the base.
 - It uses Claude Code's own system prompt, so it needs `"excludeDynamicSystemPromptSections": true` in `~/.claude/settings.json`. Without it the folder, date and git status sit at the top of the prompt and no fork can match the base. `faber-cache doctor` tells you whether it is on.
 
-### 2. Run a task list from one base
+### 2. Run headless tasks (several at once)
 
-The best case: many tasks on the same project, each starting from the same context.
+For work you do not need to watch: reviews, checks, questions, test prompts. Each task is a headless Claude Code run with your project files in its system prompt; it works until the task is done and prints the answer.
+
+One task:
+
+```bash
+faber-cache run "Summarize the open questions in the PRD"
+```
+
+Several tasks: put one per line in a file and pass it with `--tasks`.
+
+```text
+Check that every acceptance criterion in docs/features/01 has a test
+List the TODO comments in src/ with their files
+In one sentence, what does the registry hold?
+```
 
 ```bash
 faber-cache run --tasks tasks.txt
 ```
 
-`tasks.txt` has one task per line. A task can span several lines if you separate tasks with a line of `---`, and a JSON array of strings also works. FaberSEP Cache builds one base, forks it for every task (four at a time) and prints each reply:
+A task can span several lines if you separate tasks with a line of `---`, and a JSON array of strings also works. With several tasks FaberSEP Cache sends one short warm-up first, so the project files are in cache, then runs the tasks four at a time and prints each reply:
 
 ```
 ### In one sentence, what does the registry hold?
 The registry (`registry.json`) holds, for each base key, the base and warm session IDs, ...
-faber-cache: with-base, fixed/read-only, first request 11947 read, 998 written, read share 94.8%
+faber-cache: system-prompt/read-only, first request 34854 read, 998 written
 ```
 
-"11947 read" means 11,947 tokens came from cache at a tenth of the price. "998 written" is the task's own new text.
+"34854 read" means 34,854 tokens came from cache (0.05x the input price on Opus 5.5 and Sonnet 5.5, 0.1x on other models). "998 written" is the task's own new text.
 
-Each task is one headless Claude Code run (`claude -p`). It works until the task is done, using as many turns and tool calls as it needs, prints the answer and exits. A single task works the same way: `faber-cache run "Summarize the open questions in the PRD"`.
+Each task uses as many turns and tool calls as it needs, then exits.
 
 Tasks are **read-only** by default (`Read`, `Glob`, `Grep`): good for reviews, questions, checks and test prompts. For tasks that change files, use the `card` profile (`--profile card`: adds `Edit`, `Write` and `Bash`). Set `limits.parallel` to `1` in the config so two tasks never edit the same checkout at once.
 
@@ -222,7 +239,7 @@ Every request reads the whole session from cache, so a long session gets a littl
 - **Leave the base's files out of the summary.** The new fork already holds everything the base loaded (master PRD, architecture) and everything the app loads by itself (`CLAUDE.md`, `AGENTS.md`, the memory index), and reads them from cache. A summary that repeats them pays for them again. It should hold only the task: the goal, the decisions and why, what is done and where, the open steps, and facts found on the way that are in no file. Name a file by its path; do not paste it.
 - **Keep the summary short.** Moving on costs mostly the summary (written as output, then written into the new fork), so a 2K to 3K summary beats a long one.
 
-These numbers come from a cost model with a 50K base on Opus 5.5 prices, not from a benchmark ([details](research/2026-12-12-session-length.md)).
+These numbers are for a 50K base on Opus 5.5 prices, from a cost model, not a benchmark ([details](research/2026-12-12-session-length.md)). **The point moves with the base:** it is about 100K past where the session started, so with a 100K start move on around 200K. The status band warns at 150K by default; set `handoffWarnAt` in `~/.faber/cache/desktop-plugin.json` to your base size plus 100K.
 
 ### Moving on, in the terminal and in the desktop app
 
