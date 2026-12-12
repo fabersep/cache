@@ -163,6 +163,15 @@ The saving shown is a floor. It prices the cached context as if a fresh session 
 
 If a run reads less than expected, `faber-cache doctor` says why (a changed tool set, model or Claude Code version, for example).
 
+## When something looks wrong
+
+FaberSEP Cache watches the signals it has and says so when a cache it believed warm was not read:
+
+- **Terminal:** a run whose first request reads much less than the key's earlier runs (at least half the packet less) marks the key **broken**; a Claude Code update marks it **likely dropped**. `run` prints one warning line on standard error, `--json` gains a `health` field, and `status` shows the state in place of "likely warm until".
+- **Desktop app:** a fork whose first request writes the whole packet again inside the base's likely-warm time marks the base **broken**; an app update marks it **likely dropped**; a changed packet shows as **stale**. The status band shows it, with a keep-warm failure too.
+
+Every warning ends with `Report it: faber-cache report`. That command writes a redacted report (no project names or paths, no prompts or file contents, no e-mail or user names, secrets replaced), shows it in full, and opens a GitHub issue only if you answer yes (through `gh`, or a prefilled link). `faber-cache report --print` only writes and prints it. In the desktop app, `/faber-cache-report` does the same. Nothing is ever sent on its own.
+
 ## When it does not help
 
 - **One task, once.** Building the base costs about one normal run, so a single task costs a little more (10 to 60% more in our runs). From the second task in the same hour it is cheaper.
@@ -218,7 +227,7 @@ Details: [architecture](docs/architecture.md), [spec](docs/features/01-shared-ba
 
 ## Files
 
-Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `registry.json`, `locks/`, `records/`. Nothing is written inside your project, and engine sessions are never deleted.
+Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `registry.json`, `locks/`, `records/`, `health.json`, `errors.jsonl` and `reports/`. Nothing is written inside your project, and engine sessions are never deleted.
 
 ## Status
 

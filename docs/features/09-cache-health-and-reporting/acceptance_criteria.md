@@ -2,7 +2,7 @@
 id: feature.cache-health-and-reporting.acceptance_criteria
 type: acceptance_criteria
 feature: cache-health-and-reporting
-status: draft
+status: approved
 last_updated: 2026-12-12
 ---
 
@@ -16,53 +16,53 @@ last_updated: 2026-12-12
 
 | Scenario ID | Requirement | Group | Summary | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `AC-01` | `FR-01.4` | Happy Path | A healthy entry shows "likely warm until" | `Pending` |
-| `AC-02` | `FR-01.4` | Error Handling | An entry not ok shows its state instead of "likely warm until" | `Pending` |
-| `AC-03` | `FR-01.3` | Happy Path | A new base or packet write clears the state | `Pending` |
-| `AC-04` | `FR-02.1` | Error Handling | Terminal: a run that lost the packet marks the key broken | `Pending` |
-| `AC-05` | `FR-02.1` | Edge Case | Terminal: the first run of a stretch is never flagged | `Pending` |
-| `AC-06` | `FR-02.1` | Edge Case | Terminal: a run after the lifetime is not flagged | `Pending` |
-| `AC-07` | `FR-02.2` | Error Handling | Terminal: a Claude Code update marks the key likely dropped | `Pending` |
-| `AC-08` | `FR-02.3` | Happy Path | Terminal: a run back at the reference read clears broken | `Pending` |
-| `AC-09` | `FR-02.4` | Edge Case | Terminal: an interactive session with no reported usage changes nothing | `Pending` |
-| `AC-10` | `FR-03.1` | Error Handling | Fork route: a flagged fork marks its base broken | `Pending` |
-| `AC-11` | `FR-03.2` | Error Handling | Fork route: unreadable session files mark the base unknown | `Pending` |
-| `AC-12` | `FR-03.2` | Edge Case | Fork route: an empty session folder is not a format problem | `Pending` |
-| `AC-13` | `FR-03.3` | Happy Path | `doctor` shows the session file format check | `Pending` |
-| `AC-14` | `FR-04.1` | Error Handling | Desktop: a fork whose first request rewrote the packet marks the base broken | `Pending` |
-| `AC-15` | `FR-04.1` | Edge Case | Desktop: a fork on another model is not flagged | `Pending` |
-| `AC-16` | `FR-04.1` | Edge Case | Desktop: no reported usage, no inference | `Pending` |
-| `AC-17` | `FR-04.2` | Error Handling | Desktop: an app update marks the base likely dropped | `Pending` |
-| `AC-18` | `FR-04.3` | Error Handling | Desktop: a changed packet shows as stale in the band | `Pending` |
-| `AC-19` | `FR-04.4` | Error Handling | Desktop: a keep-warm failure shows as a health warning | `Pending` |
-| `AC-20` | `FR-04.5` | Edge Case | Desktop: `doctor` shows the day's counted forks | `Pending` |
-| `AC-21` | `FR-05.1` | Error Handling | Terminal: the warning goes to standard error with the report line | `Pending` |
-| `AC-22` | `FR-05.1` | Edge Case | Terminal: JSON output keeps its shape and gains the state | `Pending` |
-| `AC-23` | `FR-05.2` | Error Handling | `status` ends with the report line when an entry is not ok | `Pending` |
-| `AC-24` | `FR-05.3` | Error Handling | Desktop band shows the state with the report line | `Pending` |
-| `AC-25` | `FR-05.4` | Error Handling | An unexpected error prints one line and is logged | `Pending` |
-| `AC-26` | `FR-05.4` | Error Handling | A failing hook does not block the prompt | `Pending` |
-| `AC-27` | `FR-05.5` | Edge Case | No warning reaches the model's context | `Pending` |
-| `AC-28` | `FR-06.1` | Happy Path | The report holds versions, platform, states, errors and records | `Pending` |
-| `AC-29` | `FR-06.2` | Error Handling | The report removes paths, names and e-mail addresses | `Pending` |
-| `AC-30` | `FR-06.2` | Error Handling | The report replaces a found secret with a marker | `Pending` |
-| `AC-31` | `FR-06.2` | Edge Case | The report holds no packet content or prompt | `Pending` |
-| `AC-32` | `FR-06.3` | Happy Path | Without a yes nothing is sent | `Pending` |
-| `AC-33` | `FR-06.4` | Happy Path | With a yes and `gh`, an issue is opened | `Pending` |
-| `AC-34` | `FR-06.4` | Edge Case | With a yes and no `gh`, a prefilled link is printed | `Pending` |
-| `AC-35` | `FR-06.5` | Happy Path | `report --print` asks nothing | `Pending` |
-| `AC-36` | `FR-06.1` | Edge Case | A report with nothing wrong still lists versions | `Pending` |
-| `AC-37` | `FR-06.5` | Happy Path | The desktop plugin can run the report | `Pending` |
-| `AC-38` | `FR-07.1` | Happy Path | Tests run on Windows for every pull request | `Pending` |
-| `AC-39` | `FR-07.2` | Happy Path | The skill's installation check works on Windows | `Pending` |
-| `AC-40` | `FR-07.3` | Edge Case | Keep-awake says it is not available on Windows | `Pending` |
-| `AC-41` | `FR-07.4` | Happy Path | The Windows checklist ends with a report | `Pending` |
-| `AC-42` | `FR-05.3` | Edge Case | The band shows health, expiry and context warnings once each, in order, and a fork keeps its own time | `Pending` |
-| `AC-43` | `FR-06.5` | Error Handling | The desktop report skill sends nothing without a yes to the shown report | `Pending` |
-| `AC-44` | `FR-06.2` | Happy Path | The report names the project only by a stable short hash and keeps no error message text | `Pending` |
-| `AC-45` | `FR-06.5` | Error Handling | When the secret scan cannot run, nothing is offered for sending on either surface | `Pending` |
-| `AC-46` | `FR-04.1` | Edge Case | A fork after the base's likely-warm time that writes the base again is not broken | `Pending` |
-| `AC-47` | `FR-04.1` | Error Handling | A fork inside the base's likely-warm time that writes the base again marks it broken | `Pending` |
+| `AC-01` | `FR-01.4` | Happy Path | A healthy entry shows "likely warm until" | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-02` | `FR-01.4` | Error Handling | An entry not ok shows its state instead of "likely warm until" | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-03` | `FR-01.3` | Happy Path | A new base or packet write clears the state | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-04` | `FR-02.1` | Error Handling | Terminal: a run that lost the packet marks the key broken | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-05` | `FR-02.1` | Edge Case | Terminal: the first run of a stretch is never flagged | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-06` | `FR-02.1` | Edge Case | Terminal: a run after the lifetime is not flagged | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-07` | `FR-02.2` | Error Handling | Terminal: a Claude Code update marks the key likely dropped | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-08` | `FR-02.3` | Happy Path | Terminal: a run back at the reference read clears broken | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-09` | `FR-02.4` | Edge Case | Terminal: an interactive session with no reported usage changes nothing | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-10` | `FR-03.1` | Error Handling | Fork route: a flagged fork marks its base broken | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-11` | `FR-03.2` | Error Handling | Fork route: unreadable session files mark the base unknown | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-12` | `FR-03.2` | Edge Case | Fork route: an empty session folder is not a format problem | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-13` | `FR-03.3` | Happy Path | `doctor` shows the session file format check | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-14` | `FR-04.1` | Error Handling | Desktop: a fork whose first request rewrote the packet marks the base broken | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-15` | `FR-04.1` | Edge Case | Desktop: a fork on another model is not flagged | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-16` | `FR-04.1` | Edge Case | Desktop: no reported usage, no inference | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-17` | `FR-04.2` | Error Handling | Desktop: an app update marks the base likely dropped | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-18` | `FR-04.3` | Error Handling | Desktop: a changed packet shows as stale in the band | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-19` | `FR-04.4` | Error Handling | Desktop: a keep-warm failure shows as a health warning | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-20` | `FR-04.5` | Edge Case | Desktop: `doctor` shows the day's counted forks | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-21` | `FR-05.1` | Error Handling | Terminal: the warning goes to standard error with the report line | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-22` | `FR-05.1` | Edge Case | Terminal: JSON output keeps its shape and gains the state | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-23` | `FR-05.2` | Error Handling | `status` ends with the report line when an entry is not ok | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-24` | `FR-05.3` | Error Handling | Desktop band shows the state with the report line | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-25` | `FR-05.4` | Error Handling | An unexpected error prints one line and is logged | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-26` | `FR-05.4` | Error Handling | A failing hook does not block the prompt | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-27` | `FR-05.5` | Edge Case | No warning reaches the model's context | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-28` | `FR-06.1` | Happy Path | The report holds versions, platform, states, errors and records | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-29` | `FR-06.2` | Error Handling | The report removes paths, names and e-mail addresses | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-30` | `FR-06.2` | Error Handling | The report replaces a found secret with a marker | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-31` | `FR-06.2` | Edge Case | The report holds no packet content or prompt | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-32` | `FR-06.3` | Happy Path | Without a yes nothing is sent | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-33` | `FR-06.4` | Happy Path | With a yes and `gh`, an issue is opened | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-34` | `FR-06.4` | Edge Case | With a yes and no `gh`, a prefilled link is printed | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-35` | `FR-06.5` | Happy Path | `report --print` asks nothing | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-36` | `FR-06.1` | Edge Case | A report with nothing wrong still lists versions | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-37` | `FR-06.5` | Happy Path | The desktop plugin can run the report | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-38` | `FR-07.1` | Happy Path | Tests run on Windows for every pull request | `Built` (Windows CI run pending) |
+| `AC-39` | `FR-07.2` | Happy Path | The skill's installation check works on Windows | `Passed` (automated, macOS); Windows tester run pending |
+| `AC-40` | `FR-07.3` | Edge Case | Keep-awake says it is not available on Windows | `Passed` (automated, macOS); Windows tester run pending |
+| `AC-41` | `FR-07.4` | Happy Path | The Windows checklist ends with a report | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-42` | `FR-05.3` | Edge Case | The band shows health, expiry and context warnings once each, in order, and a fork keeps its own time | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-43` | `FR-06.5` | Error Handling | The desktop report skill sends nothing without a yes to the shown report | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-44` | `FR-06.2` | Happy Path | The report names the project only by a stable short hash and keeps no error message text | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-45` | `FR-06.5` | Error Handling | When the secret scan cannot run, nothing is offered for sending on either surface | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-46` | `FR-04.1` | Edge Case | A fork after the base's likely-warm time that writes the base again is not broken | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-47` | `FR-04.1` | Error Handling | A fork inside the base's likely-warm time that writes the base again marks it broken | `Passed` (automated, `test/cache-health.test.ts`) |
 
 ---
 

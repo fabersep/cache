@@ -1,5 +1,6 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
+import { desktopRuntimeVersion, Health } from './health.js';
 import * as path from 'node:path';
 import { Config, resolveProject } from './config.js';
 import { WEIGHTS } from './cost.js';
@@ -94,6 +95,17 @@ export interface DesktopBaseRecord {
   keepWarm?: DesktopKeepWarm;
   /** Cache usage of the base and each fork, per session ID, from the plugin's `Stop` hook (FR-05.4). */
   sessionUsage?: Record<string, DesktopSessionUsage>;
+  /**
+   * Each fork's first prompt (feature 09 FR-04.1): when it came, and the base's likely-warm end time as
+   * it was just before that prompt moved it on. Also the day's fork count for `doctor` (FR-04.5).
+   */
+  forkStarts?: Record<string, { at: string; baseWarmUntil: string | null; judged?: boolean }>;
+  /** Feature 09 FR-01: the base's state when not ok; cleared by a new base (a new record). */
+  health?: Health | null;
+  /** Feature 09 FR-04.2: the desktop app version that ran `faber-cache-base`, when the app reports it. */
+  runtimeVersion?: string | null;
+  /** Feature 09 FR-04.3: the packet changed since the base started, as the prompt hook last saw it (for the band). */
+  stale?: boolean;
 }
 
 /**
@@ -640,6 +652,9 @@ export class DesktopBaseRegistry {
     /** This session's own host session ID (`CLAUDE_CODE_HOST_SESSION_ID`), kept for forks of forks (FR-02.8). */
     hostSessionId?: string | null;
     now?: number;
+    /** Feature 09 FR-04.2: the desktop app version running this prompt, when reported. */
+    runtimeVersion?: string | null;
+    lifetimeMs?: number;
   }): { kind: 'base' | 'fork' | 'ignored'; baseId: string | null; firstPrompt: boolean } {
     const { sessionId, prompt } = opts;
     const hostId = opts.hostSessionId?.trim() || null;
@@ -649,7 +664,21 @@ export class DesktopBaseRegistry {
       if (!b.forkHostIds.includes(hostId)) b.forkHostIds.push(hostId);
     };
     if (!sessionId) return { kind: 'ignored', baseId: null, firstPrompt: false };
-    const atIso = new Date(opts.now ?? Date.now()).toISOString();
+    const nowMs = opts.now ?? Date.now();
+    const atIso = new Date(nowMs).toISOString();
+    const lifetimeMs = opts.lifetimeMs ?? 60 * 60_000;
+    const runtime = opts.runtimeVersion?.trim() || null;
+    // Feature 09 FR-04.2: the app (and its Claude Code) changed since the base was started.
+    const checkVersion = (b: DesktopBaseRecord): void => {
+      if (!runtime || !b.runtimeVersion || runtime === b.runtimeVersion || b.health) return;
+      b.health = {
+        state: 'likely-dropped',
+        cause: `the desktop app changed from ${b.runtimeVersion} to ${runtime}`,
+        advice: 'start a new base with /faber-cache-base',
+        at: atIso,
+        evidence: { recordedVersion: b.runtimeVersion, currentVersion: runtime },
+      };
+    };
     let result: { kind: 'base' | 'fork' | 'ignored'; baseId: string | null; firstPrompt: boolean } = {
       kind: 'ignored',
       baseId: null,
@@ -660,6 +689,7 @@ export class DesktopBaseRegistry {
       // 1. Direct prompt in a base session.
       const ownBase = [...data.bases].reverse().find((b) => b.sessionId === sessionId);
       if (ownBase) {
+        checkVersion(ownBase);
         ownBase.lastBasePromptAt = atIso;
         result = { kind: 'base', baseId: ownBase.id, firstPrompt: false };
         return;
@@ -669,6 +699,7 @@ export class DesktopBaseRegistry {
       // longer cache entry, not the base's, so it does not hold the ping back (FR-03.6, AC-43).
       const knownForkBase = [...data.bases].reverse().find((b) => b.forkSessionIds?.includes(sessionId));
       if (knownForkBase) {
+        checkVersion(knownForkBase);
         knownForkBase.lastForkPromptAt = atIso;
         keepHost(knownForkBase);
         result = { kind: 'fork', baseId: knownForkBase.id, firstPrompt: false };
@@ -689,6 +720,14 @@ export class DesktopBaseRegistry {
       if (!parentBase.forkSessionIds) parentBase.forkSessionIds = [];
       if (!parentBase.forkSessionIds.includes(sessionId)) parentBase.forkSessionIds.push(sessionId);
       keepHost(parentBase);
+      checkVersion(parentBase);
+      // Feature 09 FR-04.1: the base's likely-warm end as it was before this prompt moves it on.
+      const lastMs = baseLastActivityMs(parentBase);
+      if (!parentBase.forkStarts) parentBase.forkStarts = {};
+      parentBase.forkStarts[sessionId] = {
+        at: atIso,
+        baseWarmUntil: lastMs > 0 ? new Date(lastMs + lifetimeMs).toISOString() : null,
+      };
       parentBase.lastForkPromptAt = atIso;
       parentBase.lastForkStartAt = atIso;
       result = { kind: 'fork', baseId: parentBase.id, firstPrompt: true };
@@ -851,8 +890,67 @@ export function recordSessionUsage(
   }
   reg.update(target.id, (b) => {
     b.sessionUsage = { ...(b.sessionUsage ?? {}), [sessionId]: usage };
+    if (!own) judgeForkStart(b, sessionId, usage);
   });
   return { kind: own ? 'base' : 'fork', baseId: target.id, usage };
+}
+
+/** A model ID without a context-size suffix (`claude-opus-5-5[1m]` is `claude-opus-5-5`). */
+function modelFamily(model: string): string {
+  return model.replace(/\[[^\]]*\]$/, '').trim().toLowerCase();
+}
+
+/** Estimated tokens of a base's desktop packet (bytes / 4, as `status` estimates packets). */
+export function basePacketTokens(base: DesktopBaseRecord): number | null {
+  if (base.packet === false) return null;
+  return base.packetBytes > 0 ? Math.ceil(base.packetBytes / 4) : null;
+}
+
+/**
+ * Feature 09 FR-04.1: judge a fork's first request once the `Stop` hook has recorded it. A fork whose
+ * first prompt came inside the base's likely-warm time, on the base's model, and whose first request
+ * wrote at least the base's packet tokens (no packet: half the base's last request size) marks the
+ * base broken. A fork with an unknown model or no first-request counts is not judged (AC-16).
+ */
+export function judgeForkStart(base: DesktopBaseRecord, sessionId: string, usage: DesktopSessionUsage): void {
+  const start = base.forkStarts?.[sessionId];
+  if (!start || start.judged) return;
+  const write = usage.firstWrite;
+  const model = usage.firstModel;
+  if (typeof write !== 'number' || !model) return;
+  start.judged = true;
+  if (!base.model || base.model === 'unknown' || modelFamily(model) !== modelFamily(base.model)) return;
+  const untilMs = start.baseWarmUntil ? Date.parse(start.baseWarmUntil) : NaN;
+  const atMs = Date.parse(start.at);
+  if (Number.isNaN(untilMs) || Number.isNaN(atMs) || atMs > untilMs) return;
+  const own = base.sessionId ? base.sessionUsage?.[base.sessionId]?.lastRequestSize : null;
+  const threshold = base.packet === false ? (typeof own === 'number' && own > 0 ? own / 2 : null) : basePacketTokens(base);
+  if (threshold === null || write < threshold) return;
+  if (base.health?.state === 'broken') return;
+  base.health = {
+    state: 'broken',
+    cause: `a fork's first request wrote ${write} tokens to cache inside the base's likely-warm time (a fork that reads the base writes under about 1K; ${base.packet === false ? 'half the base' : 'the packet'} is ~${Math.round(threshold)})`,
+    advice: 'start a new base with /faber-cache-base',
+    at: new Date().toISOString(),
+    evidence: { firstWrite: write, threshold: Math.round(threshold), forkFirstPromptAt: start.at, baseWarmUntil: start.baseWarmUntil },
+  };
+}
+
+/** Feature 09 FR-04.3: keep the stale mark on the record, so the band can show it. */
+export function markDesktopBaseStale(home: string, config: Config, baseId: string): void {
+  const reg = new DesktopBaseRegistry(home);
+  const base = reg.get(baseId);
+  if (!base || base.packet === false || base.status !== 'current') return;
+  let stale: boolean;
+  try {
+    stale = buildDesktopPacket(config, base.project).fullPacket.hash !== base.packetHash;
+  } catch {
+    return;
+  }
+  if (Boolean(base.stale) === stale) return;
+  reg.update(baseId, (b) => {
+    b.stale = stale;
+  });
 }
 
 /**
@@ -957,6 +1055,7 @@ export function startDesktopBase(
     parentId,
     packet: true,
     keepWarm: defaultKeepWarm(settings.keepAwake),
+    runtimeVersion: desktopRuntimeVersion(env),
   };
 
   const { replacedBaseId } = reg.record(base);

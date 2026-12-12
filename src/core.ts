@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { binCommand } from './bin.js';
 import { Config, Profile, READ_ONLY, cacheHome, loadConfig, projectConfig, resolveProfile, resolveProject } from './config.js';
 import { inputEquivalents, WEIGHTS } from './cost.js';
 import {
@@ -13,7 +14,7 @@ import {
   keyBits,
   modeRefusal,
   openArgs,
-  lastForkActivity,
+  scanForkActivity,
   runClaude,
   systemPromptOpenArgs,
   developerHasStatusLine,
@@ -44,6 +45,14 @@ import {
   estimateDesktopKeepWarmCost,
 } from './desktop-base.js';
 import { cleanupHandoffs } from './handoff.js';
+import {
+  forkEntry,
+  Health,
+  HealthStore,
+  judgeSystemPromptRequest,
+  systemPromptEntry,
+  versionChangeHealth,
+} from './health.js';
 import { developerExportsTelemetry, startTelemetryReceiver, TelemetryReceiver } from './telemetry.js';
 
 export const ENGINES = ['claude', 'agy', 'codex'] as const;
@@ -61,10 +70,35 @@ export interface Context {
   forkActivity: (entry: BaseEntry) => number | null;
 }
 
-function defaultForkActivity(entry: BaseEntry): number | null {
-  if (entry.engine !== 'claude') return null;
-  const sessions = [entry.warmSession, entry.baseSession].filter((s): s is string => !!s);
-  return lastForkActivity(entry.project, sessions, entry.lastRead);
+function defaultForkActivity(home: string): (entry: BaseEntry) => number | null {
+  return (entry) => {
+    if (entry.engine !== 'claude') return null;
+    const sessions = [entry.warmSession, entry.baseSession].filter((s): s is string => !!s);
+    const scan = scanForkActivity(entry.project, sessions, entry.lastRead);
+    // Feature 09 FR-03.2: files none of which names a parent, while forks of this base exist, mean the
+    // session file format changed; the base is unknown, not "no activity".
+    const store = new HealthStore(home);
+    const id = forkEntry(entry.key);
+    if (scan.format === 'unrecognized' && (entry.uses > 0 || entry.warmSession)) {
+      if (store.get(id)?.state !== 'unknown') {
+        const version = claudeVersion() ?? 'unknown';
+        store.set(
+          id,
+          {
+            state: 'unknown',
+            cause: `session file format not recognized for Claude Code version ${version}`,
+            advice: 'fork activity outside faber-cache runs is not counted; update faber-cache',
+            at: new Date().toISOString(),
+            evidence: { claudeVersion: version, sessionFiles: scan.files },
+          },
+          entry.project,
+        );
+      }
+    } else if (scan.format === 'ok' && store.get(id)?.state === 'unknown') {
+      store.clear(id);
+    }
+    return scan.latest;
+  };
 }
 
 function defaultRunner(opts: RunOptions): Promise<EngineRun> {
@@ -79,7 +113,7 @@ export function defaultContext(overrides: Partial<Context> = {}): Context {
     now: overrides.now ?? (() => Date.now()),
     runner: overrides.runner ?? defaultRunner,
     log: overrides.log ?? ((msg) => process.stderr.write(`faber-cache: ${msg}\n`)),
-    forkActivity: overrides.forkActivity ?? defaultForkActivity,
+    forkActivity: overrides.forkActivity ?? defaultForkActivity(home),
   };
 }
 
@@ -106,6 +140,8 @@ export interface TaskResult {
   ok: boolean;
   error?: string;
   record: RunRecord;
+  /** The entry's health after the run, when not ok (feature 09 FR-05.1). */
+  health?: Health | null;
 }
 
 interface Prepared {
@@ -288,8 +324,34 @@ function record(ctx: Context, p: Prepared, fields: Partial<RunRecord> & Pick<Run
     cacheMiss: false,
     ...fields,
   };
+  if (rec.route === 'system-prompt' && rec.first && rec.kind !== 'build') judgeSystemPrompt(ctx, p, rec);
   appendRecord(ctx.home, rec);
   return rec;
+}
+
+/** Feature 09 FR-02.1, FR-02.3: set or clear the key's state from this request; the record keeps it. */
+function judgeSystemPrompt(ctx: Context, p: Prepared, rec: RunRecord): void {
+  const store = new HealthStore(ctx.home);
+  const id = systemPromptEntry(p.key);
+  const verdict = judgeSystemPromptRequest({
+    earlier: readRecords(ctx.home).filter((r) => r.key === p.key),
+    current: rec,
+    packetTokens: Math.ceil(p.packet.bytes / 4),
+    lifetimeMs: ctx.config.lifetimeMin * 60_000,
+  });
+  if (verdict.kind === 'broken') {
+    store.set(id, verdict.health, p.projectDir);
+  } else if (verdict.kind === 'clear') {
+    store.clear(id);
+  }
+  const h = store.get(id);
+  if (h) rec.health = { state: h.state, cause: h.cause };
+}
+
+/** The current state of the entry a request used, or null when ok. */
+function entryHealth(ctx: Context, p: Prepared): Health | null {
+  const store = new HealthStore(ctx.home);
+  return store.get(p.route === 'fork' ? forkEntry(p.key) : systemPromptEntry(p.key));
 }
 
 type BaseOutcome = { entry: BaseEntry } | { fallback: 'lock-timeout' | 'warmup-failed' };
@@ -366,6 +428,8 @@ async function ensureBase(ctx: Context, p: Prepared, req: TaskRequest, force = f
       parts: p.parts,
     };
     reg.put(entry);
+    // Feature 09 FR-01.3: a new base write replaces the entry, and with it any state.
+    new HealthStore(ctx.home).clear(forkEntry(p.key));
     return { entry };
   } finally {
     unlock(lockFile);
@@ -466,6 +530,24 @@ async function runFork(ctx: Context, p: Prepared, req: TaskRequest, task: string
   const share = out.first && entry.refPrefix ? Math.round((out.first.cacheRead / entry.refPrefix) * 1000) / 1000 : null;
   const miss = out.ok && share !== null && share < ctx.config.bar;
   if (miss) ctx.log(`cache miss: the fork read ${out.first?.cacheRead} of ${entry.refPrefix} prefix tokens (${Math.round((share ?? 0) * 100)}%)`);
+  // Feature 09 FR-03.1: a flagged fork marks its base broken; a fork that reads the base again clears it.
+  const store = new HealthStore(ctx.home);
+  if (miss) {
+    store.set(
+      forkEntry(p.key),
+      {
+        state: 'broken',
+        cause: `a fork read ${Math.round((share ?? 0) * 1000) / 10}% of the base from cache (bar ${Math.round(ctx.config.bar * 100)}%)`,
+        advice: 'run `faber-cache doctor` to see what differs; the base is built again once it expires',
+        at: new Date(ctx.now()).toISOString(),
+        evidence: { readShare: share, cacheRead: out.first?.cacheRead ?? null, refPrefix: entry.refPrefix },
+      },
+      p.projectDir,
+    );
+  } else if (out.ok && share !== null && store.get(forkEntry(p.key))?.state === 'broken') {
+    store.clear(forkEntry(p.key));
+  }
+  const forkHealth = store.get(forkEntry(p.key));
   const rec = record(ctx, p, {
     kind: 'run',
     base: 'with-base',
@@ -480,8 +562,9 @@ async function runFork(ctx: Context, p: Prepared, req: TaskRequest, task: string
     outcome: out.ok ? 'ok' : out.stopped ? 'stopped' : 'error',
     error: out.error,
     task: task.slice(0, 120),
+    ...(forkHealth ? { health: { state: forkHealth.state, cause: forkHealth.cause } } : {}),
   });
-  return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec };
+  return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec, health: forkHealth };
 }
 
 /**
@@ -584,7 +667,7 @@ async function runSystemPrompt(
     task: task.slice(0, 120),
     ...(opts.warmupFailed ? { note: 'warm-up failed' } : {}),
   });
-  return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec };
+  return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec, health: entryHealth(ctx, p) };
 }
 
 /** One task (FR-05.1 / feature 05 FR-02): system-prompt route by default for Claude Code, or fork route with `--route fork`. */
@@ -769,7 +852,7 @@ export async function launchOpen(ctx: Context, plan: OpenPlan): Promise<number> 
       outcome: 'ok',
     });
     return new Promise((resolve) => {
-      const child = spawn(plan.bin, plan.args, { cwd: plan.cwd, stdio: 'inherit' });
+      const child = spawn(...binCommand(plan.bin, plan.args), { cwd: plan.cwd, stdio: 'inherit' });
       child.on('error', () => resolve(1));
       child.on('close', (code) => resolve(code ?? 0));
     });
@@ -787,7 +870,7 @@ export async function launchOpen(ctx: Context, plan: OpenPlan): Promise<number> 
   }
   const childEnv = receiver ? { ...process.env, ...receiver.env } : process.env;
   const code = await new Promise<number>((resolve) => {
-    const child = spawn(plan.bin, plan.args, { cwd: plan.cwd, stdio: 'inherit', env: childEnv });
+    const child = spawn(...binCommand(plan.bin, plan.args), { cwd: plan.cwd, stdio: 'inherit', env: childEnv });
     child.on('error', () => resolve(1));
     child.on('close', (c) => resolve(c ?? 0));
   });
@@ -820,6 +903,8 @@ export interface StatusRow {
   lastReadMinAgo: number;
   warm: boolean;
   current: boolean;
+  /** Feature 09 FR-05.2: the base's state when not ok. */
+  health: Health | null;
 }
 
 export interface PacketSummary {
@@ -868,6 +953,8 @@ export interface SystemPromptKeyStatus {
   warmupCount: number;
   warmupCostEquivalents: number;
   packetRewriteEquivalents: number;
+  /** Feature 09 FR-01.4, FR-05.2: the key's state when not ok; then no likely-warm time is given. */
+  health: Health | null;
 }
 
 export interface DesktopBaseStatus extends DesktopBaseRecord {
@@ -887,6 +974,12 @@ export interface DesktopBaseStatus extends DesktopBaseRecord {
     | 'error';
   keepAwakeStatus: 'on' | 'off' | 'off (computer may sleep)' | 'not available on this system';
   costEstimate: DesktopCostEstimate;
+  /** Feature 09 FR-01.4: the base's state when not ok; then no likely-warm time is given. */
+  health: Health | null;
+  /** Feature 09 FR-04.4: keep-warm failures, shown with the report line. */
+  warnings: string[];
+  /** Feature 09 FR-04.5: forks counted today (local day). */
+  forksToday: number;
 }
 
 export interface ProjectStatus {
@@ -902,6 +995,8 @@ export interface ProjectStatus {
   systemPromptKeys: SystemPromptKeyStatus[];
   desktopBases: DesktopBaseStatus[];
   rows: StatusRow[];
+  /** Feature 09 FR-05.2: some entry is not ok, or has a keep-warm warning; `status` then ends with the report line. */
+  notOk: boolean;
 }
 
 function keyPartsFromRecord(r: RunRecord): Partial<SystemPromptKeyParts> {
@@ -920,6 +1015,7 @@ function keyPartsFromRecord(r: RunRecord): Partial<SystemPromptKeyParts> {
 export function status(ctx: Context, req: TaskRequest): ProjectStatus {
   const p = prepare(ctx, req);
   const reg = new Registry(ctx.home);
+  const healthStore = new HealthStore(ctx.home);
   const loaded = reg.load();
   const bases = loaded.bases;
   const maxAge = (ctx.config.lifetimeMin - ctx.config.marginMin) * 60_000;
@@ -939,6 +1035,7 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
         lastReadMinAgo: Math.round((ctx.now() - lastRead) / 6000) / 10,
         warm: e.warmSession !== null,
         current: e.key === p.key,
+        health: healthStore.get(forkEntry(e.key)),
         _lastRead: lastRead,
       };
     })
@@ -979,7 +1076,7 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
   const byKey = new Map<
     string,
     {
-      meta: Omit<SystemPromptKeyStatus, 'runs' | 'firstRunAt' | 'lastRunAt' | 'runCount' | 'likelyWarmUntil' | 'likelyExpired'>;
+      meta: Omit<SystemPromptKeyStatus, 'runs' | 'firstRunAt' | 'lastRunAt' | 'runCount' | 'likelyWarmUntil' | 'likelyExpired' | 'health'>;
       allRuns: Array<{ summary: SystemPromptRunSummary; ts: number; hasUsage: boolean }>;
       lastUsageAt: number | null;
     }
@@ -1058,9 +1155,21 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
     const stretch = allRuns.slice(stretchStart).map((x) => x.summary);
     const warmUntilMs = lastUsageAt !== null ? lastUsageAt + lifetimeMs : null;
     const likelyExpired = warmUntilMs !== null && ctx.now() > warmUntilMs;
-    const likelyWarmUntil = warmUntilMs !== null && !likelyExpired ? new Date(warmUntilMs).toISOString() : null;
+    // Feature 09 FR-02.2: a Claude Code update likely dropped a key that still looks warm.
+    let health = healthStore.get(systemPromptEntry(meta.key));
+    if (!health && !likelyExpired && p.engine === 'claude' && p.engineVersion !== 'unknown' && meta.engineVersion !== p.engineVersion) {
+      health = versionChangeHealth(
+        'Claude Code',
+        meta.engineVersion,
+        p.engineVersion,
+        'the next run starts a new key and writes the packet once',
+        ctx.now(),
+      );
+    }
+    const likelyWarmUntil = warmUntilMs !== null && !likelyExpired && !health ? new Date(warmUntilMs).toISOString() : null;
     return {
       ...meta,
+      health,
       runs: stretch,
       firstRunAt: stretch[0]?.at ?? null,
       lastRunAt: stretch.at(-1)?.at ?? null,
@@ -1113,12 +1222,24 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
         stops: kw.stoppedAt && kw.state !== 'lapsed-ended' ? 1 : 0,
       });
 
+      const health = b.status === 'current' ? (b.health ?? null) : null;
+      const warnings: string[] = [];
+      if (b.status === 'current') {
+        if (kw.state === 'error') warnings.push(`keep-warm stopped with an error (exit ${kw.errorCode ?? '?'})`);
+        else if (watcherStatus === 'stopped (no watcher)') warnings.push('keep-warm should be running but its watcher has not reported for over 2 minutes');
+      }
+      const today = new Date(ctx.now());
+      today.setHours(0, 0, 0, 0);
+      const forksToday = Object.values(b.forkStarts ?? {}).filter((f) => tsOf(f.at) >= today.getTime()).length;
       return {
         ...b,
         keepWarm: kw,
         stale: b.packet !== false && b.packetHash !== p.packet.hash,
-        warmState,
-        likelyWarmUntil,
+        warmState: health ? 'unknown' : warmState,
+        likelyWarmUntil: health ? null : likelyWarmUntil,
+        health,
+        warnings,
+        forksToday,
         watcherStatus,
         keepAwakeStatus,
         costEstimate,
@@ -1128,6 +1249,10 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
   const loginScoped = p.systemPromptKeyParts?.login != null;
   const churnWarning = computePacketChurn(ctx.home, p.projectDir, ctx.now());
   const hasRecords = systemPromptKeys.length > 0 || rows.length > 0 || desktopBases.length > 0;
+  const notOk =
+    systemPromptKeys.some((k) => k.health) ||
+    rows.some((r) => r.health) ||
+    desktopBases.some((b) => b.health || b.warnings.length > 0 || (b.status === 'current' && b.stale));
   const unseenSessionsNote = 'sessions not started by this tool are not counted';
   return {
     project: p.projectDir,
@@ -1138,6 +1263,7 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
     unseenSessionsNote,
     packet,
     printedWarning,
+    notOk,
     churnWarning,
     systemPromptKeys,
     desktopBases,

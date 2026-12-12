@@ -15,8 +15,10 @@ Keeps **this** session's cache warm with no packet: nothing is loaded or read. T
 Run:
 
 ```bash
-command -v faber-cache && faber-cache --version
+faber-cache --version
 ```
+
+(This works in every shell the app uses, on macOS and Windows; a "command not found" or "not recognized" error means it is not installed.)
 
 If `faber-cache` is not installed:
 - Print:
