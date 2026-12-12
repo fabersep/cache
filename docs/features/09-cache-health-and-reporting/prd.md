@@ -2,7 +2,7 @@
 id: feature.cache-health-and-reporting.prd
 type: prd
 feature: cache-health-and-reporting
-status: draft
+status: approved
 last_updated: 2026-12-12
 ---
 
@@ -159,3 +159,4 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gpt-6.2-sol | budget | private |
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
+| 2026-12-12 | approval | whole spec | — | — | approved by the owner, with the recommended answers to `OQ-01` and `OQ-02` | private |
