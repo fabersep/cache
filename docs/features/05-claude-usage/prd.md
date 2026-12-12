@@ -128,7 +128,7 @@ flowchart TD
     C --> D{"Several tasks at once?"}
     D -->|No| E["Session writes the packet once an hour; later sessions read it"]
     D -->|Yes| G["One warm-up request, then all tasks read it"]
-    B -->|Desktop app| H["Feature 06: faber-base skill, forks, keep-warm"]
+    B -->|Desktop app| H["Feature 06: faber-cache-base skill, forks, keep-warm"]
     E --> K["faber-cache status: runs, likely warm until, cost"]
     G --> K
     H --> K

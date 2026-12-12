@@ -1,6 +1,8 @@
 /**
  * Optional Claude desktop status band mod (feature 06 FR-05, R-03).
  * Draws above the prompt (`AbovePrompt`) in a base or fork session.
+ * Shows only in a recorded base or a known fork. Totals come from the plugin's `Stop` hook
+ * (`faber-cache desktop-hook-stop`), which keeps them in the records, so they survive an app restart.
  * Display-only: changes no prompt, tool, or context; reads only `desktop-bases.json` under the cache
  * home (`FABER_CACHE_HOME`, default `~/.faber/cache`) via the host `$.fs.read` capability and never
  * uses the `statusLine` setting.
@@ -39,93 +41,124 @@ export function extractSessionUsage(event) {
   return { read, write, input, readSharePct };
 }
 
-/** Find the current desktop base matching this session (either the base itself, a known fork, or project). */
+/**
+ * Find the current desktop base this session belongs to, and whether it is the base itself or a
+ * known fork. Any other session (a new session without Fork, another project) gets null: the band
+ * shows only in sessions this tool started (FR-05.1).
+ */
 export function findMatchingBase(bases, ctx) {
   if (!Array.isArray(bases) || bases.length === 0) return null;
   const sessionId = ctx?.sessionId || null;
-  const project = ctx?.project || null;
-
-  if (sessionId) {
-    const own = [...bases].reverse().find((b) => b.sessionId === sessionId && b.status === 'current');
-    if (own) return own;
-    const forkParent = [...bases]
-      .reverse()
-      .find((b) => Array.isArray(b.forkSessionIds) && b.forkSessionIds.includes(sessionId) && b.status === 'current');
-    if (forkParent) return forkParent;
-  }
-  if (project) {
-    const byProject = [...bases].reverse().find((b) => b.project === project && b.status === 'current');
-    if (byProject) return byProject;
-  }
+  if (!sessionId) return null;
+  const own = [...bases].reverse().find((b) => b.sessionId === sessionId && b.status === 'current');
+  if (own) return { base: own, kind: 'base' };
+  const parent = [...bases]
+    .reverse()
+    .find((b) => Array.isArray(b.forkSessionIds) && b.forkSessionIds.includes(sessionId) && b.status === 'current');
+  if (parent) return { base: parent, kind: 'fork' };
   return null;
 }
 
+/** Local HH:MM of a time in ms (records keep UTC; the band shows the developer's local time). */
+export function localHHMM(ms) {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Compact token count: 950, 65.1K, 1.83M. */
+export function formatTokens(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '?';
+  if (n < 1000) return String(Math.round(n));
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 100_000 ? 1 : 0)}K`.replace('.0K', 'K');
+  return `${(n / 1_000_000).toFixed(2)}M`.replace(/\.?0+M$/, 'M');
+}
+
+/** Warning mark of a band whose cache has likely expired (FR-05.2). */
+export const WARN_MARK = '\u26a0';
+
+function keepWarmPart(kw) {
+  const pings = typeof kw.pings === 'number' ? kw.pings : 0;
+  const pingLabel = `${pings} ping${pings === 1 ? '' : 's'}`;
+  if (kw.state === 'error') return 'keep-warm stopped with an error';
+  if (kw.state === 'lapsed' || kw.state === 'lapsed-ended') return `keep-warm lapsed (${pingLabel})`;
+  if (kw.state === 'stopped') return `keep-warm ended (${pingLabel})`;
+  if (kw.enabled && kw.until) {
+    const t = Date.parse(kw.until);
+    return `keep-warm until ${Number.isNaN(t) ? String(kw.until) : localHHMM(t)} (${pingLabel})`;
+  }
+  return 'keep-warm off';
+}
+
 /**
- * Pure status band formatter (FR-05.1, FR-05.2, FR-05.3).
- * Never claims a confirmed warm base; omits usage share when not reported;
- * when records are unreadable, shows only session-reported numbers (AC-42).
+ * Pure status band formatter (FR-05).
+ * - Base: likely-warm end time, keep-warm and pings, forks, this session's totals.
+ * - Fork: what its first request read from the base, this session's totals, likely-warm end time;
+ *   no pings, since nothing pings a fork.
+ * - Neither, or records unreadable: empty (the band shows only in this tool's sessions).
+ * The end time is a clock time, not minutes left, so it stays right between redraws; past it the
+ * band starts with a warning mark. It never claims a confirmed warm cache (`~` marks the estimate).
  */
 export function formatStatusBand({
   base,
+  kind = 'base',
+  sessionId = null,
   recordsUnreadable = false,
   sessionLastRequestAt = null,
-  sessionUsage = null,
   nowMs = Date.now(),
   lifetimeMs = DEFAULT_LIFETIME_MS,
 }) {
-  const usagePart = sessionUsage
-    ? `last request: ${sessionUsage.read} read, ${sessionUsage.write} written${
-        sessionUsage.readSharePct !== null ? ` (${sessionUsage.readSharePct}% read share)` : ''
-      }`
+  if (recordsUnreadable || !base) return '';
+  const usage = (sessionId && base.sessionUsage && base.sessionUsage[sessionId]) || null;
+  const lastObservedMs =
+    typeof sessionLastRequestAt === 'number' ? sessionLastRequestAt : tsOrZero(sessionLastRequestAt);
+  const ownLastMs = Math.max(tsOrZero(usage?.lastRequestAt), lastObservedMs);
+
+  let latestMs;
+  if (kind === 'base') {
+    const kw = base.keepWarm || {};
+    latestMs = Math.max(
+      tsOrZero(base.startedAt),
+      tsOrZero(kw.lastPingAt),
+      tsOrZero(kw.stoppedAt),
+      tsOrZero(base.lastBasePromptAt),
+      tsOrZero(base.lastForkStartAt),
+      ownLastMs,
+    );
+  } else {
+    latestMs = ownLastMs;
+  }
+  const warmUntilMs = latestMs > 0 ? latestMs + lifetimeMs : 0;
+  const expired = warmUntilMs > 0 && nowMs > warmUntilMs;
+  const timePart =
+    warmUntilMs === 0
+      ? null
+      : expired
+        ? `cache likely expired at ${localHHMM(warmUntilMs)} (the next message writes it again)`
+        : `warm until ~${localHHMM(warmUntilMs)}`;
+
+  const totals = usage
+    ? `this session: ${formatTokens(usage.read)} read, ${formatTokens(usage.write)} written, ${formatTokens(usage.input)} uncached`
     : null;
 
-  // AC-42 / FR-05.3: records cannot be read -> say so and show only what the session reports.
-  if (recordsUnreadable) {
-    return usagePart
-      ? `faber-cache: records not available | ${usagePart}`
-      : 'faber-cache: records not available';
-  }
-
-  if (!base) {
-    return usagePart ? `faber-cache: no desktop base | ${usagePart}` : '';
-  }
-
-  const kw = base.keepWarm || {};
-  const lastBaseActivityMs = Math.max(
-    tsOrZero(base.startedAt),
-    tsOrZero(kw.lastPingAt),
-    tsOrZero(kw.stoppedAt),
-    tsOrZero(base.lastBasePromptAt),
-    tsOrZero(base.lastForkStartAt),
-  );
-  const lastSessionReqMs =
-    typeof sessionLastRequestAt === 'number' ? sessionLastRequestAt : tsOrZero(sessionLastRequestAt);
-  const latestMs = Math.max(lastBaseActivityMs, lastSessionReqMs);
-  const warmUntilMs = latestMs > 0 ? latestMs + lifetimeMs : 0;
-
   const parts = [];
-  if (warmUntilMs > 0 && nowMs <= warmUntilMs) {
-    const remMin = Math.max(0, Math.ceil((warmUntilMs - nowMs) / 60_000));
-    parts.push(`likely warm (${remMin}m left, not confirmed)`);
+  if (kind === 'base') {
+    parts.push('base');
+    if (timePart) parts.push(timePart);
+    parts.push(keepWarmPart(base.keepWarm || {}));
+    const forks = Array.isArray(base.forkSessionIds) ? base.forkSessionIds.length : 0;
+    parts.push(`${forks} fork${forks === 1 ? '' : 's'}`);
+    if (totals) parts.push(totals);
   } else {
-    parts.push('unknown');
+    parts.push('fork');
+    parts.push(
+      usage && typeof usage.firstRead === 'number'
+        ? `start: ${formatTokens(usage.firstRead)} from cache`
+        : 'start: not recorded yet',
+    );
+    if (totals) parts.push(totals);
+    if (timePart) parts.push(timePart);
   }
-
-  const pings = typeof kw.pings === 'number' ? kw.pings : 0;
-  parts.push(`pings: ${pings}`);
-
-  if (kw.enabled && kw.until) {
-    // Records keep UTC ISO times; the band shows the developer's local time.
-    const d = new Date(kw.until);
-    const hhmm = Number.isNaN(d.getTime())
-      ? String(kw.until)
-      : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    parts.push(`keep-warm until ${hhmm}`);
-  }
-
-  if (usagePart) parts.push(usagePart);
-
-  return `faber-cache: ${parts.join(' | ')}`;
+  return `${expired ? `${WARN_MARK} ` : ''}faber-cache ${parts.join(' \u00b7 ')}`;
 }
 
 /**
@@ -177,7 +210,6 @@ export async function renderStatusBand($, e, options = {}) {
   const nowMs = typeof options.now === 'function' ? options.now() : Date.now();
   const lifetimeMs = options.lifetimeMs || DEFAULT_LIFETIME_MS;
 
-  const sessionUsage = options.lastUsage || extractSessionUsage(e) || null;
   const sessionLastRequestAt = options.lastRequestAt ?? e?.lastRequestAt ?? e?.session?.lastRequestAt ?? null;
 
   let bases = null;
@@ -190,13 +222,15 @@ export async function renderStatusBand($, e, options = {}) {
     recordsUnreadable = true;
   }
 
-  const base = recordsUnreadable ? null : findMatchingBase(bases, await sessionContext($, e));
+  const ctx = await sessionContext($, e);
+  const match = recordsUnreadable ? null : findMatchingBase(bases, ctx);
 
   return formatStatusBand({
-    base,
+    base: match?.base ?? null,
+    kind: match?.kind ?? 'base',
+    sessionId: ctx.sessionId,
     recordsUnreadable,
     sessionLastRequestAt,
-    sessionUsage,
     nowMs,
     lifetimeMs,
   });
@@ -208,10 +242,9 @@ export async function renderStatusBand($, e, options = {}) {
  * `AbovePrompt` band; it changes no prompt, tool, response or context.
  */
 export const register = (on, options = {}) => {
-  let observedUsage = null;
   let observedRequestAt = null;
 
-  // FR-05.2 / AC-45: redraw the band once a minute so the minutes left stay current.
+  // FR-05.2 / AC-45: redraw the band once a minute so the warning shows once the end time passes.
   on('session.start', async ($, e, next) => {
     $.clock.every(60_000, () => $.ui.invalidate('ui.render'));
     return next(e);
@@ -221,12 +254,13 @@ export const register = (on, options = {}) => {
     if (e?.props?.hasSurvey) return next(e);
     const text = await renderStatusBand($, e, {
       ...options,
-      lastUsage: observedUsage,
       lastRequestAt: observedRequestAt,
     });
     if (!text) return next(e);
     const { Text } = $.ui.resolve(e);
-    return globalThis.h(Text, { dimColor: true }, text);
+    // FR-05.2: a likely expired cache draws in the warning color instead of dim.
+    const props = text.startsWith(WARN_MARK) ? { color: 'yellow' } : { dimColor: true };
+    return globalThis.h(Text, props, text);
   });
 
   // Observe-only: the response of each model request carries its usage. `turn.step` streams, so the
@@ -235,7 +269,6 @@ export const register = (on, options = {}) => {
     const result = yield* next(e);
     const u = extractSessionUsage(result);
     if (u) {
-      observedUsage = u;
       observedRequestAt = typeof options.now === 'function' ? options.now() : Date.now();
     }
     return result;

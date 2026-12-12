@@ -64,7 +64,7 @@ flowchart LR
 
 | Persona / Role | Context | Primary Goal | Key Touchpoints |
 | :--- | :--- | :--- | :--- |
-| **Developer with many agents** | Claude Code Desktop and terminal, Antigravity, a server running tasks | Start sessions and tasks cheaply, see what the cache saved | `faber-cache open`, `status`, `stats`; in the desktop app the `faber-base` skill and status line |
+| **Developer with many agents** | Claude Code Desktop and terminal, Antigravity, a server running tasks | Start sessions and tasks cheaply, see what the cache saved | `faber-cache open`, `status`, `stats`; in the desktop app the `faber-cache-base` skill and status line |
 | **Orchestrating tool** | A board runner, a multi-round discussion skill, a test harness that starts several runs at once | Fan out many tasks on one base without managing forks | `faber-cache run`, the library API |
 | **AI agent in a session** | An interactive Claude, agy or Codex session | Hand a sub-task to a cheap, warm worker and get the answer back | MCP tools `cache_run`, `cache_status` |
 | **Maintainer** | FaberSEP contributor | Add an engine adapter, keep measurements honest | adapter contract, records, tests |
@@ -85,7 +85,7 @@ flowchart LR
 
 ### Journey 3: Interactive sessions in the terminal and the desktop app
 1. **Terminal:** `faber-cache open --project .` starts a normal interactive Claude Code session with the packet in its system prompt and the packet's own auto-loaded files left out for that session (an alias can make it the developer's `claude`). The first session of the hour writes the packet; every later one reads it. Details: [feature 05](features/05-claude-usage/prd.md).
-2. **Desktop app, morning:** in a new session the developer runs the `faber-base` skill of the desktop plugin. The session loads the packet and becomes the project's base; the skill asks whether to keep it warm and until when (for example 18:00).
+2. **Desktop app, morning:** in a new session the developer runs the `faber-cache-base` skill of the desktop plugin. The session loads the packet and becomes the project's base; the skill keeps it warm for a default span (4 hours) unless the developer gives an end time (for example `faber-cache-base 18:00`) or `no`.
 3. **Desktop app, each task:** the developer forks the base with the app's Fork action. A fork reads the whole base from cache and writes only its own part, and any fork inside the hour also keeps the base warm. A new session opened without Fork does not start from the base: it reads only the app's shared head, not the packet. Details: [feature 06](features/06-claude-desktop-base/prd.md).
 4. **Outcome:** `faber-cache status` and the desktop status line show the packet, the recorded runs and pings, "likely warm until" (not confirmed) and the cost. Engines without a fork or a system-prompt addition have no interactive equivalent yet.
 
@@ -102,7 +102,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **Shared base sessions** | `In progress` (v0.1: Claude Code) | [01-shared-base-sessions](features/01-shared-base-sessions/prd.md) | Base key, modes and profiles, warm-up where needed, registry and locks, headless runs and parallel fan-out, interactive open, per-engine adapters (Claude first, Codex, agy prefix mode), MCP tools, run records, stats and doctor |
 | **Claude Code usage and integration** | `Draft` (v0.5) | [05-claude-usage](features/05-claude-usage/prd.md) | Terminal and runner side on Claude Code: packet in the system prompt for `run` and `open`, warm-up before a parallel fan-out, packet stability and churn warning, `status`, fork mode in `context` |
-| **Desktop base plugin** | `Draft` (v0.5) | [06-claude-desktop-base](features/06-claude-desktop-base/prd.md) | A separate Claude plugin for the desktop app: `faber-base` skill for a morning base, optional keep-warm until a chosen time, status line; calls the same `faber-cache` commands |
+| **Desktop base plugin** | `Draft` (v0.5) | [06-claude-desktop-base](features/06-claude-desktop-base/prd.md) | A separate Claude plugin for the desktop app: `faber-cache-base` skill for a morning base, keep-warm on by default for a set span or until a chosen time, a status band for the base and its forks; calls the same `faber-cache` commands |
 | **Packet builder** | `Planned` (later feature) | — | Build the stable part from memory, spec and atlas outputs in a fixed order; until then the packet is a list of files from config |
 | **Benchmark card** | `Planned` (later feature) | — | An anonymized savings card, like `@fabersep/memory`'s stats (`doctor` itself is in feature 01) |
 

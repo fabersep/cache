@@ -86,11 +86,34 @@ export interface DesktopBaseRecord {
   lastForkStartAt?: string | null;
   forkSessionIds?: string[];
   keepWarm?: DesktopKeepWarm;
+  /** Cache usage of the base and each fork, per session ID, from the plugin's `Stop` hook (FR-05.4). */
+  sessionUsage?: Record<string, DesktopSessionUsage>;
+}
+
+/**
+ * One session's own model requests summed from its transcript (FR-05.4). A fork's transcript starts
+ * with the parent's entries; only entries carrying the session's own ID count.
+ */
+export interface DesktopSessionUsage {
+  /** Cache read of the session's first own request: for a fork, what it read from the base. */
+  firstRead: number | null;
+  read: number;
+  write: number;
+  input: number;
+  output: number;
+  requests: number;
+  lastRequestAt: string | null;
+  updatedAt: string;
 }
 
 export interface DesktopPluginSettings {
   keepAwake: boolean;
+  /** Hours keep-warm runs when the skill is given no end time (default 4, FR-03.1). */
+  keepWarmHours?: number;
 }
+
+/** Default keep-warm span when the skill is given no end time (feature 06 FR-03.1). */
+export const DEFAULT_KEEP_WARM_HOURS = 4;
 
 export interface DesktopCostEstimate {
   model: string;
@@ -161,15 +184,20 @@ export function defaultKeepWarm(keepAwakeSetting = true): DesktopKeepWarm {
   };
 }
 
-/** Read desktop plugin settings from `<cache-home>/desktop-plugin.json` (default: `keepAwake: true`, FR-03.8). */
-export function loadDesktopPluginSettings(home: string): DesktopPluginSettings {
+/**
+ * Read desktop plugin settings from `<cache-home>/desktop-plugin.json`
+ * (defaults: `keepAwake: true` (FR-03.8), `keepWarmHours: 4` (FR-03.1)).
+ */
+export function loadDesktopPluginSettings(home: string): Required<DesktopPluginSettings> {
   const file = path.join(home, 'desktop-plugin.json');
+  let raw: Partial<DesktopPluginSettings> = {};
   try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<DesktopPluginSettings>;
-    return { keepAwake: raw.keepAwake !== false };
+    raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<DesktopPluginSettings>;
   } catch {
-    return { keepAwake: true };
+    raw = {};
   }
+  const hours = typeof raw.keepWarmHours === 'number' && raw.keepWarmHours > 0 ? raw.keepWarmHours : DEFAULT_KEEP_WARM_HOURS;
+  return { keepAwake: raw.keepAwake !== false, keepWarmHours: hours };
 }
 
 export function saveDesktopPluginSettings(home: string, settings: DesktopPluginSettings): void {
@@ -526,6 +554,89 @@ export class DesktopBaseRegistry {
       fs.renameSync(tmp, this.file);
     });
   }
+}
+
+/**
+ * Sum a session's own model requests from a Claude Code transcript (JSON lines). A request is
+ * written as several lines with the same `message.id`; each is counted once. Lines from the parent
+ * session (a fork's copied history) are skipped by `sessionId`.
+ */
+export function summarizeTranscriptUsage(
+  text: string,
+  sessionId: string,
+  nowMs: number = Date.now(),
+): DesktopSessionUsage {
+  const byId = new Map<string, { at: string | null; u: Record<string, unknown> }>();
+  let anon = 0;
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let e: Record<string, unknown>;
+    try {
+      e = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (e.type !== 'assistant' || e.sessionId !== sessionId) continue;
+    const msg = e.message as Record<string, unknown> | undefined;
+    const u = msg?.usage as Record<string, unknown> | undefined;
+    if (!u || typeof u !== 'object') continue;
+    const id = typeof msg?.id === 'string' ? msg.id : `anon-${anon++}`;
+    const at = typeof e.timestamp === 'string' ? e.timestamp : null;
+    const prev = byId.get(id);
+    byId.set(id, { at: prev?.at ?? at, u });
+  }
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const out: DesktopSessionUsage = {
+    firstRead: null,
+    read: 0,
+    write: 0,
+    input: 0,
+    output: 0,
+    requests: 0,
+    lastRequestAt: null,
+    updatedAt: new Date(nowMs).toISOString(),
+  };
+  for (const { at, u } of byId.values()) {
+    const read = num(u.cache_read_input_tokens);
+    if (out.firstRead === null) out.firstRead = read;
+    out.read += read;
+    out.write += num(u.cache_creation_input_tokens);
+    out.input += num(u.input_tokens);
+    out.output += num(u.output_tokens);
+    out.requests += 1;
+    if (at && (!out.lastRequestAt || at > out.lastRequestAt)) out.lastRequestAt = at;
+  }
+  return out;
+}
+
+/**
+ * Record a base's or fork's own usage from the plugin's `Stop` hook (FR-05.4). Sessions that are
+ * neither a recorded base nor a known fork are ignored and their transcript is not read.
+ */
+export function recordSessionUsage(
+  home: string,
+  opts: { sessionId: string | null; transcriptPath: string | null; now?: number },
+): { kind: 'base' | 'fork' | 'ignored'; baseId: string | null; usage: DesktopSessionUsage | null } {
+  const { sessionId, transcriptPath } = opts;
+  const ignored = { kind: 'ignored' as const, baseId: null, usage: null };
+  if (!sessionId || !transcriptPath) return ignored;
+  const reg = new DesktopBaseRegistry(home);
+  const bases = [...reg.load()].reverse();
+  const own = bases.find((b) => b.sessionId === sessionId);
+  const parent = own ? undefined : bases.find((b) => b.forkSessionIds?.includes(sessionId));
+  const target = own ?? parent;
+  if (!target) return ignored;
+  let text: string;
+  try {
+    text = fs.readFileSync(transcriptPath, 'utf8');
+  } catch {
+    return ignored;
+  }
+  const usage = summarizeTranscriptUsage(text, sessionId, opts.now);
+  reg.update(target.id, (b) => {
+    b.sessionUsage = { ...(b.sessionUsage ?? {}), [sessionId]: usage };
+  });
+  return { kind: own ? 'base' : 'fork', baseId: target.id, usage };
 }
 
 /**

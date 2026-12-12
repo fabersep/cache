@@ -71,6 +71,7 @@ export interface KeepWarmPlanResult {
 /**
  * Configure keep-warm for a desktop base (FR-03.1):
  * - `until = 'off' | 'no'`: records keep-warm off and schedules nothing (AC-04).
+ * - `until = 'default'`: `keepWarmHours` (default 4) from now.
  * - Past end time: throws an error refusing the time (AC-05).
  * - Future end time: returns the estimated cost of one ping and an idle span vs one rewrite (AC-19),
  *   plus the keep-awake note for the current platform/settings (AC-28, AC-29, AC-37).
@@ -115,7 +116,10 @@ export function planDesktopKeepWarm(
     };
   }
 
-  const parsed = parseKeepWarmUntil(opts.until, nowMs);
+  // `default` (the skill's no-argument case): the settings' span from now (FR-03.1).
+  const untilInput =
+    raw === 'default' ? new Date(nowMs + settings.keepWarmHours * 3_600_000).toISOString() : opts.until;
+  const parsed = parseKeepWarmUntil(untilInput, nowMs);
   if (!parsed.ok) throw new Error(parsed.error);
 
   const spanMinutes = Math.max(0, (parsed.untilMs - nowMs) / 60_000);
