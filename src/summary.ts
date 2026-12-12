@@ -1,0 +1,437 @@
+import { readDesktopRecords, readRecords } from './records.js';
+import { computeStats, StatsRow } from './stats.js';
+import { backfillDesktopRecords, computeDesktopRoutes, DesktopRoute, SessionUsageCache } from './desktop-usage.js';
+import { loadPriceTable, modelFamilyName, usdPerEquivalentAtList } from './prices.js';
+import { scanHygiene } from './hygiene.js';
+
+/**
+ * Daily and weekly summary and the anonymous share card (feature 07 FR-01, FR-04, FR-05, FR-06).
+ */
+
+export type PeriodKind = 'today' | 'week' | 'since' | 'all';
+
+export interface Period {
+  kind: PeriodKind;
+  /** Start of the period (local midnight for today and week), or undefined for all time. */
+  from?: number;
+  to: number;
+  /** Number of local calendar days in the period; null for all time. */
+  days: number | null;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+function localMidnight(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+function localDay(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+/** The period for `--today`, `--week` or `--since` (FR-01.1); flags that exclude each other are refused. */
+export function resolvePeriod(flags: { today?: boolean; week?: boolean; since?: string }, now = Date.now()): Period {
+  const given = [flags.today ? '--today' : null, flags.week ? '--week' : null, flags.since !== undefined ? '--since' : null].filter(
+    (x): x is string => x !== null,
+  );
+  if (given.length > 1) throw new PeriodConflictError(`${given.join(' and ')} exclude each other; give only one`);
+  if (flags.today) return { kind: 'today', from: localMidnight(now), to: now, days: 1 };
+  if (flags.week) {
+    const start = new Date(localMidnight(now));
+    start.setDate(start.getDate() - 6);
+    return { kind: 'week', from: start.getTime(), to: now, days: 7 };
+  }
+  if (flags.since !== undefined) {
+    const from = Date.parse(flags.since);
+    if (Number.isNaN(from)) throw new Error(`--since: not a date: ${flags.since}`);
+    const days = Math.max(1, Math.round((localMidnight(now) - localMidnight(from)) / DAY_MS) + 1);
+    return { kind: 'since', from, to: now, days };
+  }
+  return { kind: 'all', to: now, days: null };
+}
+
+export class PeriodConflictError extends Error {}
+
+export interface ProjectBlock {
+  project: string;
+  terminal: StatsRow[];
+  desktop: DesktopRoute | null;
+}
+
+export interface SummaryTotals {
+  desktop: {
+    bases: number;
+    subBases: number;
+    forks: number;
+    forksKnown: number;
+    pings: number;
+    pingsKnown: number;
+    meanForkReadShare: number | null;
+    keptWarmSessions: number;
+    netSaving: number;
+    notPaidBack: boolean;
+  };
+  terminal: { runs: number; runsFromBaseOrPacket: number; builds: number; warmups: number };
+  paidEquivalents: number;
+  savedEquivalents: number;
+  /** saved / (paid + saved): the saving's share of what the period would have cost without this tool. */
+  savedShare: number | null;
+  notPaidBack: boolean;
+  /** True when a packet size used in the saving was estimated from bytes. */
+  estimated: boolean;
+  /** Dollars at list price for every route (FR-05.4); null when no activity is on a priced model. */
+  paidUsd: number | null;
+  savedUsd: number | null;
+  /** Input-token equivalents on models with no list price (FR-05.3). */
+  unpricedEquivalents: number;
+  listPriceDate: string;
+}
+
+export interface Summary {
+  period: { kind: PeriodKind; from: string | null; to: string; days: number | null };
+  totals: SummaryTotals;
+  projects: ProjectBlock[];
+  unknown: { forks: number; pings: number; forkSavings: number; total: number };
+  activeDays: number;
+  models: string[];
+  packets: Array<{ tokens: number; estimated: boolean }>;
+  empty: boolean;
+}
+
+export function computeSummary(home: string, period: Period, opts: { project?: string; env?: NodeJS.ProcessEnv } = {}): Summary {
+  backfillDesktopRecords(home);
+  const cache = new SessionUsageCache(home, opts.env);
+  const range = { from: period.from, to: period.to };
+  const terminal = computeStats(home, { project: opts.project, ...range });
+  const byModel = computeStats(home, { project: opts.project, ...range, byModel: true });
+  const desktop = computeDesktopRoutes(home, { ...range, project: opts.project }, cache);
+  cache.save();
+
+  const projects = new Map<string, ProjectBlock>();
+  const block = (p: string): ProjectBlock => {
+    let b = projects.get(p);
+    if (!b) {
+      b = { project: p, terminal: [], desktop: null };
+      projects.set(p, b);
+    }
+    return b;
+  };
+  for (const row of terminal) block(row.project).terminal.push(row);
+  for (const d of desktop) block(d.project).desktop = d;
+
+  const sum = <T>(xs: T[], f: (x: T) => number): number => xs.reduce((n, x) => n + f(x), 0);
+  const sp = (r: StatsRow) => r.mode === 'system-prompt';
+  const knownShares = desktop.filter((d) => d.meanForkReadShare !== null);
+  const forksKnown = sum(desktop, (d) => d.forksKnown);
+  const meanShare = forksKnown
+    ? Math.round((sum(knownShares, (d) => (d.meanForkReadShare ?? 0) * d.forksKnown) / forksKnown) * 1000) / 1000
+    : null;
+  const desktopNet = sum(desktop, (d) => d.netSaving);
+  const desktopActive = desktop.some((d) => d.bases + d.forks + d.pings > 0);
+  const terminalSaved = sum(terminal, (r) => (r.savedShare === null ? 0 : r.savedEquivalents));
+  const paid = sum(terminal, (r) => r.paidEquivalents) + sum(desktop, (d) => d.paidEquivalents + d.keptWarm.costEquivalents);
+  const saved = terminalSaved + desktopNet;
+
+  // List price for every route, so the routes add up (FR-05.4).
+  let paidUsd: number | null = null;
+  let savedUsd: number | null = null;
+  let unpriced = 0;
+  for (const r of byModel) {
+    const rate = usdPerEquivalentAtList(r.model ?? '');
+    if (rate === null) {
+      unpriced += r.paidEquivalents;
+      continue;
+    }
+    paidUsd = (paidUsd ?? 0) + r.paidEquivalents * rate;
+    savedUsd = (savedUsd ?? 0) + (r.savedShare === null ? 0 : r.savedEquivalents) * rate;
+  }
+  for (const d of desktop) {
+    unpriced += d.unpricedEquivalents;
+    if (d.paidUsd !== null) {
+      paidUsd = (paidUsd ?? 0) + d.paidUsd;
+      // The route's own dollars, net of base and pings (it can be negative before the total is clamped).
+      const rate = d.models.map(usdPerEquivalentAtList).find((x) => x !== null) ?? null;
+      savedUsd = (savedUsd ?? 0) + (rate === null ? 0 : d.netSaving * rate);
+    }
+    const kwRate = d.models.map(usdPerEquivalentAtList).find((x) => x !== null) ?? null;
+    if (d.keptWarm.costEquivalents) {
+      if (kwRate === null) unpriced += d.keptWarm.costEquivalents;
+      else paidUsd = (paidUsd ?? 0) + d.keptWarm.costEquivalents * kwRate;
+    }
+  }
+  const notPaidBack = (desktopActive || terminal.some((r) => r.savedShare !== null)) && saved <= 0;
+  const r4 = (x: number | null) => (x === null ? null : Math.round(x * 10000) / 10000);
+
+  const totals: SummaryTotals = {
+    desktop: {
+      bases: sum(desktop, (d) => d.bases),
+      subBases: sum(desktop, (d) => d.subBases),
+      forks: sum(desktop, (d) => d.forks),
+      forksKnown,
+      pings: sum(desktop, (d) => d.pings),
+      pingsKnown: sum(desktop, (d) => d.pingsKnown),
+      meanForkReadShare: meanShare,
+      keptWarmSessions: sum(desktop, (d) => d.keptWarm.bases),
+      netSaving: desktopNet,
+      notPaidBack: desktopActive && desktopNet <= 0,
+    },
+    terminal: {
+      runs: sum(terminal, (r) => r.runs),
+      runsFromBaseOrPacket: sum(terminal, (r) => (sp(r) ? r.runs : r.runsWithBase)),
+      builds: sum(terminal, (r) => r.builds),
+      warmups: sum(terminal, (r) => r.warmups),
+    },
+    paidEquivalents: Math.round(paid),
+    savedEquivalents: Math.round(saved),
+    savedShare: saved > 0 && paid + saved > 0 ? Math.round((saved / (paid + saved)) * 1000) / 1000 : null,
+    notPaidBack,
+    estimated: desktop.some((d) => d.estimated),
+    paidUsd: r4(paidUsd),
+    savedUsd: savedUsd === null ? null : r4(Math.max(0, savedUsd)),
+    unpricedEquivalents: Math.round(unpriced),
+    listPriceDate: loadPriceTable().date,
+  };
+
+  // Days with activity, and the models seen, over every record in the period.
+  const inPeriod = (at: string) => {
+    const t = Date.parse(at);
+    return !Number.isNaN(t) && (period.from === undefined || t >= period.from) && t <= period.to;
+  };
+  const mine = (p: string) => !opts.project || p === opts.project;
+  const days = new Set<string>();
+  const models = new Set<string>();
+  for (const r of readRecords(home)) {
+    if (!mine(r.project) || !inPeriod(r.at)) continue;
+    days.add(localDay(Date.parse(r.at)));
+    if (r.model) models.add(r.model);
+  }
+  for (const r of readDesktopRecords(home)) {
+    if (!mine(r.project) || !inPeriod(r.at)) continue;
+    days.add(localDay(Date.parse(r.at)));
+    if (r.model) models.add(r.model);
+  }
+
+  const unknown = {
+    forks: sum(desktop, (d) => d.forksUnknown),
+    pings: sum(desktop, (d) => d.pingsUnknown + d.keptWarm.pingsUnknown),
+    forkSavings: sum(desktop, (d) => d.forksSavingUnknown),
+    total: 0,
+  };
+  unknown.total = unknown.forks + unknown.pings + unknown.forkSavings;
+
+  return {
+    period: {
+      kind: period.kind,
+      from: period.from === undefined ? null : new Date(period.from).toISOString(),
+      to: new Date(period.to).toISOString(),
+      days: period.days,
+    },
+    totals,
+    projects: [...projects.values()].sort((a, b) => a.project.localeCompare(b.project)),
+    unknown,
+    activeDays: days.size,
+    models: [...models].sort(),
+    packets: desktop.flatMap((d) => d.packets),
+    empty: projects.size === 0,
+  };
+}
+
+// ---- Text ----
+
+function plural(n: number, word: string, many = `${word}s`): string {
+  return `${n} ${n === 1 ? word : many}`;
+}
+
+export function short(n: number): string {
+  const a = Math.abs(n);
+  return a >= 10_000 ? `${Math.round(n / 1000)}K` : String(Math.round(n));
+}
+
+function pct(x: number | null): string {
+  return x === null ? 'n/a' : `${Math.round(x * 100)}%`;
+}
+
+function usd(n: number, date: string): string {
+  return `$${n.toFixed(Math.abs(n) < 1 ? 4 : 2)} at list price (${date})`;
+}
+
+const LIST_PRICE_NOTE =
+  'note: list price is a comparison, not a bill; on a subscription plan the same tokens count against usage limits instead';
+
+function periodTitle(p: Summary['period']): string {
+  if (p.kind === 'today') return 'Today';
+  if (p.kind === 'week') return 'Last 7 days';
+  if (p.kind === 'since') return `Since ${p.from?.slice(0, 10)}`;
+  return 'All records';
+}
+
+/** The total block (FR-01.2). */
+export function formatTotals(s: Summary): string {
+  const t = s.totals;
+  const d = t.desktop;
+  const date = t.listPriceDate;
+  const lines = [`${periodTitle(s.period)}, all projects`];
+  const sub = d.subBases ? ` (${plural(d.subBases, 'sub-base')})` : '';
+  const kept = d.keptWarmSessions ? `; ${plural(d.keptWarmSessions, 'session')} kept warm without a packet` : '';
+  lines.push(
+    `  desktop:  ${plural(d.bases, 'base')}${sub}, ${plural(d.forks, 'fork')}, ${plural(d.pings, 'ping')}${kept}` +
+      (d.forksKnown ? `; ${plural(d.forksKnown, 'fork')} with known usage read on average ${pct(d.meanForkReadShare)} of their start from cache` : ''),
+  );
+  lines.push(
+    `  terminal: ${plural(t.terminal.runs, 'terminal run')}, ${t.terminal.runsFromBaseOrPacket} started from a base or packet; ` +
+      `${plural(t.terminal.builds, 'base build')}, ${plural(t.terminal.warmups, 'warm-up')}`,
+  );
+  const est = t.estimated ? ' (estimated)' : '';
+  const paidUsd = t.paidUsd !== null ? `, ${usd(t.paidUsd, date)}` : '';
+  lines.push(`  paid:     ${short(t.paidEquivalents)} input-token equivalents${paidUsd}`);
+  if (t.notPaidBack) {
+    lines.push(`  saved:    not paid back yet${est}`);
+  } else if (t.savedShare === null) {
+    lines.push('  saved:    nothing yet (no fork or run started from a base)');
+  } else {
+    const savedUsd = t.savedUsd !== null ? `, ${usd(t.savedUsd, date)}` : '';
+    lines.push(
+      `  saved:    at least ${short(t.savedEquivalents)} input-token equivalents${savedUsd} (${pct(t.savedShare)} of what the period would have cost without faber-cache)${est}`,
+    );
+  }
+  if (t.unpricedEquivalents > 0) lines.push(`  ${short(t.unpricedEquivalents)} input-token equivalents are on models with no list price: no dollars for them`);
+  if (s.unknown.total) {
+    lines.push(
+      `  unknown:  ${plural(s.unknown.forks, 'fork')}, ${plural(s.unknown.pings, 'ping')} and ${s.unknown.forkSavings} fork savings could not be read; they are left out of every sum and mean`,
+    );
+  }
+  if (t.paidUsd !== null) lines.push(`  ${LIST_PRICE_NOTE}`);
+  return lines.join('\n');
+}
+
+/** One project's desktop route (FR-01.3, FR-04.5). */
+export function formatDesktopRoute(r: DesktopRoute, date = loadPriceTable().date): string {
+  const sub = r.subBases ? ` (${plural(r.subBases, 'sub-base')})` : '';
+  const known = r.forks ? ` (${r.forksKnown} with known usage)` : '';
+  const packets = r.packets.length
+    ? `; packet ${r.packets.map((p) => `${short(p.tokens)} tokens${p.estimated ? ' (estimated)' : ''}`).join(', ')}`
+    : '';
+  const lines = [
+    `${r.project}  (claude, desktop route)`,
+    `  desktop: ${plural(r.bases, 'base')}${sub}, ${plural(r.forks, 'fork')}${known}, ${plural(r.pings, 'ping')}${packets}`,
+  ];
+  if (r.meanForkReadShare !== null) lines.push(`  cache:   on average a fork read ${pct(r.meanForkReadShare)} of its start from cache`);
+  const est = r.estimated ? ' (estimated)' : '';
+  const costs =
+    `the forks saved ${short(r.grossSaving)}, loading the packet cost ${short(r.packetLoadCost)}, ` +
+    `${plural(r.pingsKnown, 'ping')} cost ${short(r.pingCost)} input-token equivalents`;
+  if (r.notPaidBack) {
+    lines.push(`  saved:   not paid back yet: ${plural(r.forks, 'fork')}, ${plural(r.pings, 'ping')}; ${costs}${est}`);
+  } else if (r.bases || r.forks || r.pings) {
+    const dollars = r.savedUsd !== null ? `, ${usd(r.savedUsd, date)}` : '';
+    lines.push(`  saved:   at least ${short(r.netSaving)} input-token equivalents${dollars}, net of the base and pings (${costs})${est}`);
+  }
+  if (r.pingsUnknown) lines.push(`  ${plural(r.pingsUnknown, 'ping')} could not be matched to the session file: the net saving leaves them out`);
+  if (r.forksUnknown) lines.push(`  ${plural(r.forksUnknown, 'fork')} with unknown usage (session file not readable)`);
+  if (r.forksSavingUnknown) lines.push(`  ${plural(r.forksSavingUnknown, 'fork')} of a base whose head read is unknown: saving unknown`);
+  const kw = r.keptWarm;
+  if (kw.bases || kw.forks || kw.pings) {
+    lines.push(
+      `  kept warm without a packet: ${plural(kw.bases, 'session')}, ${plural(kw.forks, 'fork')}, ${plural(kw.pings, 'ping')}; pings cost ${short(kw.costEquivalents)} input-token equivalents (no packet saving)`,
+    );
+  }
+  return lines.join('\n');
+}
+
+// ---- Share card ----
+
+export const CARD_VERSION = 1;
+
+/** The card's fields (FR-06.2). Field names and types are fixed within a card version (FR-07.2). */
+export interface Card {
+  cardVersion: number;
+  faberCache: string;
+  claudeCode: string | null;
+  models: string[];
+  periodDays: number;
+  activeDays: number;
+  projects: number;
+  desktopBases: number;
+  forks: number;
+  pings: number;
+  forksKnown: number;
+  meanForkReadShare: number | null;
+  packetKTokens: { min: number; max: number } | null;
+  terminalRuns: number;
+  paidKEquivalents: number;
+  savedKEquivalents: number;
+  savedShare: number | null;
+  listPriceUsd: { paid: number; saved: number; date: string } | null;
+}
+
+export class CardRefusedError extends Error {}
+
+export function buildCard(s: Summary, versions: { faberCache: string; claudeCode: string | null }): Card {
+  const t = s.totals;
+  const k = (n: number) => Math.round(n / 1000);
+  const sizes = s.packets.map((p) => k(p.tokens));
+  const mm = versions.claudeCode?.match(/^(\d+)\.(\d+)/);
+  return {
+    cardVersion: CARD_VERSION,
+    faberCache: versions.faberCache,
+    claudeCode: mm ? `${mm[1]}.${mm[2]}` : null,
+    models: [...new Set(s.models.map(modelFamilyName))].sort(),
+    periodDays: s.period.days ?? s.activeDays,
+    activeDays: s.activeDays,
+    projects: s.projects.length,
+    desktopBases: t.desktop.bases,
+    forks: t.desktop.forks,
+    pings: t.desktop.pings,
+    forksKnown: t.desktop.forksKnown,
+    meanForkReadShare: t.desktop.meanForkReadShare,
+    packetKTokens: sizes.length ? { min: Math.min(...sizes), max: Math.max(...sizes) } : null,
+    terminalRuns: t.terminal.runs,
+    paidKEquivalents: k(t.paidEquivalents),
+    savedKEquivalents: k(Math.max(0, t.savedEquivalents)),
+    savedShare: t.savedShare,
+    listPriceUsd:
+      t.paidUsd === null
+        ? null
+        : { paid: Math.round(t.paidUsd * 100) / 100, saved: Math.round((t.savedUsd ?? 0) * 100) / 100, date: t.listPriceDate },
+  };
+}
+
+export const CARD_SENT_NOTE = 'Nothing was sent. Copy this card and share it anywhere you choose, if you want to.';
+
+/** The card text: a few plain lines, one JSON line, then the note that nothing was sent (FR-06.1, FR-06.5). */
+export function formatCard(c: Card): string {
+  const packet = c.packetKTokens
+    ? c.packetKTokens.min === c.packetKTokens.max
+      ? `; packet ~${c.packetKTokens.min}K tokens`
+      : `; packet ~${c.packetKTokens.min}K-${c.packetKTokens.max}K tokens`
+    : '';
+  const saved =
+    c.savedShare === null ? 'nothing saved yet' : `saved ~${c.savedKEquivalents}K (${Math.round(c.savedShare * 100)}%)`;
+  const dollars = c.listPriceUsd
+    ? `; $${c.listPriceUsd.paid.toFixed(2)} paid, $${c.listPriceUsd.saved.toFixed(2)} saved at list price (${c.listPriceUsd.date})`
+    : '';
+  const lines = [
+    `faber-cache ${c.faberCache} usage card (${plural(c.periodDays, 'day')}, ${c.activeDays} with activity, ${plural(c.projects, 'project')})`,
+    `  models: ${c.models.join(', ') || 'none'}; Claude Code ${c.claudeCode ?? 'unknown'}`,
+    `  desktop: ${plural(c.desktopBases, 'base')}, ${plural(c.forks, 'fork')} (${c.forksKnown} known, mean ${pct(c.meanForkReadShare)} read from cache), ${plural(c.pings, 'ping')}${packet}`,
+    `  terminal and runners: ${plural(c.terminalRuns, 'run')}`,
+    `  paid ~${c.paidKEquivalents}K input-token equivalents, ${saved}${dollars}`,
+  ];
+  const text = lines.join('\n');
+  const json = JSON.stringify(c);
+  checkCard(c, text);
+  return [text, json, CARD_SENT_NOTE].join('\n');
+}
+
+/** The same secret and machine-path rules as the packet scan; a finding refuses the card and names the field (FR-06.4). */
+function checkCard(c: Card, text: string): void {
+  for (const [field, value] of Object.entries(c)) {
+    const found = scanHygiene(typeof value === 'string' ? value : JSON.stringify(value));
+    if (found.length) throw new CardRefusedError(`card refused: field "${field}" has a ${found[0].category} finding (${found[0].pattern}); nothing printed`);
+  }
+  const found = scanHygiene(text);
+  if (found.length) throw new CardRefusedError(`card refused: the card text has a ${found[0].category} finding (${found[0].pattern}); nothing printed`);
+}

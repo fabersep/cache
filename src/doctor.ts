@@ -7,6 +7,7 @@ import { Registry } from './registry.js';
 import { loadConfig } from './config.js';
 import { breakEven, loadMeasured, major } from './measured.js';
 import { ChurnWarning, computeAllPacketChurn, readRecords, RunRecord } from './records.js';
+import { desktopReadability } from './desktop-usage.js';
 
 export interface ModeReport {
   engine: string;
@@ -39,6 +40,8 @@ export interface DoctorReport {
   desktopBases: Array<{ id: string; project: string; forksToday: number }>;
   /** Feature 09 FR-07.3: features not available on this system. */
   platformNotes: string[];
+  /** Desktop sessions of the last 7 days and how many session files could be read (feature 07 FR-03.9). */
+  desktopUsage: { sessions: number; readable: number; message: string | null };
 }
 
 /** Feature 09 FR-03.3: what the session file check found, for the installed Claude Code version. */
@@ -133,6 +136,14 @@ export function doctor(home: string, bar = loadConfig(home).bar, now = Date.now(
     limits.push('the likely-warm time in status is not scoped to the login (no documented Claude Code output identifies the active login)');
   }
   const churnWarnings = computeAllPacketChurn(home, now);
+  const read = desktopReadability(home, now);
+  const desktopUsage = {
+    ...read,
+    message:
+      read.sessions > 0 && read.readable === 0
+        ? `desktop usage could not be read: none of the ${read.sessions} desktop session files of the last 7 days could be read (Claude Code ${currentByEngine.claude ?? 'version unknown'}); its session file format may have changed`
+        : null,
+  };
   const version = claude.installed ? claudeVersion() : null;
   const sessionFormat = Object.values(new Registry(home).load().bases)
     .filter((b) => b.engine === 'claude')
@@ -161,5 +172,6 @@ export function doctor(home: string, bar = loadConfig(home).bar, now = Date.now(
     sessionFormat,
     desktopBases,
     platformNotes,
+    desktopUsage,
   };
 }

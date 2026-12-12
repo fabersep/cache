@@ -33,7 +33,10 @@ export interface StatsRow {
   churnWarning?: ChurnWarning;
 }
 
-export function computeStats(home: string, opts: { project?: string; since?: string; now?: number } = {}): StatsRow[] {
+export function computeStats(
+  home: string,
+  opts: { project?: string; since?: string; now?: number; from?: number; to?: number; byModel?: boolean } = {},
+): Array<StatsRow & { model?: string }> {
   const project = opts.project ? resolveProject(opts.project) : undefined;
   const since = opts.since ? Date.parse(opts.since) : undefined;
   if (opts.since && Number.isNaN(since)) throw new Error(`--since: not a date: ${opts.since}`);
@@ -44,12 +47,14 @@ export function computeStats(home: string, opts: { project?: string; since?: str
   for (const r of readRecords(home)) {
     if (project && r.project !== project) continue;
     if (since !== undefined && Date.parse(r.at) < since) continue;
-    const g = [r.project, r.profile, r.engine, r.mode].join('\u0000');
+    if (opts.from !== undefined && Date.parse(r.at) < opts.from) continue;
+    if (opts.to !== undefined && Date.parse(r.at) > opts.to) continue;
+    const g = [r.project, r.profile, r.engine, r.mode, opts.byModel ? r.model : ''].join('\u0000');
     const list = groups.get(g) ?? [];
     list.push(r);
     groups.set(g, list);
   }
-  const rows: StatsRow[] = [];
+  const rows: Array<StatsRow & { model?: string }> = [];
   for (const list of groups.values()) {
     const runs = list.filter((r) => r.kind === 'run');
     const head = list[0];
@@ -65,6 +70,7 @@ export function computeStats(home: string, opts: { project?: string; since?: str
     const saved = forks.length ? forks.reduce((n, r) => n + forkSaving(r), 0) - overhead : 0;
     const rate = usdPerEquivalent(list);
     rows.push({
+      ...(opts.byModel ? { model: head.model } : {}),
       project: head.project,
       profile: head.profile,
       engine: head.engine,
