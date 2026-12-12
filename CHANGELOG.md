@@ -2,6 +2,18 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0](https://github.com/fabersep/cache/compare/v0.5.0...v0.6.0) (2026-12-12)
+
+
+### Features
+
+* cache health and failure reporting (feature 09) ([#42](https://github.com/fabersep/cache/issues/42)) ([38175a9](https://github.com/fabersep/cache/commit/38175a92eb5e42182d59acab955b6a2b057118c4))
+* desktop plugin day one and the v0.6 specs (features 07 to 09) ([#35](https://github.com/fabersep/cache/issues/35)) ([4828bad](https://github.com/fabersep/cache/commit/4828bad6bd8a9b532a5e9c9db5185c4f6c800c0b))
+* desktop Stop hook keeps the feature 06 FR-05.4 size fields ([#37](https://github.com/fabersep/cache/issues/37)) ([67a9bd6](https://github.com/fabersep/cache/commit/67a9bd694bdcf7a6a37ff7f5a6a4566395b55561))
+* session hand-off, faber-handoff and faber-continue skills, and the 150K context warning (feature 08) ([#41](https://github.com/fabersep/cache/issues/41)) ([b877cdd](https://github.com/fabersep/cache/commit/b877cdde6af3d89d655b3a1064bcd2ee7295e2f6))
+* several desktop bases, sub-bases, keep-warm for any session and base titles (feature 06 v0.6) ([#40](https://github.com/fabersep/cache/issues/40)) ([1cdd648](https://github.com/fabersep/cache/commit/1cdd64830a03a35b4998a19a0b605e17a064d5cb))
+* usage stats for today and the week, desktop usage and an anonymous share card (feature 07) ([#43](https://github.com/fabersep/cache/issues/43)) ([b26765a](https://github.com/fabersep/cache/commit/b26765af2bfbe411e595bdd98e3f6fbd6e071db9))
+
 ## [0.5.0](https://github.com/fabersep/cache/compare/v0.4.0...v0.5.0) (2026-12-11)
 
 
