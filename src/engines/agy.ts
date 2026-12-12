@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { binCommand } from '../bin.js';
 import { BYPASS_MODE, Profile } from '../config.js';
 import { Usage } from '../records.js';
 import { currentDepth, DEPTH_ENV, EngineRun, EngineStatus, RunOptions } from './claude.js';
@@ -13,7 +14,7 @@ let versionCache: string | null | undefined;
 
 export function agyVersion(): string | null {
   if (versionCache !== undefined) return versionCache;
-  const out = spawnSync(agyBin(), ['--version'], { encoding: 'utf8' });
+  const out = spawnSync(...binCommand(agyBin(), ['--version']), { encoding: 'utf8' });
   if (out.error || out.status !== 0) {
     versionCache = null;
   } else {
@@ -65,7 +66,7 @@ function usageOfAgy(u: Record<string, unknown> | undefined): Usage | null {
 /** One headless `agy` call; sends the prompt as a stream-json user message on stdin. */
 export function runAgy(opts: RunOptions): Promise<EngineRun> {
   return new Promise((resolve) => {
-    const child = spawn(agyBin(), agyArgs(opts), {
+    const child = spawn(...binCommand(agyBin(), agyArgs(opts)), {
       cwd: opts.cwd,
       env: { ...process.env, [DEPTH_ENV]: String(currentDepth() + 1) },
       stdio: ['pipe', 'pipe', 'pipe'],

@@ -55,6 +55,8 @@ export interface RunRecord {
   task?: string;
   unverified?: boolean;
   note?: string;
+  /** The entry's health after this request, when not ok (feature 09 FR-05.1). */
+  health?: { state: string; cause: string };
 }
 
 export function recordsDir(home: string): string {

@@ -5,6 +5,7 @@
  * direct JSON switches for MCP servers (`user`/`project`) and user plugins (`user`).
  */
 import * as fs from 'node:fs';
+import { binCommand } from '../bin.js';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { ChildProcess, spawn } from 'node:child_process';
@@ -119,7 +120,7 @@ interface CmdResult {
 function runAgyCmd(args: string[], cwd: string, timeoutMs: number): Promise<CmdResult> {
   const shown = `agy ${args.join(' ')}`;
   return new Promise((resolve, reject) => {
-    const child = spawn(agyBin(), args, {
+    const child = spawn(...binCommand(agyBin(), args), {
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
@@ -270,7 +271,7 @@ export function runLiveToolsProbe(cwd: string, timeoutMs: number, version: strin
   const shown = `agy ${args.join(' ')}`;
   const preExistingIds = snapshotProbeConversationIds();
   return new Promise((resolve, reject) => {
-    const child = spawn(agyBin(), args, {
+    const child = spawn(...binCommand(agyBin(), args), {
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',

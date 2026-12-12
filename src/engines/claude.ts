@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { binCommand } from '../bin.js';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -72,7 +73,7 @@ let loginIdCache: string | null | undefined;
 
 export function claudeVersion(): string | null {
   if (versionCache !== undefined) return versionCache;
-  const out = spawnSync(claudeBin(), ['--version'], { encoding: 'utf8' });
+  const out = spawnSync(...binCommand(claudeBin(), ['--version']), { encoding: 'utf8' });
   if (out.error || out.status !== 0) {
     versionCache = null;
   } else {
@@ -102,7 +103,7 @@ function parseAuthStatus(stdout: string, exitStatus: number | null): { loggedIn:
 /** Hashed active login identifier from `claude auth status` when available, else null (R-08). */
 export function claudeLoginId(): string | null {
   if (loginIdCache !== undefined) return loginIdCache;
-  const out = spawnSync(claudeBin(), ['auth', 'status'], { encoding: 'utf8' });
+  const out = spawnSync(...binCommand(claudeBin(), ['auth', 'status']), { encoding: 'utf8' });
   loginIdCache = parseAuthStatus(out.stdout ?? '', out.status).loginId;
   return loginIdCache;
 }
@@ -112,7 +113,7 @@ export function claudeStatus(): EngineStatus {
   if (!version) {
     return { engine: 'claude', installed: false, version: null, loggedIn: null, loginId: null, message: 'not installed: install Claude Code, then run `claude auth login`' };
   }
-  const out = spawnSync(claudeBin(), ['auth', 'status'], { encoding: 'utf8' });
+  const out = spawnSync(...binCommand(claudeBin(), ['auth', 'status']), { encoding: 'utf8' });
   const { loggedIn, loginId } = parseAuthStatus(out.stdout ?? '', out.status);
   loginIdCache = loginId;
   return {
@@ -136,15 +137,36 @@ function claudeConfigDir(): string {
  * ancestors in a `derived-from` record near the top; the file's mtime is its last request.
  */
 export function lastForkActivity(projectDir: string, sessions: string[], since = 0): number | null {
-  if (sessions.length === 0) return null;
-  const dir = path.join(claudeConfigDir(), 'projects', projectDir.replace(/[^a-zA-Z0-9]/g, '-'));
+  return scanForkActivity(projectDir, sessions, since).latest;
+}
+
+/** The project's session folder under the Claude Code config folder. */
+export function sessionFolder(projectDir: string): string {
+  return path.join(claudeConfigDir(), 'projects', projectDir.replace(/[^a-zA-Z0-9]/g, '-'));
+}
+
+export interface ForkActivityScan {
+  latest: number | null;
+  /**
+   * Feature 09 FR-03.2: `missing` (no folder), `empty` (no session file), `ok` (at least one file has
+   * the `derived-from` line that names a parent), `unrecognized` (files, none with that line).
+   */
+  format: 'missing' | 'empty' | 'ok' | 'unrecognized';
+  files: number;
+}
+
+/** Fork activity plus the session file format check (feature 09 FR-03.2). */
+export function scanForkActivity(projectDir: string, sessions: string[], since = 0): ForkActivityScan {
+  const dir = sessionFolder(projectDir);
   let names: string[];
   try {
     names = fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl'));
   } catch {
-    return null;
+    return { latest: null, format: 'missing', files: 0 };
   }
+  if (names.length === 0) return { latest: null, format: 'empty', files: 0 };
   let latest: number | null = null;
+  let recognized = false;
   for (const name of names) {
     const file = path.join(dir, name);
     let mtime: number;
@@ -153,13 +175,20 @@ export function lastForkActivity(projectDir: string, sessions: string[], since =
     } catch {
       continue;
     }
-    if (mtime <= since || (latest !== null && mtime <= latest)) continue;
-    if (derivedFromAny(file, sessions)) latest = mtime;
+    const check = !recognized || (sessions.length > 0 && mtime > since && (latest === null || mtime > latest));
+    if (!check) continue;
+    const parents = derivedFrom(file);
+    if (parents === null) continue;
+    recognized = true;
+    if (sessions.length > 0 && mtime > since && (latest === null || mtime > latest) && parents.some((id) => sessions.includes(id))) {
+      latest = mtime;
+    }
   }
-  return latest;
+  return { latest, format: recognized ? 'ok' : 'unrecognized', files: names.length };
 }
 
-function derivedFromAny(file: string, sessions: string[]): boolean {
+/** The parent session IDs a transcript's `derived-from` line names, or null when it has none. */
+function derivedFrom(file: string): string[] | null {
   let head: string;
   try {
     const fd = fs.openSync(file, 'r');
@@ -170,19 +199,19 @@ function derivedFromAny(file: string, sessions: string[]): boolean {
       fs.closeSync(fd);
     }
   } catch {
-    return false;
+    return null;
   }
   for (const line of head.split('\n')) {
     if (!line.includes('"derived-from"')) continue;
     try {
       const rec = JSON.parse(line) as { type?: string; sessions?: { id?: string }[] };
       if (rec.type !== 'derived-from') continue;
-      return (rec.sessions ?? []).some((s) => s.id !== undefined && sessions.includes(s.id));
+      return (rec.sessions ?? []).map((s) => s.id).filter((id): id is string => typeof id === 'string');
     } catch {
       continue;
     }
   }
-  return false;
+  return null;
 }
 
 /** Whether per-machine sections are moved out of the system prompt (FR-01.3, FR-01.6). */
@@ -349,7 +378,7 @@ function usageOf(u: Record<string, unknown> | undefined): Usage | null {
 /** One headless `claude -p` call; the first request's usage comes from the first assistant event. */
 export function runClaude(opts: RunOptions): Promise<EngineRun> {
   return new Promise((resolve) => {
-    const child = spawn(claudeBin(), headlessArgs(opts), {
+    const child = spawn(...binCommand(claudeBin(), headlessArgs(opts)), {
       cwd: opts.cwd,
       env: { ...process.env, [DEPTH_ENV]: String(currentDepth() + 1) },
       stdio: ['pipe', 'pipe', 'pipe'],

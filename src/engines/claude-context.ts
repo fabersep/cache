@@ -3,6 +3,7 @@
  * deny-rule and plugin switches across the settings scopes, and built-in tool sizes by difference.
  */
 import * as fs from 'node:fs';
+import { binCommand } from '../bin.js';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -164,7 +165,7 @@ export function runDiscovery(project: string, extra: string[] = [], timeoutSec?:
   const args = discoveryArgs(extra);
   const shown = `claude ${args.join(' ')}`;
   return new Promise((resolve, reject) => {
-    const child = spawn(claudeBin(), args, { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(...binCommand(claudeBin(), args), { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     const ms = timeoutSec !== undefined ? timeoutSec * 1000 : discoveryTimeoutMs();

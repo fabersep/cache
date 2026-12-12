@@ -65,11 +65,15 @@ export function setup(opts: { excludeDynamic?: boolean; git?: boolean; agy?: boo
   fs.writeFileSync(path.join(project, 'AGENTS.md'), `# AGENTS\n\n${'Project rule line.\n'.repeat(200)}`);
   fs.writeFileSync(path.join(project, 'docs', 'master-prd.md'), `# PRD\n\n${'Product line.\n'.repeat(400)}`);
   fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify({ excludeDynamicSystemPromptSections: opts.excludeDynamic ?? true }));
-  const bin = path.join(root, 'claude');
-  fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
-  fs.chmodSync(bin, 0o755);
-  const agyBinPath = path.join(root, 'agy');
-  if (opts.agy) {
+  // Windows cannot run a shebang script: there the fake engines run as .js files through Node (src/bin.ts).
+  const win = process.platform === 'win32';
+  const bin = win ? FAKE : path.join(root, 'claude');
+  if (!win) {
+    fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+    fs.chmodSync(bin, 0o755);
+  }
+  const agyBinPath = win ? FAKE_AGY : path.join(root, 'agy');
+  if (opts.agy && !win) {
     fs.writeFileSync(agyBinPath, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_AGY}" "$@"\n`);
     fs.chmodSync(agyBinPath, 0o755);
   }
@@ -83,12 +87,15 @@ export function setup(opts: { excludeDynamic?: boolean; git?: boolean; agy?: boo
     FABER_CACHE_HOME: home,
     FABER_CACHE_CLAUDE_BIN: bin,
     FABER_CACHE_AGY_BIN: opts.agy ? agyBinPath : path.join(root, 'no-agy'),
+    USERPROFILE: root,
     FABER_CACHE_CODEX_BIN: path.join(root, 'no-codex'),
     CLAUDE_CONFIG_DIR: claudeDir,
     FABER_CACHE_CLAUDE_MANAGED: path.join(root, 'managed-settings.json'),
     FAKE_DIR: fakeDir,
   };
   for (const k of FAKE_KEYS) delete process.env[k];
+  // A test run inside the desktop app must not look like a desktop session (feature 09 R-02).
+  delete process.env.CLAUDE_CODE_DESKTOP_APP_VERSION;
   Object.assign(process.env, env);
   resetVersionCache();
   resetAgyVersionCache();

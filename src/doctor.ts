@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process';
+import { binCommand } from './bin.js';
 import { agyStatus, agyVersion, UNVERIFIED_MESSAGE } from './engines/agy.js';
-import { claudeStatus, claudeVersion, EngineStatus, excludeDynamicOn } from './engines/claude.js';
+import { claudeStatus, claudeVersion, EngineStatus, excludeDynamicOn, scanForkActivity } from './engines/claude.js';
+import { DesktopBaseRegistry } from './desktop-base.js';
+import { Registry } from './registry.js';
 import { loadConfig } from './config.js';
 import { breakEven, loadMeasured, major } from './measured.js';
 import { ChurnWarning, computeAllPacketChurn, readRecords, RunRecord } from './records.js';
@@ -30,6 +33,21 @@ export interface DoctorReport {
   misses: MissReport[];
   limits: string[];
   churnWarnings: ChurnWarning[];
+  /** Feature 09 FR-03.3: the session file format check per fork-route base. */
+  sessionFormat: Array<{ project: string; key: string; result: string }>;
+  /** Feature 09 FR-04.5: forks counted today per current desktop base. */
+  desktopBases: Array<{ id: string; project: string; forksToday: number }>;
+  /** Feature 09 FR-07.3: features not available on this system. */
+  platformNotes: string[];
+}
+
+/** Feature 09 FR-03.3: what the session file check found, for the installed Claude Code version. */
+export function sessionFormatResult(format: string, version: string | null): string {
+  const v = version ?? 'unknown version';
+  if (format === 'ok') return `recognized for Claude Code ${v}`;
+  if (format === 'unrecognized') return `not recognized for Claude Code ${v} (no session file names its parent)`;
+  if (format === 'empty') return 'no session files yet';
+  return 'no session folder yet';
 }
 
 /** Engine adapters and their modes; Codex is planned for a later release. */
@@ -42,7 +60,7 @@ const MODES: Array<{ engine: string; mode: string; note: string }> = [
 ];
 
 function otherEngine(engine: string, bin: string): EngineStatus {
-  const out = spawnSync(bin, ['--version'], { encoding: 'utf8' });
+  const out = spawnSync(...binCommand(bin, ['--version']), { encoding: 'utf8' });
   if (out.error || out.status !== 0) {
     return { engine, installed: false, version: null, loggedIn: null, message: 'not installed' };
   }
@@ -115,5 +133,33 @@ export function doctor(home: string, bar = loadConfig(home).bar, now = Date.now(
     limits.push('the likely-warm time in status is not scoped to the login (no documented Claude Code output identifies the active login)');
   }
   const churnWarnings = computeAllPacketChurn(home, now);
-  return { engines, settings: { excludeDynamicSystemPromptSections: excludeDynamicOn() }, modes, misses, limits, churnWarnings };
+  const version = claude.installed ? claudeVersion() : null;
+  const sessionFormat = Object.values(new Registry(home).load().bases)
+    .filter((b) => b.engine === 'claude')
+    .map((b) => {
+      const scan = scanForkActivity(b.project, [b.warmSession, b.baseSession].filter((x): x is string => !!x));
+      return { project: b.project, key: b.key, result: sessionFormatResult(scan.format, version) };
+    });
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const desktopBases = new DesktopBaseRegistry(home)
+    .load()
+    .filter((b) => b.status === 'current')
+    .map((b) => ({
+      id: b.id,
+      project: b.project,
+      forksToday: Object.values(b.forkStarts ?? {}).filter((f) => Date.parse(f.at) >= today.getTime()).length,
+    }));
+  const platformNotes = process.platform === 'darwin' ? [] : ['keep-awake is not available on this system (macOS only); keep-warm still runs'];
+  return {
+    engines,
+    settings: { excludeDynamicSystemPromptSections: excludeDynamicOn() },
+    modes,
+    misses,
+    limits,
+    churnWarnings,
+    sessionFormat,
+    desktopBases,
+    platformNotes,
+  };
 }

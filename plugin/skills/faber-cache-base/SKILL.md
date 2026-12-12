@@ -15,8 +15,10 @@ Load the project's desktop packet into this session so every fork made from it r
 Run:
 
 ```bash
-command -v faber-cache && faber-cache --version
+faber-cache --version
 ```
+
+(This works in every shell the app uses, on macOS and Windows; a "command not found" or "not recognized" error means it is not installed.)
 
 If `faber-cache` is not installed, or if its version is older than `0.5.0`:
 - Print:
