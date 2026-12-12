@@ -2,7 +2,7 @@
 id: feature.cache-health-and-reporting.acceptance_criteria
 type: acceptance_criteria
 feature: cache-health-and-reporting
-status: draft
+status: approved
 last_updated: 2026-12-12
 ---
 
