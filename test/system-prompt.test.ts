@@ -222,7 +222,7 @@ test('05 AC-10: print mode shows the command and starts nothing', () => {
   const r = e.cli(['open', '--project', e.project, '--print']);
   assert.equal(r.code, 0, r.stderr);
   const line = r.stdout.trim();
-  assert.ok(line.startsWith(`cd ${e.project} && `));
+  assert.ok(line.startsWith(`cd ${e.project} && `) || line.startsWith(`cd '${e.project}' && `), line);
   assert.match(line, /--append-system-prompt-file \S+packet-[0-9a-f]+\.md/);
   assert.match(line, /--settings /);
   assert.ok(!line.includes(' -p '));

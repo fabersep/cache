@@ -349,7 +349,8 @@ test('AC-24: open --print gives the interactive fork command', () => {
   assert.equal(lines.length, 1);
   const warmId = new Registry(e.home).load();
   const entry = Object.values(warmId.bases)[0];
-  assert.ok(lines[0].startsWith(`cd ${e.project} && `));
+  // A path with characters outside the plain set (a Windows path, for example) is single-quoted.
+  assert.ok(lines[0].startsWith(`cd ${e.project} && `) || lines[0].startsWith(`cd '${e.project}' && `), lines[0]);
   assert.ok(lines[0].includes(`--resume ${entry.warmSession} --fork-session`));
   assert.ok(!lines[0].includes(' -p '));
 });

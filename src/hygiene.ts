@@ -101,3 +101,21 @@ export function scanHygiene(content: string): HygieneFinding[] {
   return findings;
 }
 
+
+/**
+ * Replace every secret the scan knows with a marker (feature 09 FR-06.2) and count them. Machine
+ * paths are left to the caller, which maps them to `~`.
+ */
+export function redactSecrets(content: string): { text: string; removed: number } {
+  let removed = 0;
+  let text = content;
+  for (const rule of RULES) {
+    if (rule.category !== 'secret') continue;
+    const global = new RegExp(rule.regex.source, rule.regex.flags.includes('g') ? rule.regex.flags : `${rule.regex.flags}g`);
+    text = text.replace(global, () => {
+      removed++;
+      return '[REDACTED]';
+    });
+  }
+  return { text, removed };
+}

@@ -38,7 +38,8 @@ test('06 AC-01: installing the plugin gives the faber-cache-base skill', () => {
 
 test('06 AC-02: the skill without faber-cache names the install command and records nothing', () => {
   const skill = fs.readFileSync(SKILL_FILE, 'utf8');
-  assert.match(skill, /command -v faber-cache/);
+  // Feature 09 FR-07.2: the check is the command itself, which works in every shell.
+  assert.match(skill, /faber-cache --version/);
   assert.match(skill, /npm install -g @fabersep\/cache/);
   assert.match(skill, /stop immediately/i);
 
@@ -46,7 +47,7 @@ test('06 AC-02: the skill without faber-cache names the install command and reco
   const e = setup();
   let found = true;
   try {
-    execFileSync('/bin/sh', ['-c', 'command -v faber-cache'], { env: { PATH: '/nonexistent' }, stdio: 'pipe' });
+    execFileSync('faber-cache', ['--version'], { env: { PATH: path.join(e.root, 'nonexistent') }, stdio: 'pipe' });
   } catch {
     found = false;
   }

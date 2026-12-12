@@ -40,7 +40,17 @@ function sha(s: string): string {
 function writeAtomic(file: string, data: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, file);
+  // On Windows a rename over a file another run has open fails with EPERM/EBUSY/EACCES: retry briefly.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(tmp, file);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (attempt >= 50 || !['EPERM', 'EBUSY', 'EACCES'].includes(code ?? '')) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
 }
 
 function counter(name: string): number {

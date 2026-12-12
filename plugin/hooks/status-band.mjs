@@ -98,10 +98,43 @@ export function contextPart({ usage, kind, base, warnAt = DEFAULT_HANDOFF_WARN_A
 /** Warning mark of a band whose cache has likely expired (FR-05.2). */
 export const WARN_MARK = '\u26a0';
 
+/** Feature 09 FR-05: the line every health warning ends with. */
+export const REPORT_LINE = 'Report it: faber-cache report';
+/** A watcher heartbeat older than this means keep-warm should run but does not (feature 06 FR-03, feature 09 FR-04.4). */
+export const HEARTBEAT_STALE_MS = 2 * 60_000;
+
+function healthLabel(state) {
+  return state === 'likely-dropped' ? 'likely dropped' : String(state);
+}
+
+/** A model ID without a context-size suffix. */
+function modelFamily(model) {
+  return String(model || '').replace(/\[[^\]]*\]$/, '').trim().toLowerCase();
+}
+
+/**
+ * Feature 09 FR-05.3: the health part of the band. A base shows its state and cause (in place of its
+ * likely-warm time); a fork shows a short mark that its base is not ok. A changed packet (FR-04.3) and a
+ * keep-warm failure (FR-04.4) join the same part. Returns null when all is ok.
+ */
+export function healthPart({ base, kind, nowMs = Date.now() }) {
+  if (!base) return null;
+  const items = [];
+  const h = base.health && typeof base.health === 'object' && base.health.state ? base.health : null;
+  if (h) items.push(kind === 'base' ? `${healthLabel(h.state)}: ${h.cause}; ${h.advice}` : `base ${healthLabel(h.state)}`);
+  if (base.stale === true) items.push(kind === 'base' ? 'stale: packet changed, start a new base' : 'base stale: packet changed, start a new base');
+  if (kind === 'base') {
+    const kw = base.keepWarm || {};
+    const hb = tsOrZero(kw.heartbeatAt);
+    if (kw.state === 'running' && hb > 0 && nowMs - hb > HEARTBEAT_STALE_MS) items.push('keep-warm stopped (no watcher)');
+  }
+  return items.length ? items.join(' \u00b7 ') : null;
+}
+
 function keepWarmPart(kw) {
   const pings = typeof kw.pings === 'number' ? kw.pings : 0;
   const pingLabel = `${pings} ping${pings === 1 ? '' : 's'}`;
-  if (kw.state === 'error') return 'keep-warm stopped with an error';
+  if (kw.state === 'error') return `keep-warm stopped with an error`;
   if (kw.state === 'lapsed' || kw.state === 'lapsed-ended') return `keep-warm lapsed (${pingLabel})`;
   if (kw.state === 'stopped') return `keep-warm ended (${pingLabel})`;
   if (kw.enabled && kw.until) {
@@ -152,13 +185,18 @@ export function formatStatusBand({
     latestMs = ownLastMs;
   }
   const warmUntilMs = latestMs > 0 ? latestMs + lifetimeMs : 0;
-  const expired = warmUntilMs > 0 && nowMs > warmUntilMs;
+  const health = healthPart({ base, kind, nowMs });
+  // Feature 09 FR-01.4: a base not ok shows its state in place of its likely-warm time; a fork keeps its own.
+  const baseHealthy = !(base.health && base.health.state);
+  const expired = warmUntilMs > 0 && nowMs > warmUntilMs && (kind !== 'base' || baseHealthy);
   const timePart =
-    warmUntilMs === 0
+    warmUntilMs === 0 || (kind === 'base' && !baseHealthy)
       ? null
       : expired
         ? `cache likely expired at ${localHHMM(warmUntilMs)} (the next message writes it again)`
         : `warm until ~${localHHMM(warmUntilMs)}`;
+  const keepWarmFailed = kind === 'base' && (base.keepWarm || {}).state === 'error';
+  const needsReport = Boolean(health) || keepWarmFailed;
 
   const totals = usage
     ? `this session: ${formatTokens(usage.read)} read, ${formatTokens(usage.write)} written, ${formatTokens(usage.input)} uncached`
@@ -174,6 +212,8 @@ export function formatStatusBand({
           ? 'base (no packet)'
           : 'base',
     );
+    // Order (FR-05.3): health, likely expired, context size.
+    if (health) parts.push(health);
     if (timePart) parts.push(timePart);
     parts.push(keepWarmPart(base.keepWarm || {}));
     const forks = Array.isArray(base.forkSessionIds) ? base.forkSessionIds.length : 0;
@@ -183,6 +223,11 @@ export function formatStatusBand({
     if (ctxPart) parts.push(ctxPart);
   } else {
     parts.push('fork');
+    if (health) parts.push(health);
+    const firstModel = usage && typeof usage.firstModel === 'string' ? usage.firstModel : null;
+    if (firstModel && base.model && base.model !== 'unknown' && modelFamily(firstModel) !== modelFamily(base.model)) {
+      parts.push(`on another model (${firstModel}): this fork wrote the base again`);
+    }
     parts.push(
       usage && typeof usage.firstRead === 'number'
         ? `start: ${formatTokens(usage.firstRead)} from cache`
@@ -193,7 +238,8 @@ export function formatStatusBand({
     const ctxPart = contextPart({ usage, kind, base, warnAt: handoffWarnAt });
     if (ctxPart) parts.push(ctxPart);
   }
-  return `${expired ? `${WARN_MARK} ` : ''}faber-cache ${parts.join(' \u00b7 ')}`;
+  if (needsReport) parts.push(REPORT_LINE);
+  return `${expired || needsReport ? `${WARN_MARK} ` : ''}faber-cache ${parts.join(' \u00b7 ')}`;
 }
 
 /**

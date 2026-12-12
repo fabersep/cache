@@ -1,7 +1,7 @@
 {
   "name": "faber-cache-desktop",
   "version": "0.2.0",
-  "description": "FaberSEP Cache plugin for Claude Code in the terminal and the desktop app: desktop morning base (faber-cache-base), keep-warm, status band, and the session hand-off skills (faber-handoff, faber-continue).",
+  "description": "FaberSEP Cache plugin for Claude Code in the terminal and the desktop app: desktop morning base (faber-cache-base), keep-warm, status band, the session hand-off skills (faber-handoff, faber-continue), and faber-cache-report to send a redacted problem report with your consent.",
   "author": {
     "name": "FaberSEP"
   },

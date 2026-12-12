@@ -44,9 +44,12 @@ It drives the engines' own CLIs under the developer's existing logins; it never 
 | `src/core.ts` | `runTask`, `runTasks` (fan-out), `warm`, `openCommand`/`open`, `status` | `FR-02`–`FR-06` |
 | `src/stats.ts`, `src/doctor.ts` | Read the records; engines installed and logged in, measured modes, what differs for a flagged miss | `FR-09.3`, `FR-09.4`, `FR-12.5` |
 | `src/mcp.ts` | Four tools over stdio; depth marker, read-only profile, task, turn and time limits, children stopped on timeout or disconnect | `FR-08` |
-| `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `desktop-base` (and the desktop plugin's `desktop-*` commands and hooks), `handoff`, `statusline`, `stats`, `doctor`, `mcp` | `FR-12` |
+| `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `desktop-base` (and the desktop plugin's `desktop-*` commands and hooks), `handoff`, `statusline`, `stats`, `doctor`, `report`, `mcp`; an unexpected error prints one line and goes to the error log, and a hook never fails the prompt | `FR-12`; feature 09 `FR-05.4` |
 | `src/handoff.ts`, `src/statusline.ts` | Hand-off files under `handoffs/<project>/` (a git worktree counts as its main checkout, so a desktop fork in another worktree finds the hand-off): new path and leave-out list, newest or named, remove, 7-day clean-up inside `handoff`, `desktop-base` and `open`; the terminal status line's context and warning | feature 08 `FR-01`, `FR-05` |
-| `plugin/` | Separate Claude desktop plugin (`faber-cache-base` and `faber-cache-keep-warm` skills, hooks, status band mod); calls `faber-cache` commands and keeps no packet logic of its own | feature 06 `FR-01`, `FR-02`, `FR-06` |
+| `src/health.ts` | Health states (`ok`, `likely dropped`, `broken`, `unknown`) of terminal keys and fork-route bases in `health.json`, the terminal packet-read check against the key's reference read, the warning and report lines, the error log | feature 09 `FR-01`, `FR-02`, `FR-05` |
+| `src/report.ts` | `faber-cache report`: versions, platform, states, allowlisted error fields and the last day's records; redaction (project paths and names to a short hash, home to `~`, e-mail, user and machine names, the secret scan); a `gh` issue or a prefilled link only after a yes | feature 09 `FR-06` |
+| `src/bin.ts` | Starts an engine binary; a `.js` path runs through Node, so the same settings work on Windows | feature 09 `FR-07` |
+| `plugin/` | Separate Claude desktop plugin (`faber-cache-base`, `faber-cache-keep-warm` and `faber-cache-report` skills, hooks, status band mod); calls `faber-cache` commands and keeps no packet logic of its own. The hooks keep each desktop base's health on its record (fork's first request, app version, packet change), so the band shows it without reading anything else | feature 06 `FR-01`, `FR-02`, `FR-06`; feature 09 `FR-04` |
 
 ## 3. Data on disk
 
@@ -60,6 +63,9 @@ Everything lives under the cache home, outside every checkout (`FR-10.3`):
   locks/registry.lock    short lock around registry writes
   records/YYYY-MM.jsonl  one line per build, warm-up, run and open
   handoffs/<project>/    hand-off summaries (feature 08), removed once continued or after 7 days
+  health.json            health states of terminal keys and fork-route bases (feature 09)
+  errors.jsonl           unexpected errors with their stack (feature 09 FR-05.4); stays local
+  reports/               reports written by `faber-cache report` (feature 09 FR-06.3)
 ```
 
 Nothing deletes: an expired entry is replaced on its next build; engine sessions stay under the engine's own clean-up (`FR-08.6`).

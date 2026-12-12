@@ -7,6 +7,7 @@ import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, st
 import {
   DesktopBaseRegistry,
   loadDesktopPluginSettings,
+  markDesktopBaseStale,
   recordKeepWarmSession,
   recordSessionUsage,
   resolveDesktopBaseId,
@@ -24,6 +25,8 @@ import { PacketError } from './packet.js';
 import { computeAllPacketChurn } from './records.js';
 import { computeStats, formatStatsRow } from './stats.js';
 import { getPackageVersion } from './version.js';
+import { desktopRuntimeVersion, Health, healthLabel, healthWarningLine, logError, REPORT_LINE, unexpectedErrorLine } from './health.js';
+import { buildReport, loadReportFile, sendReport } from './report.js';
 
 const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a warm prompt cache
 
@@ -43,6 +46,7 @@ Usage (--project defaults to the current folder):
   faber-cache statusline   (Claude Code statusLine command; reads its JSON input)
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
   faber-cache doctor [--json]
+  faber-cache report [--print | --send <report file>]
   faber-cache context [--engine claude|agy] [--scope user|project|local] [--surface all|cli|desktop]
                       [--project <dir>] [--timeout <seconds>] [--live-tools]
                       [--list | --json | --measure [<tool>]]
@@ -69,6 +73,7 @@ const OPTIONS = {
   latest: { type: 'boolean' },
   since: { type: 'string' },
   print: { type: 'boolean' },
+  send: { type: 'string' },
   unset: { type: 'boolean' },
   json: { type: 'boolean' },
   list: { type: 'boolean' },
@@ -183,7 +188,9 @@ async function main(argv: string[]): Promise<number> {
           const badge = run.newKey && run.changedParts.length ? `  [new key: ${run.changedParts.join(', ')} changed]` : '';
           console.log(`    ${run.at}  ${run.kind}  ${usage}${badge}`);
         }
-        if (k.likelyExpired) {
+        if (k.health) {
+          console.log(`  ${healthLabel(k.health.state)}: ${k.health.cause}; ${k.health.advice}`);
+        } else if (k.likelyExpired) {
           console.log('  likely expired (next session writes the packet once)');
         } else if (k.likelyWarmUntil) {
           const hhmm = localHHMM(k.likelyWarmUntil);
@@ -227,7 +234,9 @@ async function main(argv: string[]): Promise<number> {
           `${indent}${marker} ${db.id}  desktop-base  ${modelLabel}  ${packetLabel}  started ${db.startedAt}  [${stateLabel}]${staleLabel}${parentLabel}`,
         );
         if (db.status === 'current') {
-          if (db.warmState === 'likely-warm' && db.likelyWarmUntil) {
+          if (db.health) {
+            console.log(`    ${healthLabel(db.health.state)}: ${db.health.cause}; ${db.health.advice}`);
+          } else if (db.warmState === 'likely-warm' && db.likelyWarmUntil) {
             const hhmm = localHHMM(db.likelyWarmUntil);
             console.log(`    likely warm until ${hhmm} local (${db.likelyWarmUntil}, not confirmed)`);
           } else {
@@ -242,6 +251,7 @@ async function main(argv: string[]): Promise<number> {
               `    keep-warm: ${untilPart}, watcher ${db.watcherStatus}, ${kw.pings} ping attempts, keep-awake ${db.keepAwakeStatus}${stopPart}${lapsePart}${errPart}`,
             );
           }
+          for (const w of db.warnings) console.log(`    warning: ${w}`);
           if (db.lastBasePromptAt) console.log(`    last base prompt: ${db.lastBasePromptAt}`);
           if (db.lastForkStartAt) console.log(`    last new fork: ${db.lastForkStartAt}`);
           if (db.lastForkPromptAt) console.log(`    last fork prompt: ${db.lastForkPromptAt}`);
@@ -254,10 +264,13 @@ async function main(argv: string[]): Promise<number> {
       }
       for (const r of s.rows) {
         console.log(
-          `${r.current ? '*' : ' '} ${r.key}  ${r.mode}/${r.profile}  ${r.model}  ${r.engine} ${r.engineVersion}  ${r.fresh ? 'fresh' : 'expired'}  uses ${r.uses}  read ${r.lastReadMinAgo} min ago${r.warm ? '  warm' : ''}`,
+          `${r.current ? '*' : ' '} ${r.key}  ${r.mode}/${r.profile}  ${r.model}  ${r.engine} ${r.engineVersion}  ${r.health ? healthLabel(r.health.state) : r.fresh ? 'fresh' : 'expired'}  uses ${r.uses}  read ${r.lastReadMinAgo} min ago${r.warm ? '  warm' : ''}`,
         );
+        if (r.health) console.log(`  ${r.health.cause}; ${r.health.advice}`);
       }
       console.log(`note: ${s.unseenSessionsNote}`);
+      // Feature 09 FR-05.2: the output ends with the report line when any entry is not ok.
+      if (s.notOk) console.log(REPORT_LINE);
       return 0;
     }
     case 'handoff': {
@@ -390,7 +403,15 @@ async function main(argv: string[]): Promise<number> {
           // Ignore malformed hook input; never block the prompt.
         }
       }
-      new DesktopBaseRegistry(ctx.home).recordPromptActivity({ sessionId, prompt, hostSessionId, now: ctx.now() });
+      const act = new DesktopBaseRegistry(ctx.home).recordPromptActivity({
+        sessionId,
+        prompt,
+        hostSessionId,
+        now: ctx.now(),
+        runtimeVersion: desktopRuntimeVersion(),
+        lifetimeMs: ctx.config.lifetimeMin * 60_000,
+      });
+      if (act.baseId) markDesktopBaseStale(ctx.home, ctx.config, act.baseId);
       return 0;
     }
     case 'desktop-hook-stop': {
@@ -434,13 +455,28 @@ async function main(argv: string[]): Promise<number> {
         results = [await runTask(ctx, req, task)];
       }
       if (values.json) {
-        console.log(JSON.stringify(results.map((r) => ({ task: r.task, ok: r.ok, reply: r.reply, error: r.error, record: r.record })), null, 2));
+        console.log(
+          JSON.stringify(
+            results.map((r) => ({ task: r.task, ok: r.ok, reply: r.reply, error: r.error, record: r.record, health: r.health?.state ?? 'ok' })),
+            null,
+            2,
+          ),
+        );
       } else {
         for (const r of results) {
           if (results.length > 1) console.log(`### ${r.task.split('\n')[0].slice(0, 80)}`);
           console.log(r.ok ? r.reply : `error: ${r.error}`);
           process.stderr.write(`faber-cache: ${summary(r)}\n`);
         }
+      }
+      // Feature 09 FR-05.1: one warning line per entry not ok, on standard error after the output.
+      const warned = new Set<string>();
+      for (const r of results) {
+        if (!r.health) continue;
+        const line = healthWarningLine(r.record.route === 'fork' ? `fork-route base ${r.record.key}` : `cache key ${r.record.key}`, r.health);
+        if (warned.has(line)) continue;
+        warned.add(line);
+        process.stderr.write(`faber-cache: ${line}\n`);
       }
       return results.every((r) => r.ok) ? 0 : 1;
     }
@@ -450,7 +486,39 @@ async function main(argv: string[]): Promise<number> {
         console.log(plan.command);
         return 0;
       }
-      return launchOpen(ctx, plan);
+      const code = await launchOpen(ctx, plan);
+      const after = status(ctx, req);
+      const h: Health | null =
+        after.systemPromptKeys.find((k) => k.key === plan.prepared.key)?.health ??
+        after.rows.find((r) => r.key === plan.prepared.key)?.health ??
+        null;
+      if (h) process.stderr.write(`faber-cache: ${healthWarningLine(`cache key ${plan.prepared.key}`, h)}\n`);
+      return code;
+    }
+    case 'report': {
+      // Feature 09 FR-06: written and shown in full; only a yes sends it.
+      if (values.send !== undefined) {
+        const r = loadReportFile(ctx.home, values.send);
+        const sent = sendReport(r);
+        console.log(sent.note);
+        return sent.via === 'none' ? 1 : 0;
+      }
+      const r = buildReport(ctx.home, { now: ctx.now() });
+      console.log(r.text);
+      console.log(`report file: ${r.file}`);
+      if (values.print) return 0;
+      if (!r.sendable) {
+        console.log('nothing was sent: the secret scan could not run, so the report is not offered for sending; attach the file by hand after checking it');
+        return 0;
+      }
+      const answer = await ask(`Open a GitHub issue with this report on fabersep/cache? [y/N] `);
+      if (!/^y(es)?$/i.test(answer.trim())) {
+        console.log('nothing was sent; the report file stays in the cache home');
+        return 0;
+      }
+      const sent = sendReport(r);
+      console.log(sent.note);
+      return 0;
     }
     case 'stats': {
       const rows = computeStats(ctx.home, { project: values.project, since: values.since });
@@ -516,6 +584,9 @@ async function main(argv: string[]): Promise<number> {
       for (const miss of d.misses) console.log(`cache miss ${miss.at} ${miss.key} read ${pct(miss.readShare)}: ${miss.differs.join('; ')}`);
       for (const limit of d.limits) console.log(`limit: ${limit}`);
       for (const w of d.churnWarnings) console.log(`warning (${w.project}): ${w.message}`);
+      for (const f of d.sessionFormat) console.log(`session file format (${f.project}, base ${f.key}): ${f.result}`);
+      for (const b of d.desktopBases) console.log(`desktop base ${b.id} (${b.project}): ${b.forksToday} fork${b.forksToday === 1 ? '' : 's'} counted today`);
+      for (const n of d.platformNotes) console.log(`note: ${n}`);
       return 0;
     }
     default:
@@ -524,13 +595,43 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
+/** Read one answer line from standard input. */
+async function ask(question: string): Promise<string> {
+  process.stdout.write(question);
+  const { createInterface } = await import('node:readline');
+  const rl = createInterface({ input: process.stdin });
+  return new Promise((resolve) => {
+    let done = false;
+    rl.once('line', (line) => {
+      done = true;
+      rl.close();
+      resolve(line);
+    });
+    rl.once('close', () => {
+      if (!done) resolve('');
+    });
+  });
+}
+
+/** Hooks of the desktop plugin never block the prompt (feature 09 FR-05.4, AC-26). */
+const HOOKS = new Set(['desktop-hook-prompt', 'desktop-hook-stop']);
+
+const command = process.argv[2] ?? '';
 main(process.argv.slice(2)).then(
   (code) => {
     if (code >= 0) process.exitCode = code;
   },
   (err) => {
     const known = err instanceof CacheError || err instanceof PacketError;
-    console.error(`faber-cache: ${known ? err.message : (err as Error).stack ?? String(err)}`);
-    process.exitCode = 1;
+    if (known) {
+      console.error(`faber-cache: ${err.message}`);
+      process.exitCode = 1;
+      return;
+    }
+    // Feature 09 FR-05.4: one line with what failed and the report line; the full error goes to the log.
+    const name = /^[a-z][a-z-]*$/.test(command) ? command : 'command';
+    const logged = logError(cacheHome(), name, err);
+    console.error(unexpectedErrorLine(name, err) + (logged ? '' : ' (the error log could not be written)'));
+    process.exitCode = HOOKS.has(command) ? 0 : 1;
   },
 );

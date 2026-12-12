@@ -539,7 +539,7 @@ test('03 AC-19, 02 AC-32: a plugin switch below the deciding scope is refused; a
   const d = await a.discover(e.project, 'user');
   const kit = d.items.find((i) => i.id === 'kit@market')!;
   const refused = a.plan([{ item: kit, to: 'off' }], 'user', e.project);
-  assert.match(refused.refusals[0], /decided by .*\.claude\/settings\.json/);
+  assert.match(refused.refusals[0], /decided by .*\.claude[\\/]settings\.json/);
   const ok = a.plan([{ item: kit, to: 'off' }], 'local', e.project);
   a.apply(ok);
   const d2 = await a.discover(e.project, 'local');
