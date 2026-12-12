@@ -29,6 +29,7 @@ export {
   parseKeepWarmUntil,
   renderDesktopPacket,
   saveDesktopPluginSettings,
+  sessionSizeFields,
   startDesktopBase,
 } from './desktop-base.js';
 export type {
@@ -38,6 +39,8 @@ export type {
   DesktopModelSource,
   DesktopPacket,
   DesktopPluginSettings,
+  DesktopSessionSizeFields,
+  DesktopSessionUsage,
   KeepWarmState,
   StartDesktopBaseRequest,
   StartDesktopBaseResult,

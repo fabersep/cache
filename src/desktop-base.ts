@@ -104,6 +104,49 @@ export interface DesktopSessionUsage {
   requests: number;
   lastRequestAt: string | null;
   updatedAt: string;
+  /*
+   * Fields below were added for FR-05.4 (AC-67). Records written before them lack them; read them
+   * with `sessionSizeFields`, which reports a missing field as unknown (null).
+   */
+  /** The transcript path the `Stop` hook gave. */
+  transcriptPath?: string | null;
+  /** Uncached input, cache write and model of the session's first own request. */
+  firstInput?: number | null;
+  firstWrite?: number | null;
+  firstModel?: string | null;
+  /** Size of the last own request: its cache read, cache write and input together. */
+  lastRequestSize?: number | null;
+  /** Base only: size of its last request in the turn the skill ran (the base with the packet loaded). */
+  skillTurnSize?: number | null;
+  /** Base only: whether the skill's turn was the session's first. */
+  skillTurnFirst?: boolean | null;
+}
+
+/** The FR-05.4 size fields of a session's usage, each null when unknown (older records, AC-67). */
+export interface DesktopSessionSizeFields {
+  transcriptPath: string | null;
+  firstRead: number | null;
+  firstInput: number | null;
+  firstWrite: number | null;
+  firstModel: string | null;
+  lastRequestAt: string | null;
+  lastRequestSize: number | null;
+  skillTurnSize: number | null;
+  skillTurnFirst: boolean | null;
+}
+
+export function sessionSizeFields(u: DesktopSessionUsage | null | undefined): DesktopSessionSizeFields {
+  return {
+    transcriptPath: u?.transcriptPath ?? null,
+    firstRead: u?.firstRead ?? null,
+    firstInput: u?.firstInput ?? null,
+    firstWrite: u?.firstWrite ?? null,
+    firstModel: u?.firstModel ?? null,
+    lastRequestAt: u?.lastRequestAt ?? null,
+    lastRequestSize: u?.lastRequestSize ?? null,
+    skillTurnSize: u?.skillTurnSize ?? null,
+    skillTurnFirst: u?.skillTurnFirst ?? null,
+  };
 }
 
 export interface DesktopPluginSettings {
@@ -565,8 +608,13 @@ export function summarizeTranscriptUsage(
   text: string,
   sessionId: string,
   nowMs: number = Date.now(),
+  opts: { skillTurnAt?: string | null } = {},
 ): DesktopSessionUsage {
-  const byId = new Map<string, { at: string | null; u: Record<string, unknown> }>();
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  type Req = { at: string | null; u: Record<string, unknown>; model: string | null };
+  const byId = new Map<string, Req>();
+  /** Times of the session's own user prompts (not tool results or meta lines), in file order. */
+  const prompts: string[] = [];
   let anon = 0;
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
@@ -576,16 +624,23 @@ export function summarizeTranscriptUsage(
     } catch {
       continue;
     }
-    if (e.type !== 'assistant' || e.sessionId !== sessionId) continue;
+    if (e.sessionId !== sessionId) continue;
+    const at = typeof e.timestamp === 'string' ? e.timestamp : null;
     const msg = e.message as Record<string, unknown> | undefined;
+    if (e.type === 'user') {
+      if (at && e.isMeta !== true && isPromptContent(msg?.content)) prompts.push(at);
+      continue;
+    }
+    if (e.type !== 'assistant') continue;
     const u = msg?.usage as Record<string, unknown> | undefined;
     if (!u || typeof u !== 'object') continue;
     const id = typeof msg?.id === 'string' ? msg.id : `anon-${anon++}`;
-    const at = typeof e.timestamp === 'string' ? e.timestamp : null;
+    const model = typeof msg?.model === 'string' ? msg.model : null;
     const prev = byId.get(id);
-    byId.set(id, { at: prev?.at ?? at, u });
+    byId.set(id, { at: prev?.at ?? at, u, model: prev?.model ?? model });
   }
-  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const size = (u: Record<string, unknown>): number =>
+    num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens) + num(u.input_tokens);
   const out: DesktopSessionUsage = {
     firstRead: null,
     read: 0,
@@ -595,18 +650,59 @@ export function summarizeTranscriptUsage(
     requests: 0,
     lastRequestAt: null,
     updatedAt: new Date(nowMs).toISOString(),
+    firstInput: null,
+    firstWrite: null,
+    firstModel: null,
+    lastRequestSize: null,
   };
-  for (const { at, u } of byId.values()) {
+  let lastSeen: Req | null = null;
+  for (const r of byId.values()) {
+    const { at, u } = r;
     const read = num(u.cache_read_input_tokens);
-    if (out.firstRead === null) out.firstRead = read;
+    if (out.firstRead === null) {
+      out.firstRead = read;
+      out.firstInput = num(u.input_tokens);
+      out.firstWrite = num(u.cache_creation_input_tokens);
+      out.firstModel = r.model;
+    }
     out.read += read;
     out.write += num(u.cache_creation_input_tokens);
     out.input += num(u.input_tokens);
     out.output += num(u.output_tokens);
     out.requests += 1;
     if (at && (!out.lastRequestAt || at > out.lastRequestAt)) out.lastRequestAt = at;
+    if (!lastSeen || (at && (!lastSeen.at || at >= lastSeen.at))) lastSeen = r;
+  }
+  if (lastSeen) out.lastRequestSize = size(lastSeen.u);
+
+  // The skill's turn: the turn whose prompt is the latest one at or before the time the base was recorded.
+  if (opts.skillTurnAt) {
+    const t = opts.skillTurnAt;
+    let idx = -1;
+    for (let i = 0; i < prompts.length; i++) if (prompts[i] <= t) idx = i;
+    if (idx >= 0) {
+      const from = prompts[idx];
+      const to = prompts[idx + 1] ?? null;
+      let last: Req | null = null;
+      for (const r of byId.values()) {
+        if (!r.at || r.at < from || (to && r.at >= to)) continue;
+        if (!last || (last.at && r.at >= last.at)) last = r;
+      }
+      out.skillTurnSize = last ? size(last.u) : null;
+      out.skillTurnFirst = idx === 0;
+    } else {
+      out.skillTurnSize = null;
+      out.skillTurnFirst = null;
+    }
   }
   return out;
+}
+
+/** A user line is a prompt unless all its content blocks are tool results. */
+function isPromptContent(content: unknown): boolean {
+  if (typeof content === 'string') return content.trim().length > 0;
+  if (!Array.isArray(content) || content.length === 0) return false;
+  return content.some((c) => !(c && typeof c === 'object' && (c as { type?: unknown }).type === 'tool_result'));
 }
 
 /**
@@ -632,7 +728,17 @@ export function recordSessionUsage(
   } catch {
     return ignored;
   }
-  const usage = summarizeTranscriptUsage(text, sessionId, opts.now);
+  const prev = target.sessionUsage?.[sessionId];
+  // The skill turn is found once and then kept, so a later compaction of the transcript cannot lose it.
+  const skillKnown = own && prev?.skillTurnSize != null;
+  const usage = summarizeTranscriptUsage(text, sessionId, opts.now, {
+    skillTurnAt: own && !skillKnown ? target.startedAt : null,
+  });
+  usage.transcriptPath = transcriptPath;
+  if (skillKnown) {
+    usage.skillTurnSize = prev!.skillTurnSize;
+    usage.skillTurnFirst = prev!.skillTurnFirst ?? null;
+  }
   reg.update(target.id, (b) => {
     b.sessionUsage = { ...(b.sessionUsage ?? {}), [sessionId]: usage };
   });
