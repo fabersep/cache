@@ -10,6 +10,11 @@
 
 export const DEFAULT_LIFETIME_MS = 60 * 60_000;
 export const DEFAULT_RECORDS_PATH = '~/.faber/cache/desktop-bases.json';
+/** Hand-off warning threshold (feature 06 FR-05.6, feature 08 FR-05.1); `handoffWarnAt` in desktop-plugin.json. */
+export const DEFAULT_HANDOFF_WARN_AT = 150_000;
+export const FORK_HANDOFF_WARNING = 'same task: /faber-handoff, then fork the base; new task: fork the base';
+export const NO_PACKET_HANDOFF_WARNING =
+  "same task: /faber-handoff, then fork the project's morning base; new task: fork the morning base";
 
 function tsOrZero(iso) {
   if (!iso || typeof iso !== 'string') return 0;
@@ -76,6 +81,20 @@ export function formatTokens(n) {
   return `${(n / 1_000_000).toFixed(2)}M`.replace(/\.?0+M$/, 'M');
 }
 
+/**
+ * The context part of the band (FR-05.6): the last request's size as the `Stop` hook recorded it
+ * (FR-05.4), never the session's totals; at or above the threshold, the hand-off warning. A base with a
+ * packet shows neither (tasks do not run there); unknown size shows nothing.
+ */
+export function contextPart({ usage, kind, base, warnAt = DEFAULT_HANDOFF_WARN_AT }) {
+  if (kind === 'base' && base?.packet !== false) return null;
+  const size = numOrNull(usage?.lastRequestSize);
+  if (size === null || size <= 0) return null;
+  const label = `context ~${formatTokens(size)}`;
+  if (size < warnAt) return label;
+  return `${label}: ${kind === 'base' ? NO_PACKET_HANDOFF_WARNING : FORK_HANDOFF_WARNING}`;
+}
+
 /** Warning mark of a band whose cache has likely expired (FR-05.2). */
 export const WARN_MARK = '\u26a0';
 
@@ -110,6 +129,7 @@ export function formatStatusBand({
   sessionLastRequestAt = null,
   nowMs = Date.now(),
   lifetimeMs = DEFAULT_LIFETIME_MS,
+  handoffWarnAt = DEFAULT_HANDOFF_WARN_AT,
 }) {
   if (recordsUnreadable || !base) return '';
   const usage = (sessionId && base.sessionUsage && base.sessionUsage[sessionId]) || null;
@@ -159,6 +179,8 @@ export function formatStatusBand({
     const forks = Array.isArray(base.forkSessionIds) ? base.forkSessionIds.length : 0;
     parts.push(`${forks} fork${forks === 1 ? '' : 's'}`);
     if (totals) parts.push(totals);
+    const ctxPart = contextPart({ usage, kind, base, warnAt: handoffWarnAt });
+    if (ctxPart) parts.push(ctxPart);
   } else {
     parts.push('fork');
     parts.push(
@@ -168,6 +190,8 @@ export function formatStatusBand({
     );
     if (totals) parts.push(totals);
     if (timePart) parts.push(timePart);
+    const ctxPart = contextPart({ usage, kind, base, warnAt: handoffWarnAt });
+    if (ctxPart) parts.push(ctxPart);
   }
   return `${expired ? `${WARN_MARK} ` : ''}faber-cache ${parts.join(' \u00b7 ')}`;
 }
@@ -193,6 +217,18 @@ export async function resolveRecordsPath($, options = {}) {
   }
   if (cacheHome) return `${expand(cacheHome).replace(/\/+$/, '')}/desktop-bases.json`;
   return expand(DEFAULT_RECORDS_PATH);
+}
+
+/** `handoffWarnAt` from `desktop-plugin.json` next to the records, else the default (FR-05.6). */
+export async function readHandoffWarnAt($, recordsPath) {
+  try {
+    const file = recordsPath.replace(/desktop-bases\.json$/, 'desktop-plugin.json');
+    const raw = await $.fs.read(file);
+    const v = JSON.parse(typeof raw === 'string' ? raw : String(raw ?? ''))?.handoffWarnAt;
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : DEFAULT_HANDOFF_WARN_AT;
+  } catch {
+    return DEFAULT_HANDOFF_WARN_AT;
+  }
 }
 
 /** This session's ID and folder from the host (`$.session`), else from the event. */
@@ -235,6 +271,7 @@ export async function renderStatusBand($, e, options = {}) {
 
   const ctx = await sessionContext($, e);
   const match = recordsUnreadable ? null : findMatchingBase(bases, ctx);
+  const handoffWarnAt = match ? (options.handoffWarnAt ?? (await readHandoffWarnAt($, recordsPath))) : DEFAULT_HANDOFF_WARN_AT;
 
   return formatStatusBand({
     base: match?.base ?? null,
@@ -245,6 +282,7 @@ export async function renderStatusBand($, e, options = {}) {
     sessionLastRequestAt,
     nowMs,
     lifetimeMs,
+    handoffWarnAt,
   });
 }
 
@@ -270,8 +308,8 @@ export const register = (on, options = {}) => {
     });
     if (!text) return next(e);
     const { Text } = $.ui.resolve(e);
-    // FR-05.2: a likely expired cache draws in the warning color instead of dim.
-    const props = text.startsWith(WARN_MARK) ? { color: 'yellow' } : { dimColor: true };
+    // FR-05.2: a likely expired cache, and FR-05.6: the hand-off warning, draw in the warning color instead of dim.
+    const props = text.startsWith(WARN_MARK) || text.includes('/faber-handoff') ? { color: 'yellow' } : { dimColor: true };
     return globalThis.h(Text, props, text);
   });
 

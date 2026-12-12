@@ -159,10 +159,15 @@ export interface DesktopPluginSettings {
   keepAwake: boolean;
   /** Hours keep-warm runs when the skill is given no end time (default 4, FR-03.1). */
   keepWarmHours?: number;
+  /** Context size at which the band and the terminal status line warn to hand off (feature 08 FR-05.1). */
+  handoffWarnAt?: number;
 }
 
 /** Default keep-warm span when the skill is given no end time (feature 06 FR-03.1). */
 export const DEFAULT_KEEP_WARM_HOURS = 4;
+
+/** Default hand-off warning threshold in tokens of context (feature 08 FR-05.1, feature 06 FR-05.6). */
+export const DEFAULT_HANDOFF_WARN_AT = 150_000;
 
 export interface DesktopCostEstimate {
   model: string;
@@ -250,7 +255,7 @@ export function defaultKeepWarm(keepAwakeSetting = true): DesktopKeepWarm {
 
 /**
  * Read desktop plugin settings from `<cache-home>/desktop-plugin.json`
- * (defaults: `keepAwake: true` (FR-03.8), `keepWarmHours: 4` (FR-03.1)).
+ * (defaults: `keepAwake: true` (FR-03.8), `keepWarmHours: 4` (FR-03.1), `handoffWarnAt: 150000` (FR-05.6)).
  */
 export function loadDesktopPluginSettings(home: string): Required<DesktopPluginSettings> {
   const file = path.join(home, 'desktop-plugin.json');
@@ -261,7 +266,8 @@ export function loadDesktopPluginSettings(home: string): Required<DesktopPluginS
     raw = {};
   }
   const hours = typeof raw.keepWarmHours === 'number' && raw.keepWarmHours > 0 ? raw.keepWarmHours : DEFAULT_KEEP_WARM_HOURS;
-  return { keepAwake: raw.keepAwake !== false, keepWarmHours: hours };
+  const warnAt = typeof raw.handoffWarnAt === 'number' && raw.handoffWarnAt > 0 ? raw.handoffWarnAt : DEFAULT_HANDOFF_WARN_AT;
+  return { keepAwake: raw.keepAwake !== false, keepWarmHours: hours, handoffWarnAt: warnAt };
 }
 
 export function saveDesktopPluginSettings(home: string, settings: DesktopPluginSettings): void {

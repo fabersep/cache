@@ -16,6 +16,8 @@ import {
   lastForkActivity,
   runClaude,
   systemPromptOpenArgs,
+  developerHasStatusLine,
+  HANDOFF_STATUS_LINE,
   systemPromptSettingsFingerprint,
 } from './engines/claude.js';
 import { agyKeyBits, agyVersion, runAgy, UNVERIFIED_MESSAGE } from './engines/agy.js';
@@ -41,6 +43,7 @@ import {
   DesktopCostEstimate,
   estimateDesktopKeepWarmCost,
 } from './desktop-base.js';
+import { cleanupHandoffs } from './handoff.js';
 import { developerExportsTelemetry, startTelemetryReceiver, TelemetryReceiver } from './telemetry.js';
 
 export const ENGINES = ['claude', 'agy', 'codex'] as const;
@@ -729,11 +732,15 @@ function refuseNoFork(engine: string | undefined): void {
 /** Plan an interactive session: system-prompt route by default (feature 05 FR-02), or fork of a warm base with `--route fork`. */
 export async function planOpen(ctx: Context, req: TaskRequest, opts: { print?: boolean } = {}): Promise<OpenPlan> {
   refuseNoFork(req.engine);
+  // Feature 08 FR-01.4: old hand-off files go inside commands that already run (no daemon).
+  cleanupHandoffs(ctx.home, ctx.now());
   const p = prepare(ctx, req, 'default', 'interactive');
   const bin = claudeBin();
   if (p.route === 'system-prompt') {
     const packetFile = renderPacket(ctx.home, p.packet, { now: ctx.now() });
-    const args = systemPromptOpenArgs(p.profile, p.model, packetFile, p.packet.excludePaths);
+    // Feature 08 FR-05.4: the hand-off status line for this session only, unless the developer has one.
+    const statusLine = developerHasStatusLine(p.projectDir) ? null : HANDOFF_STATUS_LINE;
+    const args = systemPromptOpenArgs(p.profile, p.model, packetFile, p.packet.excludePaths, statusLine);
     const command = `cd ${shellQuote(p.projectDir)} && ${[bin, ...args].map(shellQuote).join(' ')}`;
     if (opts.print) {
       new Registry(ctx.home).recordPrinted(p.projectDir, { packetHash: p.packet.hash, packetFile, at: ctx.now() });

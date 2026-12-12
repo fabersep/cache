@@ -2,7 +2,7 @@
 id: feature.session-handoff.acceptance_criteria
 type: acceptance_criteria
 feature: session-handoff
-status: draft
+status: approved
 last_updated: 2026-12-12
 ---
 
