@@ -1,11 +1,13 @@
 {
   "name": "fabersep-cache",
-  "owner": { "name": "FaberSEP" },
+  "owner": {
+    "name": "FaberSEP"
+  },
   "plugins": [
     {
       "name": "faber-cache-desktop",
       "source": "./plugin",
-      "description": "Claude desktop morning base for FaberSEP Cache: the faber-cache-base skill, keep-warm, and a status band."
+      "description": "FaberSEP Cache for Claude Code, terminal and desktop app: the desktop morning base, keep-warm, a status band, and session hand-off (faber-handoff, faber-continue)."
     }
   ]
 }

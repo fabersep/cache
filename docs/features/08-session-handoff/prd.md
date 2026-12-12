@@ -2,7 +2,7 @@
 id: feature.session-handoff.prd
 type: prd
 feature: session-handoff
-status: draft
+status: approved
 last_updated: 2026-12-12
 ---
 
@@ -157,3 +157,4 @@ flowchart TD
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gpt-6.2-sol | budget | private |
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
 | 2026-12-12 | waiver | §2.2, FR-01.4, FR-01.5, FR-02.1, FR-03.4, §6 clean-up rows, OQ-01, OQ-02, AC-05, AC-18 to AC-21: edits made after the two reviews | — | — | owner: written from the owner's own answers; no further review round needed | private |
+| 2026-12-12 | approval | whole spec (`v0.6` build), with feature 06 `FR-05.6`, `AC-57` to `AC-59`, `AC-65`, `AC-66` | — | — | approved by the owner; `R-03` stays open and the README marks the desktop `/compact` row as not yet measured | private |

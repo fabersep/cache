@@ -287,9 +287,50 @@ export function openArgs(mode: Mode, profile: Profile, model: string, session: s
   return [...sessionArgs(mode, profile, model), '--resume', session, '--fork-session'];
 }
 
-/** The interactive session on the system-prompt route (feature 05 FR-02.1). */
-export function systemPromptOpenArgs(profile: Profile, model: string, packetFile: string, excludePaths: string[]): string[] {
-  return systemPromptSessionArgs(profile, model, packetFile, excludePaths);
+/** The status line `faber-cache open` sets for its own session (feature 08 FR-05.4). */
+export const HANDOFF_STATUS_LINE = { type: 'command', command: 'faber-cache statusline' } as const;
+
+/** Whether any Claude Code settings layer of the developer sets a status line (feature 08 FR-05.4, AC-10). */
+export function developerHasStatusLine(projectDir: string): boolean {
+  const files = [
+    path.join(claudeConfigDir(), 'settings.json'),
+    path.join(projectDir, '.claude', 'settings.json'),
+    path.join(projectDir, '.claude', 'settings.local.json'),
+  ];
+  if (process.env.FABER_CACHE_CLAUDE_MANAGED) files.push(process.env.FABER_CACHE_CLAUDE_MANAGED);
+  for (const file of files) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> | null;
+      if (raw && typeof raw === 'object' && raw.statusLine !== undefined && raw.statusLine !== null) return true;
+    } catch {
+      // Missing or unreadable layer: no status line from it.
+    }
+  }
+  return false;
+}
+
+/**
+ * The interactive session on the system-prompt route (feature 05 FR-02.1). A status line, when given,
+ * goes into the same per-run settings (feature 08 FR-05.4); it is not sent to the model, so the prefix is unchanged.
+ */
+export function systemPromptOpenArgs(
+  profile: Profile,
+  model: string,
+  packetFile: string,
+  excludePaths: string[],
+  statusLine: { type: string; command: string } | null = null,
+): string[] {
+  const args = systemPromptSessionArgs(profile, model, packetFile, excludePaths);
+  if (!statusLine) return args;
+  const i = args.indexOf('--settings');
+  if (i >= 0) {
+    const merged = { ...(JSON.parse(args[i + 1]) as Record<string, unknown>), statusLine };
+    args[i + 1] = JSON.stringify(merged);
+  } else {
+    const at = args.indexOf('--append-system-prompt-file') + 2;
+    args.splice(at, 0, '--settings', JSON.stringify({ statusLine }));
+  }
+  return args;
 }
 
 function usageOf(u: Record<string, unknown> | undefined): Usage | null {
