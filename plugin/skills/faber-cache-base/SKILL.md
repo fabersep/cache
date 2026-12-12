@@ -70,7 +70,7 @@ The keep-warm commands find this session's base by themselves (through `CLAUDE_C
 
 ## Step 5: Name the session
 
-Set this session's title to the `title:` line from Step 2 (for example `Base · cache · Opus 5.5 · 12.12`) with the app's own session title tool. It may be a deferred tool: load it first (tool search for "session title"). If no such tool is available, keep the app's title and add one line to the reply: `The session title could not be set (no title tool in this session).` The base works the same either way.
+Set this session's title to the `title:` line from Step 2 (for example `Base · Opus 5.5 · 12.12 09:14 · cache`) with the app's own session title tool. It may be a deferred tool: load it first (tool search for "session title"). If no such tool is available, keep the app's title and add one line to the reply: `The session title could not be set (no title tool in this session).` The base works the same either way.
 
 ## Step 6: Report once
 

@@ -75,7 +75,7 @@ last_updated: 2026-12-12
 | `AC-57` | `FR-05` | Happy Path | The band warns when a fork's context reaches the hand-off threshold | `Draft` |
 | `AC-58` | `FR-05` | Edge Case | No warning below the threshold, without usage, or in the base | `Draft` |
 | `AC-59` | `FR-05` | Edge Case | The hand-off threshold follows the plugin setting | `Draft` |
-| `AC-60` | `FR-07` | Happy Path | The base names itself after the project, model and day | `Draft` |
+| `AC-60` | `FR-07` | Happy Path | The base names itself after the model, day, start time and project | `Draft` |
 | `AC-61` | `FR-07` | Happy Path | A fork's first prompt gets the title instruction | `Draft` |
 | `AC-62` | `FR-07` | Edge Case | Later fork prompts, the base and other sessions get no title instruction | `Draft` |
 | `AC-63` | `FR-07` | Edge Case | Without the app's title tool the base keeps its title and says so | `Draft` |
@@ -299,12 +299,12 @@ last_updated: 2026-12-12
 #### Scenario AC-16: The status band shows the base line and a fork line (manual check)
 - **GIVEN:** the plugin's status band is on, a base with keep-warm is open, and a fork of it has ended its first turn
 - **WHEN:** the developer looks at the base and at the fork
-- **THEN:** the base shows "base", a likely-warm end time as a clock time marked `~`, the keep-warm end time with its ping count and the number of forks; the fork shows "fork", what its first request read from cache, the session's read, write and uncached totals and its own likely-warm end time, with no pings
+- **THEN:** the base shows "base", a likely-warm end time as a clock time marked `~`, the keep-warm end time with its ping count and the number of forks; the fork shows "fork", what its first request read from cache and its own likely-warm end time, with no pings and no session totals
 
 #### Scenario AC-17: The band shows likely warm after a ping with no later request
 - **GIVEN:** the plugin's status band is on in a base whose last ping attempt was recorded 10 minutes ago, and the session reported no request after it
 - **WHEN:** the band is drawn
-- **THEN:** the band shows "base" and a likely-warm end time one lifetime after the ping, as a clock time marked `~`, the keep-warm end time with the ping count, and no totals until the `Stop` hook recorded them
+- **THEN:** the band shows "base" and a likely-warm end time one lifetime after the ping, as a clock time marked `~`, the keep-warm end time with the ping count, and no session totals
 
 #### Scenario AC-18: The band in a fork past the likely-warm time warns and shows no pings
 - **GIVEN:** the plugin's status band is on in a fork whose own last request, recorded by the `Stop` hook, was 90 minutes ago
@@ -407,10 +407,10 @@ last_updated: 2026-12-12
 
 ### Group H: Session titles
 
-#### Scenario AC-60: The base names itself after the project, model and day
-- **GIVEN:** a new desktop session in the project folder `cache` on Opus 5.5 on 12 December, with the app's session title tool available
+#### Scenario AC-60: The base names itself after the model, day, start time and project
+- **GIVEN:** a new desktop session at 09:14 on 12 December on Opus 5.5, in the project `cache` or in a git worktree of it, with the app's session title tool available
 - **WHEN:** the developer runs `faber-cache-base` and the base is recorded
-- **THEN:** the session's title is `Base · cache · Opus 5.5 · 12.12`
+- **THEN:** the session's title is `Base · Opus 5.5 · 12.12 09:14 · cache`
 
 #### Scenario AC-61: A fork's first prompt gets the title instruction
 - **GIVEN:** a recorded base and a fork of it whose first prompt carries the app's fork note naming the base's host session ID

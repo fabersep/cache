@@ -24,7 +24,7 @@ session 3  [head][your msg][project files]...              ├─ fork 2 [your m
 
 1. The skill runs `faber-cache desktop-base`. It collects the **packet**: the project files the app does not load by itself (the master PRD and architecture by default; `CLAUDE.md`, `AGENTS.md` and imports are already loaded by the app, so they are left out). It scans them for secrets and machine paths, cuts them into files small enough for one `Read` each, and records the base in `~/.faber/cache/desktop-bases.json`.
 2. The skill reads every file, so the packet becomes part of this session's conversation. Now the base holds the app's head, the auto-loaded files and the packet.
-3. It names the session `Base · <project> · <model> · <day.month>` and starts **keep-warm** until 18:00 (step 3).
+3. It names the session `Base · <model> · <day.month> <HH:MM> · <project>` and starts **keep-warm** until 18:00 (step 3).
 
 ### 2. Fork the base for each task
 

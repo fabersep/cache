@@ -6,6 +6,7 @@ import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, reso
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
 import {
   DesktopBaseRegistry,
+  FORK_TITLE_INSTRUCTION,
   loadDesktopPluginSettings,
   markDesktopBaseStale,
   recordKeepWarmSession,
@@ -416,6 +417,14 @@ async function main(argv: string[]): Promise<number> {
         lifetimeMs: ctx.config.lifetimeMin * 60_000,
       });
       if (act.baseId) markDesktopBaseStale(ctx.home, ctx.config, act.baseId);
+      // FR-07.3: only a fork's first prompt asks the model to name the session after its task.
+      if (act.kind === 'fork' && act.firstPrompt) {
+        console.log(
+          JSON.stringify({
+            hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: FORK_TITLE_INSTRUCTION },
+          }),
+        );
+      }
       return 0;
     }
     case 'desktop-hook-stop': {

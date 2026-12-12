@@ -28,7 +28,7 @@ Restart the desktop app. The plugin adds the skills below, two hooks that track 
 
 **Every morning**
 
-1. Open a new session in the project and run `/faber-cache-base 18:00` (the end time for keep-warm; no time keeps it warm for 4 hours, `no` turns it off). The skill loads the packet (master PRD, architecture and the other packet files the app does not load by itself), names the session `Base · <project> · <model> · <day.month>` and starts keep-warm.
+1. Open a new session in the project and run `/faber-cache-base 18:00` (the end time for keep-warm; no time keeps it warm for 4 hours, `no` turns it off). The skill loads the packet (master PRD, architecture and the other packet files the app does not load by itself), names the session `Base · <model> · <day.month> <HH:MM> · <project>` and starts keep-warm.
 2. For each task, fork the base with the app's **Fork** action. The fork starts with the whole base read from cache. Keep the fork on the base's model and effort: another model writes the whole base again.
 3. Keep-warm pings the base after 50 minutes with no new fork, until the end time. A new fork inside the hour also keeps it warm. On macOS the computer stays awake until the end time (`keepAwake: false` in `~/.faber/cache/desktop-plugin.json` turns that off).
 
