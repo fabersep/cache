@@ -31,6 +31,12 @@ export {
   saveDesktopPluginSettings,
   sessionSizeFields,
   startDesktopBase,
+  baseSessionTokens,
+  desktopBaseTitle,
+  displayModelName,
+  findSessionTranscript,
+  isDesktopBaseActive,
+  recordKeepWarmSession,
 } from './desktop-base.js';
 export type {
   DesktopBaseRecord,
@@ -44,6 +50,8 @@ export type {
   KeepWarmState,
   StartDesktopBaseRequest,
   StartDesktopBaseResult,
+  ActiveDesktopBase,
+  KeepWarmSessionResult,
 } from './desktop-base.js';
 export {
   createMacOsSleepHold,

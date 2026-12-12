@@ -37,6 +37,7 @@ import {
   DESKTOP_HEARTBEAT_STALE_MS,
   DesktopBaseRecord,
   DesktopBaseRegistry,
+  baseSessionTokens,
   DesktopCostEstimate,
   estimateDesktopKeepWarmCost,
 } from './desktop-base.js';
@@ -1100,6 +1101,7 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
       const costEstimate = estimateDesktopKeepWarmCost({
         model: b.model,
         packetBytes: b.packetBytes,
+        sessionTokens: baseSessionTokens(b),
         pings: kw.pings,
         stops: kw.stoppedAt && kw.state !== 'lapsed-ended' ? 1 : 0,
       });
@@ -1107,7 +1109,7 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
       return {
         ...b,
         keepWarm: kw,
-        stale: b.packetHash !== p.packet.hash,
+        stale: b.packet !== false && b.packetHash !== p.packet.hash,
         warmState,
         likelyWarmUntil,
         watcherStatus,

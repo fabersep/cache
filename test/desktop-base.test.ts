@@ -225,7 +225,7 @@ test('06 AC-32: the skill gives the one-line usage of the base', () => {
   );
 });
 
-test('06 AC-33: a second base for the same project and model replaces the first', () => {
+test('06 AC-33: the skill run again in the same session refreshes the base; another session is never replaced', () => {
   const e = setup();
   const t0900 = Date.parse('2026-12-11T09:00:00.000Z');
   const t1100 = Date.parse('2026-12-11T11:00:00.000Z');
@@ -237,11 +237,19 @@ test('06 AC-33: a second base for the same project and model replaces the first'
     hostSessionId: 'local_sess-1',
     now: t0900,
   });
-  const second = startDesktopBase(e.home, e.ctx().config, {
+  const other = startDesktopBase(e.home, e.ctx().config, {
     project: e.project,
     model: 'claude-opus-5-5',
     sessionId: 'sess-2',
     hostSessionId: 'local_sess-2',
+    now: t0900 + 60_000,
+  });
+  assert.equal(other.replacedBaseId, null);
+  const second = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-1',
+    hostSessionId: 'local_sess-1',
     now: t1100,
   });
 
@@ -249,10 +257,11 @@ test('06 AC-33: a second base for the same project and model replaces the first'
   const reg = new DesktopBaseRegistry(e.home);
   assert.equal(reg.isReplaced(first.base.id), true);
   assert.equal(reg.isReplaced(second.base.id), false);
+  assert.equal(reg.isReplaced(other.base.id), false);
   assert.equal(reg.get(first.base.id)?.replacedBy, second.base.id);
 
   const st = status(e.ctx(), { project: e.project });
-  assert.equal(st.desktopBases.length, 2);
+  assert.equal(st.desktopBases.length, 3);
   const stFirst = st.desktopBases.find((b) => b.id === first.base.id)!;
   const stSecond = st.desktopBases.find((b) => b.id === second.base.id)!;
   assert.equal(stFirst.status, 'replaced');
@@ -261,6 +270,7 @@ test('06 AC-33: a second base for the same project and model replaces the first'
   const stCli = e.cli(['status', '--project', e.project]);
   assert.equal(stCli.code, 0, stCli.stderr);
   assert.match(stCli.stdout, new RegExp(`${second.base.id}.*current`));
+  assert.match(stCli.stdout, new RegExp(`${other.base.id}.*current`));
   assert.match(stCli.stdout, new RegExp(`${first.base.id}.*replaced`));
 });
 
