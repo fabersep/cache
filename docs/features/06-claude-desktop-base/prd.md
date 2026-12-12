@@ -26,6 +26,8 @@ last_updated: 2026-12-12
 | **Fork activity** recorded by a plugin hook; holds pings back and shows in status | `v0.5` | `P1` | Developer in the desktop app | `Draft`; `R-04` answered 2026-12-10 |
 | **Several bases and sub-bases**: bases known by session, a base started in a fork, a guard against a second active base | `v0.6` | `P1` | Developer in the desktop app | `Draft`; research gate `R-09` open; not built |
 | **`faber-cache-keep-warm` skill**: keep any session warm, with no packet | `v0.6` | `P1` | Developer in the desktop app | `Draft`; not built |
+| **Session titles**: the base names itself; each fork is named after its task on its first prompt | `v0.6` | `P1` | Developer in the desktop app | `Draft` (2026-12-12); research gate `R-10` |
+| **Context-size warning** in the band, for the hand-off of [feature 08](../08-session-handoff/prd.md) | `v0.6` | `P1` | Developer in the desktop app | `Draft` (2026-12-12) |
 
 ---
 
@@ -47,6 +49,7 @@ So in the desktop app the saving comes only through a base that the developer fo
 - A fork that loaded more context for a piece of work (for example a feature's spec) can become a base of its own, and its forks read all of it from cache.
 - A long session the developer does not want to lose (for example at 150K tokens, before a break of over an hour) can be kept warm on its own, with no packet. One ping during the break keeps its cache; without it, the developer would have to have the work summarized and go on from a new session (a summary can lose detail, and writing it is a chore) or fork it and go on from a summary there.
 - `faber-cache status` and the status band show the base, pings, "likely warm until" (not confirmed) and what keep-warm cost against one rewrite.
+- When one task's fork grows to about 150K tokens of context, the band says so, and the developer moves the task to a new fork of the base with the hand-off of [feature 08](../08-session-handoff/prd.md).
 
 ### 2.3 Rough cost of keep-warm (for the owner's decision, `OQ-01`)
 For a base of about 85K tokens (desktop head about 47K plus a 37K packet), one ping is two requests that each read the base, writing about 800 tokens in total (measured 2026-12-11, answer in the exit code). On Claude Opus 5.5 prices (input $4, 1-hour cache write $8, cache read $0.20, output $20 per million tokens):
@@ -118,6 +121,7 @@ The watcher pings only after 50 minutes with no prompt in the base or its forks,
 3. It only displays; it changes no prompt, tool or context. It reads this tool's records under the cache home with the mod's file read (`R-03`, measured 2026-12-11); when the records cannot be read (an organization's managed settings or another mod refuse the read), it cannot tell a base or fork from any other session, so it draws nothing.
 4. **Totals that survive a restart:** the plugin's `Stop` hook runs one `faber-cache` command at the end of each turn. For a recorded base or known fork it sums the session's own requests from the session's transcript (a request written as several lines counts once; a fork's copied history from its parent is skipped by session ID) and keeps the totals, the first request's cache read and the last request time in the records; other sessions are ignored and their transcript is not read. The band reads these, so its numbers stay right after the app restarts.
 5. The `statusLine` setting is not used: it did not run in the desktop app (`R-03`). When mods are turned off, no band is drawn and `faber-cache status` stays the source.
+6. **Context-size warning:** when the last request's context (its cache read, cache write and input together, as reported) reaches the hand-off threshold (default 150,000 tokens; `handoffWarnAt` in the plugin's settings), the band adds a warning: the context size and "same task: /faber-handoff, then fork the base; new task: fork the base" (feature 08). Below the threshold, or when the session reports no usage, there is no warning. In the base session itself the warning is not shown (the base is not where tasks run).
 
 ---
 
@@ -126,6 +130,15 @@ The watcher pings only after 50 minutes with no prompt in the base or its forks,
 2. It records the session as a base with no packet (session ID, host session ID, project, model, start time), so the watcher, the fork hook, `status` and the band treat it like any base, and its forks read the session's whole context from cache. It loads and reads nothing.
 3. Run in a session that is already a base, it changes only that base's keep-warm end time.
 4. Until now keep-warm was only a step inside the base skill; this skill is the same keep-warm on its own.
+
+### FR-07: Session titles (`v0.6`)
+1. **Problem:** the app names a session after its first message, so the base is called after the skill command ("Faber cache desktop base") and every fork gets the same name with "(fork)", which tells the developer nothing about which session is the base and what each fork works on.
+2. **Base:** after the base is recorded, `faber-cache-base` sets the session's title, through the app's own session title tool, to `Base · <project folder name> · <model> · <day.month>` (for example `Base · cache · Opus 5.5 · 12.12`). When the tool is not available it says so in one line and goes on; the base works the same.
+3. **Fork:** on a fork's first prompt (the prompt `FR-03.6` already recognizes by the app's fork note), the plugin's `UserPromptSubmit` hook adds one short instruction to that prompt's context: set this session's title to a short name of the task (at most about six words, in the language of the developer's files), without "fork" or the project name. Only a fork's first prompt gets it; later prompts, the base and sessions that are not forks of a recorded base get nothing. The instruction comes after the base's prefix, so the fork still reads the whole base from cache; it adds a few dozen tokens to the fork's first write.
+4. **Hand-off:** a session continued with `faber-continue` is named after the task in the hand-off summary (feature 08 `FR-03.3`).
+5. The plugin never renames a session after its first prompt, so a title the developer changed by hand stays. No title holds anything beyond the project folder name, the model, the date and the task's short name.
+
+---
 
 ## 5. Primary User / Execution Flow
 
@@ -139,6 +152,7 @@ flowchart TD
     E --> F
     F --> G["Fork reads the whole base, writes only its own part, refreshes the base"]
     G --> H["faber-cache status and the status band: pings, likely warm until, cost"]
+    G --> I["Band warns at about 150K: hand-off to a new fork of the base (feature 08)"]
 ```
 
 ---
@@ -168,6 +182,9 @@ flowchart TD
 | **New session opened without Fork** | Not a base user: it reads only the app's shared head; the skill's usage line says so |
 | **Fork switched to another model** | Writes the whole base again at that model's price (`R-05`, measured); one base per model avoids it |
 | **Fork with another effort** | Reads the whole base on Haiku 5.5 (`R-05`, measured); other models not measured |
+| **Fork context reaches 150K** | The band warns: hand-off and fork the base for the same task, or just fork the base for a new task (`FR-05.6`, feature 08) |
+| **App's session title tool not available** | The base says so in one line and keeps the app's title; forks keep theirs (`FR-07.2`, `FR-07.3`) |
+| **Fork note missing after an app update** | The fork is not recognized, gets no title instruction and keeps the app's title (`FR-07.3`, as `FR-03.6`) |
 | **Packet file edited during the day** | The base keeps its copy and is shown as stale; a new `faber-cache-base` writes the new packet once |
 
 ---
@@ -185,6 +202,7 @@ flowchart TD
 | **R-07** | Does `caffeinate -i` tied to the watcher keep a Mac awake for over an hour of idle time, release the hold when the watcher ends, and keep the base warm across that hour? | `FR-03.8` | `Partly answered` 2026-12-11: the hold stood from the watcher's start to its stop and was released at the stop; every sleep in that time was a lid close; a strictly idle hour was not isolated. [note](../../research/2026-12-11-v05-release-gates-desktop.md) §3 |
 | **R-08** | Does the `SessionStart` hook input in the desktop app name the session's model, so the base records it without reading session files? | `FR-02.1`, `FR-02.5` | `Answered` 2026-12-11: no; `model` is optional and the desktop input omitted it, so the fallback applies (the skill passes the model it runs on, and `status` marks it as reported by the session). [note](../../research/2026-12-11-v05-build-gates.md) §3 |
 | **R-09** | In the desktop app, does the plugin's `UserPromptSubmit` hook see a skill prompt (`/faber-cache-base`, with the plugin prefix or without) as text it can match, and does stopping it (exit code 2, or a `block` decision) make no model request? | `FR-02.6` | `Open`: a short desktop test (cheapest model) with an active base in the project; until answered, the guard is the warning of `FR-02.6` only |
+| **R-10** | In a desktop session, can the model set the session's title through the app's own tool, and does context added by a `UserPromptSubmit` hook on a fork's first prompt reach the model without lowering the fork's read of the base? | `FR-07` | `Open`: the title tool is listed in desktop sessions (seen 2026-12-12); the hook's added context in a fork is not measured |
 | **OQ-01** | Keep-warm costs one ping (about a tenth of a rewrite) per idle gap of 50 minutes, nothing on a busy day (§2.3). Recommended: accept, off by default, and show the estimate when the developer turns it on and in `status` | `FR-03`, `FR-04.4` | `Closed` (owner, 2026-12-11): accepted as recommended; keep-warm is offered by the skill, not on by default, with the estimate shown first and in `status`. Changed by the owner 2026-12-12: on by default for a set span (`FR-03.1`), the estimate shown in the skill's one reply |
 | **OQ-02** | Windows support for the plugin (keep-awake through the Windows execution-state API, background command behavior on Windows). Recommended: after `v0.5` on macOS | `FR-03.9` | `Closed` (owner, 2026-12-11): as recommended, `v0.5` targets macOS; Windows comes later |
 

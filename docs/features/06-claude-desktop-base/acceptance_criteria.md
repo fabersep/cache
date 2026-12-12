@@ -72,6 +72,14 @@ last_updated: 2026-12-12
 | `AC-54` | `FR-02` | Edge Case | A fork of a fork that is not a base is joined to the nearest base | `Draft` |
 | `AC-55` | `FR-06` | Happy Path | `faber-cache-keep-warm` keeps a session with no packet warm | `Draft` |
 | `AC-56` | `FR-03` | Happy Path | The keep-warm estimate uses the session's recorded size | `Draft` |
+| `AC-57` | `FR-05` | Happy Path | The band warns when a fork's context reaches the hand-off threshold | `Draft` |
+| `AC-58` | `FR-05` | Edge Case | No warning below the threshold, without usage, or in the base | `Draft` |
+| `AC-59` | `FR-05` | Edge Case | The hand-off threshold follows the plugin setting | `Draft` |
+| `AC-60` | `FR-07` | Happy Path | The base names itself after the project, model and day | `Draft` |
+| `AC-61` | `FR-07` | Happy Path | A fork's first prompt gets the title instruction | `Draft` |
+| `AC-62` | `FR-07` | Edge Case | Later fork prompts, the base and other sessions get no title instruction | `Draft` |
+| `AC-63` | `FR-07` | Edge Case | Without the app's title tool the base keeps its title and says so | `Draft` |
+| `AC-64` | `FR-07` | Happy Path | Named forks read the whole base (manual measurement) | `Draft` |
 
 ---
 
@@ -376,3 +384,47 @@ last_updated: 2026-12-12
 - **GIVEN:** a base whose `Stop` hook recorded a last request of 150K tokens (read, write and uncached input)
 - **WHEN:** keep-warm is planned for it
 - **THEN:** the estimated ping and rewrite costs are worked out from 150K tokens, not from the packet and the desktop head, and are marked as estimated
+
+### Group G: Context-size warning (`v0.6`)
+
+#### Scenario AC-57: The band warns when a fork's context reaches the hand-off threshold
+- **GIVEN:** the plugin's status band is on in a fork of a base, with the default threshold
+- **WHEN:** the last request reports 140,000 read, 9,000 written and 1,500 input
+- **THEN:** the band shows the context as about 151K and the warning to run `/faber-handoff` and fork the base for the same task, or fork the base for a new task
+
+#### Scenario AC-58: No warning below the threshold, without usage, or in the base
+- **GIVEN:** the plugin's status band is on with the default threshold
+- **WHEN:** a fork's last request reports 120,000 tokens in total, or a fork reports no usage, or the base session's last request reports 160,000
+- **THEN:** the band shows no hand-off warning in any of the three
+
+#### Scenario AC-59: The hand-off threshold follows the plugin setting
+- **GIVEN:** `handoffWarnAt` is 100000 in the plugin's settings
+- **WHEN:** a fork's last request reports 105,000 tokens in total
+- **THEN:** the band shows the hand-off warning
+
+### Group H: Session titles
+
+#### Scenario AC-60: The base names itself after the project, model and day
+- **GIVEN:** a new desktop session in the project folder `cache` on Opus 5.5 on 12 December, with the app's session title tool available
+- **WHEN:** the developer runs `faber-cache-base` and the base is recorded
+- **THEN:** the session's title is `Base · cache · Opus 5.5 · 12.12`
+
+#### Scenario AC-61: A fork's first prompt gets the title instruction
+- **GIVEN:** a recorded base and a fork of it whose first prompt carries the app's fork note naming the base's host session ID
+- **WHEN:** the plugin's `UserPromptSubmit` hook runs for that prompt
+- **THEN:** its output adds the instruction to set the session's title to a short name of the task, without "fork" or the project name
+
+#### Scenario AC-62: Later fork prompts, the base and other sessions get no title instruction
+- **GIVEN:** a recorded base and a fork of it that already sent its first prompt
+- **WHEN:** the hook runs for the fork's second prompt, for a base prompt, and for a session with no fork note
+- **THEN:** none of the three outputs adds a title instruction
+
+#### Scenario AC-63: Without the app's title tool the base keeps its title and says so
+- **GIVEN:** a desktop session in which the app's session title tool is not available
+- **WHEN:** the developer runs `faber-cache-base`
+- **THEN:** the base is recorded, the title stays as the app set it, and the reply says in one line that the title could not be set
+
+#### Scenario AC-64: Named forks read the whole base (manual measurement)
+- **GIVEN:** a `faber-cache-base` base with its title set
+- **WHEN:** two forks are started and each sets its own title on its first prompt
+- **THEN:** each fork's first request reads the whole base from cache, each fork has its task's name as its title, and the base keeps its own

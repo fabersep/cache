@@ -169,6 +169,36 @@ If a run reads less than expected, `faber-cache doctor` says why (a changed tool
 - **Tiny context.** With a few hundred tokens of project files there is little to save.
 - **More than an hour apart.** The cache lives one hour. A base older than about 55 minutes is rebuilt.
 
+## How long to keep one session
+
+Every request reads the whole session from cache, so a long session gets a little dearer with each message. With a base, moving on is cheap, so sessions should stay shorter than you may be used to:
+
+- **New task: new fork.** Start every unrelated task as a new fork of the base, however small the current session is. It reads the base from cache and carries nothing it does not need.
+- **Same task, around 150K tokens of context: summarize and move on.** If you are going to keep working, ask for a short summary of where the task stands, start a new fork of the base, and paste the summary in. Anywhere from 150K to 200K costs within a few percent of the best point; running to 500K, a session that grows about 10K per message pays 1.6 to 2.7 times as much per message on average. Without a base the best point is around 250K to 450K, which is why letting one session run to 400K or 500K used to make sense.
+- **Leave the base's files out of the summary.** The new fork already holds everything the base loaded (master PRD, architecture) and everything the app loads by itself (`CLAUDE.md`, `AGENTS.md`, the memory index), and reads them from cache. A summary that repeats them pays for them again. It should hold only the task: the goal, the decisions and why, what is done and where, the open steps, and facts found on the way that are in no file. Name a file by its path; do not paste it.
+- **Keep the summary short.** Moving on costs mostly the summary (written as output, then written into the new fork), so a 2K to 3K summary beats a long one.
+
+These numbers come from a cost model with a 50K base on Opus 5.5 prices, not from a benchmark ([details](docs/research/2026-12-12-session-length.md)).
+
+### Moving on, in the terminal and in the desktop app
+
+| | Terminal (`faber-cache open`) | Desktop app (morning base) |
+|---|---|---|
+| New session for the same task | `/clear` in the same session, or a new `faber-cache open` | The app's **Fork** on the **base**, not on the long fork |
+| What the new session reads from cache | The project files, which sit in the system prompt | The whole base |
+| `/compact` | Keeps the project files: they are in the system prompt, which compaction keeps. A `/compact` with your own instructions works, but `/faber-handoff` gives a summary file and keeps the cached files out of it | **Do not use it.** It summarizes the whole history, and in a fork the history starts with the base, so the master PRD and architecture the base loaded become a few lines of summary. The compacted session no longer starts from the warm base. A hand-off to a new fork of the base costs the same and keeps both |
+
+Claude Code's automatic compaction starts near the model's context limit, far above 150K, so it does not help on either surface. (The `/compact` and `/clear` rows are reasoning, not yet measured.)
+
+### Hand-off skills (planned)
+
+The FaberSEP Cache Claude plugin will add two skills that work in the terminal and in the desktop app, and a warning when a session reaches about 150K (the status band in the app, a status line in the terminal):
+
+- `/faber-handoff` writes a short summary of the task to a file in `~/.faber/cache/handoffs/`. **The summary never includes the files every new session already has from cache:** the master PRD, the architecture, `CLAUDE.md`, `AGENTS.md` and the memory index. It names them when it needs to, and does not copy them.
+- `/faber-continue`, run as the first message of the new session (after `/clear` in the terminal, in a new fork of the base in the app), reads that summary and carries on.
+
+Until then, ask for the summary in your own words with the rules above ([spec](docs/features/08-session-handoff/prd.md)).
+
 ## How it works
 
 1. **Base.** The context files go into one headless session. Claude Code caches its prompt for one hour.

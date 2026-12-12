@@ -2,7 +2,7 @@
 id: project.faber-cache.research.findings
 type: research
 status: draft
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # Findings ledger
@@ -31,6 +31,7 @@ Cache terms used below: **read** = input tokens read from the prompt cache (0.1x
 12. Named subagents carry no project context and share almost nothing between spawns; fork subagents read their parent like a faber-cache fork does.
 13. A prompt cache entry is a whole prefix: a read refreshes only the entry it hits, and a write bills only the part beyond the cached prefix. A fresh session cannot share project context with another (its first message differs, so the files it reads after it never match), so it writes that context again even within the hour; a fork reads it.
 14. On Opus 5.5 prices (model, not benchmark), a 50K base with all-day keep-warm pays from 3 sessions a day and saves about two thirds at 10; many short forks instead of one long session also avoid re-reading hundreds of thousands of tokens per request and the idle-hour rewrite.
+15. With a 50K base (model, not benchmark), a new task is cheapest in a new fork at any size; one task that keeps going is cheapest moved to a new fork with a short summary at about 150K of context (150K to 200K within a few percent), against about 250K to 450K without a base; `/compact` inside a fork drops the packet and the warm base (reasoning, not measured).
 
 Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry (feature 01 `FR-11`); the system-prompt route with a real project over a working day.
 
@@ -40,6 +41,7 @@ Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry
 
 | Date | Question | Answer | Key numbers | Source |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-12 | Up to what size should one fork keep going before a summary and a new fork? (model) | New task: always a new fork. Same task: move on at about 150K (no later than 200K); without a base the same model gives 250K to 450K. `/compact` in a fork is not cheaper and drops the packet (not measured) | 50K base, Opus 5.5 read 0.05x; best size `B + sqrt(2Rd / (r + 2p))`; moving on costs ~40K units with a 5K summary against ~95K without a base | [session-length](2026-12-12-session-length.md) (PR open) |
 | 2026-12-11 | What does a base with forks save against fresh sessions on Opus 5.5? (cost model) | A fork's first request costs ~$0.03 against ~$0.24 for a fresh session loading the same context; with all-day keep-warm (10 pings) a base pays from 3 sessions a day and saves 66% at 10, 77% at 20, 83% at 50 (limit 88%). Many short forks also avoid re-reading a long context on every request and the idle-hour rewrite | 50K base (20K app head, 30K project), Opus 5.5 list prices; ping $0.026, stop $0.013, open $0.244. Calculation from measured request shapes, not a benchmark | [cost-model-base-and-forks](2026-12-11-cost-model-base-and-forks.md) (PR open) |
 | 2026-12-11 | Feature 06 gates: does continued work in an existing fork keep the desktop base warm? | No: only a fork's first request reads (and so refreshes) the base's entry; later fork requests refresh the fork's own entry. With fork 1 writing every 30 min the watcher held the ping back and the base went cold | Haiku, 66,282 base. Fork 1 read 74.5K of its own at 20:13-21:00; last base read 18:24; stop wake 21:40 read 29,444, wrote 40,574 | [v05-release-gates-desktop §4](2026-12-11-v05-release-gates-desktop.md) (PR open) |
 | 2026-12-11 | Feature 06 gates: forks, new session, wakes, sleep, keep-awake, band (`AC-08`, `AC-09`, `AC-10`, `AC-16`, `AC-20`, §8.4, `R-07`) | Forks read the whole base (write ~2.5K with a running watcher, over the 1K bar); forks do not inherit the watcher; ping 2 requests, stop 1, nothing after; ping at once on waking past the 50-min gap; sleep hold on until the stop, then released; a new session reads only the app head; band shows all fields but does not redraw; a changed end time does not reach a running watcher | Haiku, 2.1.345: forks read 66,282, write 2,450 / 2,562; new session read 29,444; lid closed 18:01:43-18:07:08, ping 18:07:09 read 66,282; hold 16:10-21:40 | [v05-release-gates-desktop §3](2026-12-11-v05-release-gates-desktop.md) (PR open) |

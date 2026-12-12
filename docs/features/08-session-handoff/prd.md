@@ -1,0 +1,149 @@
+---
+id: feature.session-handoff.prd
+type: prd
+feature: session-handoff
+status: draft
+last_updated: 2026-12-12
+---
+
+# Session Hand-off — Product Requirements Document (PRD)
+
+> **Purpose:** how a developer moves one long task to a fresh session that starts from the cached project context, in the terminal (`faber-cache open`, [feature 05](../05-claude-usage/prd.md)) and in the desktop app (a fork of the morning base, [feature 06](../06-claude-desktop-base/prd.md)): a warning when a session reaches about 150K tokens of context, a `faber-handoff` skill that writes a short summary of the task, and a `faber-continue` skill that reads it in the new session. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [session-length research](../../research/2026-12-12-session-length.md).
+
+---
+
+## 1. Capability Scope Matrix
+
+| Capability | Target Release | Priority | Primary User / Caller | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **`faber-cache handoff`** command: hand-off file path and leave-out list, newest hand-off | `v0.6` | `P1` | The skills | `Draft` |
+| **`faber-handoff` and `faber-continue` skills** in the Claude plugin (terminal and desktop app) | `v0.6` | `P1` | Developer | `Draft` |
+| **Context-size warning, desktop**: the status band (feature 06 `FR-05.6`) | `v0.6` | `P1` | Developer in the desktop app | `Draft` |
+| **Context-size warning, terminal**: a status line for `faber-cache open` sessions | `v0.6` | `P2` | Developer in the terminal | `Draft`; research gate `R-01` |
+| **Docs**: when to move on, and why `/compact` is or is not enough on each surface | `v0.6` | `P1` | Developer | `Draft` |
+
+---
+
+## 2. Problem Statement & Value
+
+### 2.1 Problem
+Every request reads the whole session from cache, so a long session gets dearer with each message. Before this tool, starting a new session meant writing the project context again, so letting one session grow to 400K or 500K tokens was reasonable. With the project context cached, a new session reads it at the cache-read price, and moving on costs mostly the summary of the task. With a 50K base on Opus 5.5 prices the cheapest point to move one task on is about 150K of context, and 150K to 200K is within a few percent of it; without a base the same model gives about 250K to 450K ([research](../../research/2026-12-12-session-length.md)). Developers do not see their context size, do not know the new point, and write long summaries that copy files the new session already has.
+
+### 2.2 Expected Outcome
+- A new, unrelated task always starts in a new session from the cached context (a fork of the base in the app, `/clear` or a new `faber-cache open` in the terminal).
+- When one task's session reaches about 150K, the developer sees a warning. They run `faber-handoff`, start the new session, run `faber-continue`, and go on with each request reading the cached context plus a 2K to 3K summary.
+- The summary never copies the cached project files (master PRD, architecture, `CLAUDE.md`, `AGENTS.md`, the memory index).
+
+### 2.3 How each surface moves on
+
+| | Terminal (`faber-cache open`) | Desktop app (morning base) |
+| :--- | :--- | :--- |
+| Where the project context sits | In the system prompt (`--append-system-prompt-file`) | In the base's history (loaded with `Read`) |
+| New session for the same task | `/clear` in the same session, or a new `faber-cache open` | The app's Fork action on the **base** (not on the long fork) |
+| Cost of moving on | The summary only | The summary plus the fork's own notes (about 2.5K written) |
+| `/compact` | Keeps the project context: compaction keeps the system prompt, which Claude Code renders again from the same launch flags and the same packet file (reasoning from the snapshot documentation; `R-02`). A guided `/compact` is an acceptable alternative; `faber-handoff` gives a summary file and the leave-out rules | Loses it: the packet files are part of the summarized history, and the compacted session no longer starts from the warm base. Use `faber-handoff` |
+| Warning at 150K | Status line (`R-01`) | Status band (feature 06 `FR-05.6`) |
+
+---
+
+## 3. Explicit Non-Goals
+
+- **NG-01:** the tool never forks, clears, compacts or starts a session for the developer; the developer takes that step (feature 06 `NG-01`).
+- **NG-02:** no automatic summary: the summary is written only when the developer runs `faber-handoff`.
+- **NG-03:** headless runs (`faber-cache run`, MCP) get no hand-off; their tasks are short.
+- **NG-04:** the product reads no Claude Code or app internal files (session transcripts included) to size a session or write a summary (feature 05 `NG-06`, feature 06 `NG-04`); the size comes from documented outputs, the summary from the model in the session.
+- **NG-05:** the developer's settings files are not changed (feature 05 `NG-03`).
+
+---
+
+## 4. Functional Requirements
+
+### FR-01: Hand-off command
+1. `faber-cache handoff --project <p>` prints the path of a new hand-off file under the cache home (`handoffs/<project key>/`, the file name holding the time) and the leave-out list: the files of the project's packet (feature 05 `FR-01`) and the files Claude Code loads into every session by itself (entry files with their imports, the memory index). It creates the folder, not the file.
+2. Run in a recorded desktop base session (its `CLAUDE_CODE_SESSION_ID` is a base's, feature 06 `FR-03.5`), it exits with an error that the base needs no hand-off and creates nothing.
+3. `faber-cache handoff --latest --project <p>` prints the path of the project's newest hand-off file; `--id <name>` prints a given one. With none, it exits with an error that there is no hand-off for the project and prints no path.
+4. Writing a new hand-off path removes the project's hand-off files older than 7 days; reading never removes one, so a hand-off can be continued twice.
+
+### FR-02: `faber-handoff` skill
+1. The skill runs `faber-cache handoff --project .`, writes the summary to the printed path with `Write`, and replies with the next step for the surface it runs on, in one line: in the desktop app "fork the base (not this session), then run `/faber-continue` as its first message"; in the terminal "run `/clear`, then `/faber-continue`" (or the same in a new `faber-cache open`).
+2. **The summary holds** the task's goal, the decisions made and why, the current state (what is done, what changed and where, the branch or PR), the open steps, and facts found that are in no file (commands that worked, causes ruled out). It aims at 2K to 3K tokens and at most about 4K.
+3. **The summary leaves out** the content of every file on the leave-out list (for a FaberSEP project master PRD, architecture, `CLAUDE.md`, `AGENTS.md`, the memory index): the new session already holds them and reads them from cache. It may name such a file or a section of it. Other files are named by path, not pasted.
+4. On an error from the command (for example in the base) the skill shows it and writes nothing.
+
+### FR-03: `faber-continue` skill
+1. Run as the first message of the new session, it runs `faber-cache handoff --latest --project .` (or `--id` when the developer names one), reads the file with `Read`, and says in one line which task it continues and the first open step.
+2. With no hand-off for the project it says so and stops.
+3. It sets the session's title to the task's short name from the summary followed by "(cont.)", through the app's session title tool in the desktop app (feature 06 `FR-07.4`); in the terminal it sets nothing.
+
+### FR-04: Packaging
+1. Both skills ship in the FaberSEP Cache Claude plugin (feature 06 `FR-01`), which Claude Code loads in the terminal as well as in the desktop app; the plugin's description and README say it serves both. The command is `faber-cache handoff` (not desktop-only).
+
+### FR-05: Context-size warning
+1. The warning threshold is 150,000 tokens by default, set by `handoffWarnAt` in the plugin's settings file (`~/.faber/cache/desktop-plugin.json`), read by both surfaces.
+2. A session's context is its last request's cache read, cache write and input together, as a documented output reports it.
+3. **Desktop app:** the status band shows it (feature 06 `FR-05.6`).
+4. **Terminal:** `faber-cache statusline` prints one line for Claude Code's `statusLine` setting: the context size, and at or above the threshold the warning "same task: /faber-handoff, then /clear and /faber-continue; new task: /clear". `faber-cache open` sets it for its own session only, through the per-run settings it already passes (feature 05 `FR-02.2`), and only when the developer has no status line of their own; otherwise it sets nothing and the docs show how to call `faber-cache statusline` from the developer's own status line script. Below the threshold, or when the status line input reports no usage, it prints the context size alone or nothing. Built only if `R-01` confirms a documented status line field for the current context.
+
+### FR-06: Docs
+1. The README says when to move on (new task: always; same task: about 150K, no later than 200K), what the summary holds and leaves out, and for each surface what `/compact` does (§2.3), with the cost model linked.
+
+---
+
+## 5. Primary User / Execution Flow
+
+```mermaid
+flowchart TD
+    A["Working on one task"] --> B{"Warning: about 150K?"}
+    B -->|"No"| A
+    B -->|"Yes, new task"| N["Desktop: fork the base. Terminal: /clear"]
+    B -->|"Yes, same task"| C["/faber-handoff: summary file, cached files left out"]
+    C --> D{"Surface"}
+    D -->|"Desktop"| E["Fork the base"]
+    D -->|"Terminal"| F["/clear, or a new faber-cache open"]
+    E --> G["/faber-continue reads the summary"]
+    F --> G
+    G --> A
+```
+
+---
+
+## 6. Edge Cases & Failure Modes
+
+| Condition | Expected System Response |
+| :--- | :--- |
+| **`faber-handoff` run in the desktop base** | Refused; nothing written (`FR-01.2`) |
+| **`faber-continue` with no hand-off for the project** | Says so and stops (`FR-03.2`) |
+| **Desktop: the developer forks the long fork instead of the base** | The new session still carries the long history; the skill's reply says to fork the base |
+| **Terminal: the developer has their own status line** | `open` does not replace it; no warning unless the developer calls `faber-cache statusline` from it (`FR-05.4`) |
+| **Terminal: packet file changed during the session** | After `/clear` or `/compact` the new prompt holds the new packet and is written once; the hand-off still applies |
+| **Status line or band reports no usage** | No warning (`FR-05.4`, feature 06 `FR-05.6`) |
+| **Two tasks of one project hand off on the same day** | Each writes its own file; `faber-continue` takes the newest, `--id` picks another |
+| **Hand-off files older than 7 days** | Removed when a new hand-off path is written (`FR-01.4`) |
+| **`/compact` in a desktop fork** | Not this tool's action; the docs explain it drops the packet files and the warm base |
+
+---
+
+## 7. Open Questions & Dependencies
+
+| ID | Question / Dependency | Impact | Status |
+| :--- | :--- | :--- | :--- |
+| **R-01** | Does Claude Code's documented `statusLine` input report the current context (last request's usage) in an interactive terminal session? | `FR-05.4` | `Open`: feature 05 `R-07` found the status line gives usage only after a request was made; the current-context field is not checked |
+| **R-02** | In a `faber-cache open` session, does the first request after `/clear`, and after `/compact`, read the packet from cache? | §2.3, `FR-02.1` | `Open`: expected yes from the system prompt snapshot documentation (the prompt is rendered again from the same launch flags); measure on the cheapest model |
+| **R-03** | In a desktop fork, what does `/compact` keep of the base's `Read` results, and what does its first request write? | §2.3, docs | `Open`: reasoning says the packet files are summarized and the base is no longer read |
+| **D-01** | Feature 06 band (`FR-05.6`) and plugin (`FR-01`) | `FR-04`, `FR-05.3` | Feature 06 change in the same PR |
+
+---
+
+## 8. What is measured to prove it
+
+1. `R-02` and `R-03` on the cheapest model, recorded under `docs/research/` and in the findings ledger.
+2. One hand-off per surface (manual check): the summary is under about 4K tokens, names but does not copy the leave-out files, and the new session's first request reads the cached context (desktop: the whole base; terminal: the packet, against a control).
+
+---
+
+## 9. Review & Approval Record
+
+> One row per event, appended at the end, never rewritten. **Kind:** `discussion`, `waiver` or `approval`. Rules: `rules/documentation-rules.md` §6.
+
+| Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
