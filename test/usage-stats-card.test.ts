@@ -534,8 +534,13 @@ test('07 AC-29: the card holds no identifying data', () => {
   // The test project's folder is literally named "project", a word the card uses; no card value may be it.
   const values = JSON.stringify(Object.values(cardJson(r.stdout)));
   assert.ok(!values.includes(`"${path.basename(e.project)}"`));
-  for (const s of [e.project, e.root, baseId, 'base-a', 'fork-a1', os.hostname(), os.userInfo().username, iso, local, '@']) {
+  for (const s of [e.project, e.root, baseId, 'base-a', 'fork-a1', iso, local, '@']) {
     if (s && s.length > 2) assert.ok(!r.stdout.includes(s), `card holds "${s}"`);
+  }
+  // Host and user names are matched as whole words: a CI user named "runner" is not the word "runners".
+  for (const s of [os.hostname(), os.userInfo().username]) {
+    const word = new RegExp(`(^|[^A-Za-z0-9_.-])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z0-9_-]|$)`);
+    if (s && s.length > 2) assert.doesNotMatch(r.stdout, word, `card holds "${s}"`);
   }
   assert.doesNotMatch(r.stdout, /\d{2}:\d{2}/);
 });
