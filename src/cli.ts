@@ -6,12 +6,15 @@ import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, reso
 import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
 import {
   DesktopBaseRegistry,
+  loadDesktopPluginSettings,
   recordKeepWarmSession,
   recordSessionUsage,
   resolveDesktopBaseId,
   startDesktopBase,
 } from './desktop-base.js';
 import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError } from './desktop-watcher.js';
+import { cleanupHandoffs, findHandoff, planHandoff, removeHandoff } from './handoff.js';
+import { formatStatusLine } from './statusline.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
@@ -36,6 +39,8 @@ Usage (--project defaults to the current folder):
   faber-cache desktop-keep-warm-plan [--base <id>] --until <HH:MM|ISO|default|no> [--json]
   faber-cache desktop-watch [--base <id>] [--until <ISO>]
   faber-cache desktop-watcher-error [--base <id>] --code <n>
+  faber-cache handoff [--project <dir>] [--latest | --id <name> | --done <name|path>] [--json]
+  faber-cache statusline   (Claude Code statusLine command; reads its JSON input)
   faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
   faber-cache doctor [--json]
   faber-cache context [--engine claude|agy] [--scope user|project|local] [--surface all|cli|desktop]
@@ -59,6 +64,9 @@ const OPTIONS = {
   base: { type: 'string' },
   until: { type: 'string' },
   code: { type: 'string' },
+  id: { type: 'string' },
+  done: { type: 'string' },
+  latest: { type: 'boolean' },
   since: { type: 'string' },
   print: { type: 'boolean' },
   unset: { type: 'boolean' },
@@ -252,7 +260,49 @@ async function main(argv: string[]): Promise<number> {
       console.log(`note: ${s.unseenSessionsNote}`);
       return 0;
     }
+    case 'handoff': {
+      // Feature 08 FR-01: path and leave-out list, newest or named hand-off, or remove a used one.
+      const picks = [values.latest, values.id !== undefined, values.done !== undefined].filter(Boolean).length;
+      if (picks > 1) throw new CacheError('give only one of --latest, --id and --done');
+      if (values.done !== undefined) {
+        const file = removeHandoff(ctx.home, { project: req.project, target: values.done, now: ctx.now() });
+        console.log(values.json ? JSON.stringify({ removed: file }) : `removed ${file}`);
+        return 0;
+      }
+      if (values.latest || values.id !== undefined) {
+        const h = findHandoff(ctx.home, { project: req.project, id: values.id, now: ctx.now() });
+        console.log(values.json ? JSON.stringify(h) : h.path);
+        return 0;
+      }
+      const plan = planHandoff(ctx.home, ctx.config, { project: req.project, now: ctx.now() });
+      if (values.json) {
+        console.log(JSON.stringify(plan, null, 2));
+      } else {
+        console.log(`path: ${plan.path}`);
+        console.log(`id: ${plan.id}`);
+        console.log(`leave out: ${plan.leaveOut.join(', ') || '(none)'}`);
+        console.log(`next step: ${plan.nextStep}`);
+        console.log(`removed: by /faber-continue once read, else after ${plan.removedAfterDays} days`);
+      }
+      return 0;
+    }
+    case 'statusline': {
+      let raw = '';
+      if (!process.stdin.isTTY) {
+        for await (const chunk of process.stdin) raw += String(chunk);
+      }
+      let input: unknown = null;
+      try {
+        input = raw.trim() ? JSON.parse(raw) : null;
+      } catch {
+        input = null;
+      }
+      const line = formatStatusLine(input, loadDesktopPluginSettings(ctx.home).handoffWarnAt);
+      if (line) console.log(line);
+      return 0;
+    }
     case 'desktop-base': {
+      cleanupHandoffs(ctx.home, ctx.now());
       const res = startDesktopBase(ctx.home, ctx.config, {
         project: req.project,
         model: values.model,

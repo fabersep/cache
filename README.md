@@ -174,7 +174,7 @@ If a run reads less than expected, `faber-cache doctor` says why (a changed tool
 Every request reads the whole session from cache, so a long session gets a little dearer with each message. With a base, moving on is cheap, so sessions should stay shorter than you may be used to:
 
 - **New task: new fork.** Start every unrelated task as a new fork of the base, however small the current session is. It reads the base from cache and carries nothing it does not need.
-- **Same task, around 150K tokens of context: summarize and move on.** If you are going to keep working, ask for a short summary of where the task stands, start a new fork of the base, and paste the summary in. Anywhere from 150K to 200K costs within a few percent of the best point; running to 500K, a session that grows about 10K per message pays 1.6 to 2.7 times as much per message on average. Without a base the best point is around 250K to 450K, which is why letting one session run to 400K or 500K used to make sense.
+- **Same task, around 150K tokens of context: summarize and move on, no later than 200K.** If you are going to keep working, run `/faber-handoff`, start a new fork of the base (or `/clear` in the terminal), and run `/faber-continue` there. Anywhere from 150K to 200K costs within a few percent of the best point; running to 500K, a session that grows about 10K per message pays 1.6 to 2.7 times as much per message on average. Without a base the best point is around 250K to 450K, which is why letting one session run to 400K or 500K used to make sense.
 - **Leave the base's files out of the summary.** The new fork already holds everything the base loaded (master PRD, architecture) and everything the app loads by itself (`CLAUDE.md`, `AGENTS.md`, the memory index), and reads them from cache. A summary that repeats them pays for them again. It should hold only the task: the goal, the decisions and why, what is done and where, the open steps, and facts found on the way that are in no file. Name a file by its path; do not paste it.
 - **Keep the summary short.** Moving on costs mostly the summary (written as output, then written into the new fork), so a 2K to 3K summary beats a long one.
 
@@ -186,18 +186,21 @@ These numbers come from a cost model with a 50K base on Opus 5.5 prices, not fro
 |---|---|---|
 | New session for the same task | `/clear` in the same session, or a new `faber-cache open` | The app's **Fork** on the **base**, not on the long fork |
 | What the new session reads from cache | The project files, which sit in the system prompt | The whole base |
-| `/compact` (reasoning, not yet measured) | Keeps the project files: they are in the system prompt, which compaction keeps. A `/compact` with your own instructions works, but `/faber-handoff` gives a summary file and keeps the cached files out of it | **Do not use it.** It summarizes the whole history, and in a fork the history starts with the base, so the master PRD and architecture the base loaded become a few lines of summary. The compacted session no longer starts from the warm base. A hand-off to a new fork of the base costs the same and keeps both |
+| `/compact` | Keeps the project files (measured, Claude Code 2.1.345): they are in the system prompt, and the first request after `/compact` or `/clear` reads them from cache like a new session. A `/compact` with your own instructions works, but `/faber-handoff` gives a summary file and keeps the cached files out of it | **Do not use it** (reasoning, not yet measured). It summarizes the whole history, and in a fork the history starts with the base, so the master PRD and architecture the base loaded become a few lines of summary. The compacted session no longer starts from the warm base. A hand-off to a new fork of the base costs the same and keeps both |
 
-Claude Code's automatic compaction starts near the model's context limit, far above 150K, so it does not help on either surface. (The `/compact` and `/clear` rows are reasoning, not yet measured.)
+Claude Code's automatic compaction starts near the model's context limit, far above 150K, so it does not help on either surface. The terminal row is measured ([research](docs/research/2026-12-12-feature08-terminal-gates.md)); the desktop `/compact` row is reasoning, not yet measured.
 
-### Hand-off skills (planned)
+### Hand-off skills
 
-The FaberSEP Cache Claude plugin will add two skills that work in the terminal and in the desktop app, and a warning when a session reaches about 150K (the status band in the app, a status line in the terminal):
+The FaberSEP Cache Claude plugin (`faber-cache-desktop`, which Claude Code loads in the terminal as well as in the desktop app) has two skills for this:
 
-- `/faber-handoff` writes a short summary of the task to a file in `~/.faber/cache/handoffs/`. **The summary never includes the files every new session already has from cache:** the master PRD, the architecture, `CLAUDE.md`, `AGENTS.md` and the memory index. It names them when it needs to, and does not copy them.
-- `/faber-continue`, run as the first message of the new session (after `/clear` in the terminal, in a new fork of the base in the app), reads that summary and carries on.
+- `/faber-handoff` writes a short summary of the task (2K to 3K tokens) to a new file in `~/.faber/cache/handoffs/` and tells you its path and the next step. The summary holds the goal, the decisions and why, the current state (what changed, where, the branch or PR), the open steps and facts found that are in no file. **It never includes the files every new session already has from cache:** the packet's files (master PRD, architecture) and the files Claude Code loads by itself (`CLAUDE.md`, `AGENTS.md`, the memory index). It names them when it needs to. In a desktop base it is refused: work happens in forks.
+- `/faber-continue`, run as the first message of the new session (after `/clear` in the terminal, in a new fork of the base in the app), reads the newest summary of the project (or `/faber-continue <id>`), removes it once read, and names the task and its first open step. In the app it also names the session `<task> (cont.)`.
+- A summary nobody continued is removed after 7 days, by the next `faber-cache handoff`, `desktop-base` or `open`. No daemon runs for it.
 
-Until then, ask for the summary in your own words with the rules above ([spec](docs/features/08-session-handoff/prd.md)).
+Both use the `faber-cache handoff` command: `--project .` gives a new file's path and the leave-out list, `--latest` or `--id <name>` gives an existing one, and `--done <name>` removes one.
+
+**The warning.** In the desktop app the status band shows a fork's context (its last request) and, from 150K, the hand-off step. In the terminal `faber-cache open` sets `faber-cache statusline` as the status line of its own session, unless you have a status line of your own; then call `faber-cache statusline` from your script with the same JSON input to get the line. Change the threshold with `handoffWarnAt` in `~/.faber/cache/desktop-plugin.json` (default `150000`). The warning is advice: nothing is blocked, and keeping the session, or keeping it warm over a break with `/faber-cache-keep-warm`, stays your choice.
 
 ## How it works
 
