@@ -680,13 +680,13 @@ test('06 AC-33 (watcher): a replaced base watcher records replaced, releases hol
   watcher.step();
   assert.equal(hold.active, true);
 
-  // Second base for same project & model at 11:00 replaces the first.
+  // The skill run again in the same session at 11:00 refreshes the base and replaces the old record.
   clock = Date.parse('2026-12-11T11:00:00.000Z');
   startDesktopBase(e.home, e.ctx().config, {
     project: e.project,
     model: 'claude-opus-5-5',
-    sessionId: 'sess-new',
-    hostSessionId: 'local_sess-new',
+    sessionId: 'sess-old',
+    hostSessionId: 'local_sess-old',
     now: clock,
   });
   assert.deepEqual(watcher.step(), { action: 'idle', reason: 'replaced' });

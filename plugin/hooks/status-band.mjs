@@ -51,7 +51,10 @@ export function findMatchingBase(bases, ctx) {
   const sessionId = ctx?.sessionId || null;
   if (!sessionId) return null;
   const own = [...bases].reverse().find((b) => b.sessionId === sessionId && b.status === 'current');
-  if (own) return { base: own, kind: 'base' };
+  if (own) {
+    const parent = own.parentId ? bases.find((b) => b.id === own.parentId) || null : null;
+    return { base: own, kind: 'base', parent };
+  }
   const parent = [...bases]
     .reverse()
     .find((b) => Array.isArray(b.forkSessionIds) && b.forkSessionIds.includes(sessionId) && b.status === 'current');
@@ -101,6 +104,7 @@ function keepWarmPart(kw) {
 export function formatStatusBand({
   base,
   kind = 'base',
+  parent = null,
   sessionId = null,
   recordsUnreadable = false,
   sessionLastRequestAt = null,
@@ -142,7 +146,14 @@ export function formatStatusBand({
 
   const parts = [];
   if (kind === 'base') {
-    parts.push('base');
+    const parentMs = parent ? tsOrZero(parent.startedAt) : 0;
+    parts.push(
+      parentMs > 0
+        ? `base (child of base ${localHHMM(parentMs)})`
+        : base.packet === false
+          ? 'base (no packet)'
+          : 'base',
+    );
     if (timePart) parts.push(timePart);
     parts.push(keepWarmPart(base.keepWarm || {}));
     const forks = Array.isArray(base.forkSessionIds) ? base.forkSessionIds.length : 0;
@@ -228,6 +239,7 @@ export async function renderStatusBand($, e, options = {}) {
   return formatStatusBand({
     base: match?.base ?? null,
     kind: match?.kind ?? 'base',
+    parent: match?.parent ?? null,
     sessionId: ctx.sessionId,
     recordsUnreadable,
     sessionLastRequestAt,
