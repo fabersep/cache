@@ -434,7 +434,7 @@ test('06 AC-60: the base names itself after the project, model and day', () => {
 
   const cli = e.cli(['desktop-base', '--project', e.project, '--model', OPUS], { CLAUDE_CODE_SESSION_ID: 'sess-t2' });
   assert.match(cli.stderr, /^title: Base · .+ · Opus 5\.5 · \d\d\.\d\d$/m);
-  for (const l of cli.stdout.trim().split('\n')) assert.ok(l.startsWith('/'), `stdout is only packet files: ${l}`);
+  for (const l of cli.stdout.trim().split('\n')) assert.ok(path.isAbsolute(l), `stdout is only packet files: ${l}`);
 });
 
 test('06 AC-63: without the app title tool the skill keeps the title and says so in one line', () => {
