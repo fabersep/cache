@@ -239,7 +239,7 @@ Every request reads the whole session from cache, so a long session gets a littl
 - **Leave the base's files out of the summary.** The new fork already holds everything the base loaded (master PRD, architecture) and everything the app loads by itself (`CLAUDE.md`, `AGENTS.md`, the memory index), and reads them from cache. A summary that repeats them pays for them again. It should hold only the task: the goal, the decisions and why, what is done and where, the open steps, and facts found on the way that are in no file. Name a file by its path; do not paste it.
 - **Keep the summary short.** Moving on costs mostly the summary (written as output, then written into the new fork), so a 2K to 3K summary beats a long one.
 
-These numbers are for a 50K base on Opus 5.5 prices, from a cost model, not a benchmark ([details](research/2026-12-12-session-length.md)). **The point moves with the base:** it is about 100K past where the session started, so with a 100K start move on around 200K. The status band warns at 150K by default; set `handoffWarnAt` in `~/.faber/cache/desktop-plugin.json` to your base size plus 100K.
+These numbers are for a 50K base on Opus 5.5 prices, from a cost model, not a benchmark ([details](research/2026-12-12-session-length.md)). **The point moves with the base:** it is about 100K past where the session started, so with a 100K start move on around 200K. The status band warns at 150K by default; set `handoffWarnAt` in `~/.faber/cache/desktop-plugin.json` to your base size plus 100K. **On Haiku 5.5, move on before 100K:** past 100K tokens every request costs five times as much.
 
 ### Moving on, in the terminal and in the desktop app
 

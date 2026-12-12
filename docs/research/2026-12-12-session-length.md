@@ -44,7 +44,7 @@ C* = B + sqrt(2 · R · d / (r + 2p))
 | 10K | none | 172K | 223K | 294K | 396K |
 | 5K | one per 20 requests | 101K | 123K | 153K | 196K |
 
-On Haiku (read 0.1) every value is about 20% lower (5K summary, `d` = 10K, no breaks: 139K).
+**Haiku 5.5 is different: its price is five times higher for a prompt over 100K tokens** ($0.50 instead of $0.10 per million input tokens, $2.50 instead of $0.50 output; list prices checked 2026-12-12; the limit is assumed to count the whole prompt, cache reads included). One request past 100K then costs about as much as moving on, so on Haiku move on before the context reaches 100K, and keep the base well under it. Without that limit the best point would be 139K (read 0.1, 5K summary, `d` = 10K, no breaks); stopping at 95K instead costs about 15% more per request than that, while a request at 110K costs five times as much as one at 95K.
 
 **The curve is flat near the best point.** Average cost per request when moving on at a fixed size, against the best point (`S` = 5K):
 
