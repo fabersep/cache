@@ -22,6 +22,7 @@ last_updated: 2026-12-12
 | **Conservative saving for the desktop route** | `v0.6` | `P0 (Must Have)` | Developer, maintainer | `Built` (2026-12-12) |
 | **Anonymous share card** (`faber-cache stats --card`) | `v0.6` | `P1 (Should Have)` | Developer who shares results; maintainer who publishes them | `Built` (2026-12-12) |
 | **Share card in the README** (how to make a card) | `v0.6` | `P2 (Nice to Have)` | Developer | `Built` (2026-12-12) |
+| **Start saving against fresh sessions** (the headline desktop saving, `FR-04.7` to `FR-04.10`; card format 2) | `v0.7` | `P0 (Must Have)` | Developer, maintainer | `Approved` (2026-12-12), not built |
 
 ---
 
@@ -46,7 +47,7 @@ last_updated: 2026-12-12
 - **NG-02 (No collection channel):** there is no service, issue, form or publishing step for cards; a user who wants to share a card copies it and sends it wherever they choose.
 - **NG-03 (No message content):** stats read only token counts, session IDs, request identities, times and model names from the engine's session files, never prompts, replies, file contents or tool output.
 - **NG-04 (Claude Code only for desktop usage):** desktop fork usage is read for Claude Code session files only; other engines' desktop apps are out of scope.
-- **NG-05 (No exact desktop saving):** the desktop saving is a conservative estimate of the packet's share (`FR-04`); the app's own shared head, which is cached without this tool, is never counted as saving.
+- **NG-05 (No exact desktop saving):** both desktop savings are estimates: the start saving (`FR-04.7`) prices a fresh session from the fork's own first request, and the floor (`FR-04.2`) counts only the packet's share. The app's own shared head, which every new session reads from cache anyway, is never counted as saved.
 - **NG-06 (No history before this version):** desktop pings and stops before this version are known only as the counters already in the base list; bases still listed are read once for their forks (`FR-02.4`), older activity is not reconstructed.
 - **NG-07 (macOS only for desktop usage):** desktop fork usage is read on macOS; Windows is not covered in this version (no Windows machine to verify on).
 
@@ -59,7 +60,7 @@ last_updated: 2026-12-12
 2. The summary starts with one total block for the period across all projects and routes:
    - desktop: bases started, forks made, pings sent, forks whose usage is known, and the mean share of a fork's first request read from cache;
    - terminal and runners: runs, runs that started from a base or packet, builds and warm-ups;
-   - cost: what the period paid and the conservative saving (`FR-04`), as input-token equivalents and as dollars at list price (`FR-05`), with the saving's share of what the period would have cost without this tool.
+   - cost: what the period paid and the saving, as input-token equivalents and as dollars at list price (`FR-05`): for the desktop route the start saving first (`FR-04.7`: what the starts cost with the base against fresh sessions, and the share saved), then the floor (`FR-04.2`); for the terminal route the saving of feature 01 `FR-09.6`.
 3. Under the total, one block per project in the same plain words as today's `stats` output; desktop activity appears as its own route in that project's block.
 4. With no activity in the period, the command says so in one line and exits with status 0.
 5. `--json` prints the same summary as one JSON object (period, totals, per-project rows, unknown counts).
@@ -82,13 +83,20 @@ last_updated: 2026-12-12
 8. When the packet load cannot be measured, the packet size is estimated from the packet's bytes at 4 bytes per token and marked `estimated` wherever it is used.
 9. When no session file of a recorded desktop session could be read in the last 7 days, `faber-cache doctor` says desktop usage could not be read and names the Claude Code version.
 
-### FR-04: Conservative saving
+### FR-04: Saving
 1. Terminal and runner routes keep the saving of feature 01 `FR-09.6`.
 2. For the desktop route, each fork with known usage saves `clamp(fork's first-request cache read − head read, 0, packet tokens) × (1 − cache-read ratio)` input-token equivalents: the packet read from cache instead of sent as fresh input. The **head read** is the cache read of the base's request before the first packet file was read (`FR-03.5`), the part every new session reads anyway; when it is unknown, the saving of that base's forks is `unknown`, not zero.
 3. From the desktop route's total saving, the period subtracts the packet load's cost in the base (its cache write) and every ping's cost (input, cache write, cache read and output of the ping's request), so the saving is net of what the base and keep-warm cost.
 4. A fork whose first request read less than head plus packet is counted with what it read above the head (a fork that read only the head, a cache miss, saves nothing); a fork with unknown usage adds nothing and is counted as unknown.
 5. A net saving at or below zero is shown as "not paid back yet" with the forks, pings and costs that led to it, never as a negative saving.
 6. Weights are the model's own price ratios from the shipped price table, as feature 06 `FR-04.4` uses them (for example cache read 0.05 of input on Claude Opus 5.5), so `stats` and `status` agree; feature 01 `FR-09.6` (input 1, cache write 1.25 five-minute or 2 one-hour, cache read 0.1, output 5) is the fallback when the model's prices are unknown. The `0.1` in `FR-04.2` is that model's cache-read ratio.
+7. **Start saving (the headline, changed 2026-12-12).** For the desktop route, the period compares what its sessions' starts cost with the base against what the same starts would cost as fresh sessions with the same context:
+   - **with the base:** each base started in the period (its own requests up to the end of the turn the skill ran, from the base's session file and its first `base turn end` record), every ping and stop, and every fork's first own request;
+   - **as fresh sessions:** for each fork with known usage, a fresh session whose first request has the same size: the app's shared head read from cache and the rest written with a one-hour lifetime, plus the same uncached input. The shared head is the measured desktop value (`DESKTOP_SHARED_HEAD_TOKENS`, 20K; feature 06 §2.3), capped at the request's size;
+   - the saving is the difference, in input-token equivalents and dollars at list price, with its share of the fresh-session cost ("starts cost 1.8 instead of 6.5, 72% less").
+8. A fork with unknown usage, or of a base whose opening cost is unknown, is left out of both sides of `FR-04.7` and counted as unknown; when a base's opening cost cannot be read, it is estimated as its first request's size plus the packet size (`FR-03.5`) written with a one-hour lifetime, and marked `estimated`.
+9. The packet-only saving of `FR-04.2` to `FR-04.5` stays as the **floor**, shown on one line under the start saving; "not paid back yet" (`FR-04.5`) applies to the start saving, and to the floor only when the start saving is also at or below zero.
+10. A base with no packet (feature 06 `FR-06`) has no start saving; its forks and pings stay listed apart as kept-warm sessions (`FR-03.5`).
 
 ### FR-05: Dollars at list price
 1. The package ships a dated table of public list prices per model family (dollars per million fresh input tokens); dollars are input-token equivalents times that price.
@@ -98,13 +106,13 @@ last_updated: 2026-12-12
 
 ### FR-06: Anonymous share card
 1. `faber-cache stats --card` prints a card for the chosen period (`--today`, `--week` or `--since`; default `--week`): a few plain lines for a person, then one line of JSON for collecting.
-2. The card holds only: card format version, `faber-cache` version, Claude Code version (major and minor), model family or families, number of days in the period and days with activity, number of projects, desktop bases, forks, pings, forks with known usage, mean fork cache-read share, packet size rounded to the nearest thousand tokens (range when several), terminal and runner runs, paid and saved input-token equivalents rounded to the nearest thousand, saved share, and dollars at list price with the table's date.
+2. The card holds only: card format version (2 from `FR-04.7`; format 1 had no start fields), `faber-cache` version, Claude Code version (major and minor), model family or families, number of days in the period and days with activity, number of projects, desktop bases, forks, pings, forks with known usage, mean fork cache-read share, packet size rounded to the nearest thousand tokens (range when several), terminal and runner runs, paid and saved input-token equivalents rounded to the nearest thousand, saved share, the starts' cost with the base and as fresh sessions rounded to the nearest thousand and the start saving's share, and dollars at list price with the table's date.
 3. The card holds no project name, path, session or base ID, host or user name, e-mail address, exact time or calendar date.
 4. Before printing, the card text is scanned with the same secret and machine-path rules as the packet hygiene scan; a finding blocks the card and names the field.
 5. The card ends with one line saying nothing was sent and that the user may copy the card and share it anywhere they choose.
 
 ### FR-07: Share card in the README
-1. The README explains how to see the stats (`faber-cache stats --today`, `--week`) and how to make a card (`faber-cache stats --card`), and that the card is shared only by the user copying it, wherever they choose.
+1. The README, or the user guide it links to, explains how to see the stats (`faber-cache stats --today`, `--week`) and how to make a card (`faber-cache stats --card`), and that the card is shared only by the user copying it, wherever they choose.
 2. The card's JSON line is stable within a card format version, so anyone who receives cards can add them up by hand or with a script.
 
 ---
@@ -154,7 +162,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **OQ-01** | Sharing route for cards | `FR-06.5`, `FR-07` | `Answered` 2026-12-12 (owner): the user runs the command, sees the result and, if they want, copies and sends it wherever they choose; the tool sends nothing |
 | **OQ-02** | May the tool read Claude Code's own session files, whose format is not documented? | `FR-03` | `Answered` 2026-12-12 (owner): yes, with `unknown` on any file it cannot read |
-| **OQ-03** | Saving baseline for the desktop route | `FR-04` | `Answered` 2026-12-12 (owner): conservative, packet share only, net of base and pings |
+| **OQ-03** | Saving baseline for the desktop route | `FR-04` | `Answered` 2026-12-12 (owner): conservative, packet share only, net of base and pings. **Changed** 2026-12-12 (owner) after the first real working day ([research](../../research/2026-12-12-desktop-working-day.md)): the packet-only figure showed about $0.37 for a day whose starts cost 72% less than fresh sessions; the headline becomes the start comparison against fresh sessions (`FR-04.7`), the packet-only figure stays as the floor |
 | **GAP-01** | Session files were seen to repeat one request across several lines and to copy the parent's history into a fork's file (checked on one machine, 2026-12-12); recheck on each Claude Code version | `FR-03.2`, `FR-03.3` | `Open`: owner handles it in a separate session |
 | **GAP-02** | Where the desktop app keeps session files on Windows is unverified | `FR-03.1` | `Answered` 2026-12-12 (owner): no Windows machine (only a Linux runner); Windows is out of scope for this version (`NG-07`) |
 | **OQ-04** | Which repository issue (or form) collects cards, and how a user gives consent to publish | `FR-07.1` | `Answered` 2026-12-12 (owner): none; no collection or publishing step (`NG-02`) |
@@ -170,3 +178,4 @@ flowchart TD
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gpt-6.2-sol | budget | private |
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
 | 2026-12-12 | approval | whole spec (`FR-01` to `FR-07`, `AC-01` to `AC-35`) | — | — | approved by the owner | private |
+| 2026-12-12 | approval | `FR-04.7` to `FR-04.10`, `FR-01.2`, `FR-06.2`, `NG-05`, `OQ-03`, `AC-36` to `AC-39` (start saving against fresh sessions; card format 2) | — | — | approved by the owner after the first working-day measurement; not built | private |

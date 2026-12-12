@@ -562,7 +562,9 @@ test('07 AC-32: a card with no activity', () => {
 });
 
 test('07 AC-33: the README explains stats and the card', () => {
-  const readme = fs.readFileSync(path.resolve(import.meta.dirname, '..', '..', 'README.md'), 'utf8');
+  // The README keeps the short version; the details live in the user guide it links to.
+  const root = path.resolve(import.meta.dirname, '..', '..');
+  const readme = ['README.md', 'docs/guide.md'].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
   assert.match(readme, /faber-cache stats --today/);
   assert.match(readme, /faber-cache stats --week/);
   assert.match(readme, /faber-cache stats --card/);

@@ -1,0 +1,298 @@
+# FaberSEP Cache — User guide
+
+> Every command and option, the terminal and the desktop app. The short version is in the [README](../README.md); the numbers are in [What it saves](savings.md).
+
+## Install
+
+Needs Node 20+ and Claude Code, logged in.
+
+```bash
+npm install -g @fabersep/cache
+```
+
+Run every command from your project's folder (or point at it with `--project <dir>`). There is no setup step: the first command finds the context files by itself. `faber-cache init` is optional. It only shows which files it found and saves the list, so you can edit it in `~/.faber/cache/config.json`. Context files are scanned for secrets and machine paths before anything is sent.
+
+## Claude desktop app (Code tab)
+
+The desktop app accepts no addition to its system prompt, so a **base session** holds the project context and every task starts as a **fork** of it.
+
+**Install once**
+
+```bash
+npm install -g @fabersep/cache
+claude plugin marketplace add fabersep/cache
+claude plugin install faber-cache-desktop@fabersep-cache
+```
+
+Restart the desktop app. The plugin adds the skills below, two hooks that track the base and its forks, and a status band.
+
+**Every morning**
+
+1. Open a new session in the project and run `/faber-cache-base 18:00` (the end time for keep-warm; no time keeps it warm for 4 hours, `no` turns it off). The skill loads the packet (master PRD, architecture and the other packet files the app does not load by itself), names the session `Base · <project> · <model> · <day.month>` and starts keep-warm.
+2. For each task, fork the base with the app's **Fork** action. The fork starts with the whole base read from cache. Keep the fork on the base's model and effort: another model writes the whole base again.
+3. Keep-warm pings the base after 50 minutes with no new fork, until the end time. A new fork inside the hour also keeps it warm. On macOS the computer stays awake until the end time (`keepAwake: false` in `~/.faber/cache/desktop-plugin.json` turns that off).
+
+**During the day**
+
+- Optional, for long tasks: when a fork has grown about 100K tokens past the base (about 150K for a 50K base) and the same task goes on, run `/faber-handoff`, fork the base again and start with `/faber-continue` ([why](#how-long-to-keep-one-session)). A new task always goes in a new fork.
+- The status band in the base and in each fork shows whether the base is likely warm, keep-warm, the fork count and, in a fork, the context size.
+- A long break in a long session that is not a base: `/faber-cache-keep-warm 18:00` keeps it warm with no packet.
+- Something looks wrong: `/faber-cache-report` writes a redacted report and opens an issue only if you say yes.
+
+**At the end of the day**
+
+```bash
+faber-cache stats --today
+faber-cache stats --card    # an anonymous card to share, if you want
+```
+
+A new session opened without **Fork** does not start from the base: it reads only the app's own shared head, not the packet.
+
+## Terminal
+
+Every command runs from the project's folder (or `--project <dir>`).
+
+### 1. Start an interactive session from the warm base
+
+This is the everyday use: you open Claude Code to work on a project several times a day.
+
+```bash
+cd my-project
+faber-cache open
+```
+
+`open` starts a normal interactive Claude Code session in your terminal with your project files added to its system prompt, with your own settings, hooks, skills and MCP servers. The files Claude Code would load by itself are left out for that session, so nothing is sent twice.
+
+- **The first `open` of the hour writes the project files to cache. Every new `open` within the hour reads them** (measured: a second interactive session read 36,344 tokens from cache) and starts the hour again.
+- **There is nothing to keep warm and no base to manage.** After an hour with no new session, the next `open` writes the files once more.
+- Open a new session whenever you start something new; for one long task, see [How long to keep one session](#how-long-to-keep-one-session).
+- `open --route fork` keeps the older way: a headless base, and an interactive fork of it.
+
+#### Choosing the model
+
+`open` starts the session on **Sonnet** unless you say otherwise. The model is picked in this order: the `--model` flag, then the project's `model` in `config.json`, then the global `model` in `config.json` (default `sonnet`).
+
+```bash
+faber-cache open --model opus     # this session only
+```
+
+> **Warning: every model has its own cache.** The model is part of the base's key, so a base built for Sonnet is never reused by an Opus session. The first `open` with a new model builds a fresh base (the slow, full-price one); only the later ones that hour are cheap. Switching models inside the session with `/model` does the same: that session no longer reads the base from cache. Pick the model you work with most and make it the default.
+
+Set the default with a command (it writes `~/.faber/cache/config.json` for you):
+
+```bash
+faber-cache model                     # show the global, project and effective model
+faber-cache model opus                # default for every project
+faber-cache model haiku --project .   # this project only (wins over the global one)
+faber-cache model --unset --project . # back to the global default
+```
+
+Two things to know:
+
+- It runs in a terminal. A session started with the **+** button in the Claude desktop app is a fresh session and does not start from the base.
+- It uses Claude Code's own system prompt, so it needs `"excludeDynamicSystemPromptSections": true` in `~/.claude/settings.json`. Without it the folder, date and git status sit at the top of the prompt and no fork can match the base. `faber-cache doctor` tells you whether it is on.
+
+### 2. Run headless tasks (several at once)
+
+For work you do not need to watch: reviews, checks, questions, test prompts. Each task is a headless Claude Code run with your project files in its system prompt; it works until the task is done and prints the answer.
+
+One task:
+
+```bash
+faber-cache run "Summarize the open questions in the PRD"
+```
+
+Several tasks: put one per line in a file and pass it with `--tasks`.
+
+```text
+Check that every acceptance criterion in docs/features/01 has a test
+List the TODO comments in src/ with their files
+In one sentence, what does the registry hold?
+```
+
+```bash
+faber-cache run --tasks tasks.txt
+```
+
+A task can span several lines if you separate tasks with a line of `---`, and a JSON array of strings also works. With several tasks FaberSEP Cache sends one short warm-up first, so the project files are in cache, then runs the tasks four at a time and prints each reply:
+
+```
+### In one sentence, what does the registry hold?
+The registry (`registry.json`) holds, for each base key, the base and warm session IDs, ...
+faber-cache: system-prompt/read-only, first request 34854 read, 998 written
+```
+
+"34854 read" means 34,854 tokens came from cache (0.05x the input price on Opus 5.5 and Sonnet 5.5, 0.1x on other models). "998 written" is the task's own new text.
+
+Each task uses as many turns and tool calls as it needs, then exits.
+
+Tasks are **read-only** by default (`Read`, `Glob`, `Grep`): good for reviews, questions, checks and test prompts. For tasks that change files, use the `card` profile (`--profile card`: adds `Edit`, `Write` and `Bash`). Set `limits.parallel` to `1` in the config so two tasks never edit the same checkout at once.
+
+### 3. Let an agent fork the base (MCP)
+
+Add FaberSEP Cache to Claude Code once:
+
+```bash
+claude mcp add faber-cache -- faber-cache mcp
+```
+
+Now any Claude Code session can hand work to forks of the base. Ask it in plain words, for example: *"Use faber-cache to check each of these five acceptance criteria against the code, in parallel."* The agent calls `cache_run` with the five tasks. Each one runs as a read-only fork that starts with the project context already loaded, and the replies come back to the session.
+
+It works like a subagent that already knows the project, at cache-read prices. The tools:
+
+| Tool | What it does |
+|---|---|
+| `cache_status` | Whether a warm base exists for the project |
+| `cache_warm` | Build the base now, so the next forks are cheap |
+| `cache_run` | Run up to 5 tasks as read-only forks and return the replies (at most 20 turns per task, 10 minutes per call) |
+| `cache_open_command` | The command that opens an interactive fork in a terminal |
+
+MCP forks are always read-only and cannot start further forks.
+
+### 4. Use it in your own scripts and skills
+
+Anything that starts `claude -p` several times on the same project can start from the base instead. `--json` returns each task's reply and its record, including the fork's session ID:
+
+```bash
+faber-cache run --json "Round 1: review the PRD in docs/features/01/prd.md"
+# -> [{ "reply": "...", "record": { "session": "<id>", "readShare": 0.97, ... } }]
+```
+
+A multi-round loop (a review discussion between two agents, for example) starts its first round as a fork and continues the same session with Claude Code's own resume:
+
+```bash
+claude -p --resume <id> "Round 2: here are my answers to your findings ..."
+```
+
+Later rounds of one session are already cached by Claude Code, so the saving is in the first round. It grows when you start several discussions or reviewers on the same project in the same hour, because they all fork one base. This only helps a Claude Code reviewer: an Antigravity reviewer cannot fork the base.
+
+### 5. See and trim what loads into every session
+
+```bash
+faber-cache context
+```
+
+Lists everything Claude Code loads before your first message (settings, built-in tools, MCP servers and their tools, plugins, skills, agents, memory files) with its size, largest first, read from a `/context` run that makes no model call and costs nothing. Space turns an item off or on, enter shows the exact change to your settings file and saves it after you confirm; a backup goes to faber-cache's own folder first, and the command checks the result by reading Claude Code again.
+
+- `--list` and `--json` print the same content and change nothing; `--scope user|project|local` picks the settings file a save writes (default `user`); `--surface cli|desktop` hides the other surface's items.
+- Items only the desktop app adds (for now `Artifact`, about 12K tokens) are marked `(desktop only)`; turning them off is written to your settings but cannot be checked from the CLI.
+- `--measure [<tool>]` sizes built-in tools by running discovery once without each one (still no model call); sizes are kept per Claude Code version.
+- Skills are shown with their sizes but cannot be switched yet.
+
+## See what you saved
+
+```bash
+faber-cache stats
+```
+
+```
+~/my-project  (claude, fixed mode, read-only profile)
+  runs:   6, 6 of them started from the warm base; 1 base build, 0 warm-ups
+  cache:  on average a run read 97% of its project context from cache
+  saved:  at least $0.0071 (51%) against sending the context fresh to every run; paid $0.0067
+```
+
+The saving shown is a floor. It prices the cached context as if a fresh session had sent it at the plain input price. A fresh Claude Code session actually writes it to cache at twice that price, so the real saving is larger: these same six runs saved 70% when measured directly.
+
+If a run reads less than expected, `faber-cache doctor` says why (a changed tool set, model or Claude Code version, for example).
+
+### Today, this week, and the desktop base
+
+```bash
+faber-cache stats --today
+faber-cache stats --week
+```
+
+Both start with one total for all projects: desktop bases, forks and pings, terminal and runner runs, what the period paid and a conservative saving, as input-token equivalents and as dollars at list price (with the price table's date). Then one block per project, with the desktop base as its own route. `--json` prints the same as one JSON object; plain `faber-cache stats` keeps its output and adds the desktop route.
+
+The desktop saving counts only the project packet a fork read from cache instead of sending it fresh, net of loading the packet into the base and of every keep-warm ping. The app's own shared start is cached without this tool and is never counted. A fork's tokens are read from Claude Code's own session files (token counts, times and IDs only, never message text); a file that cannot be read is counted as unknown and left out. On a subscription plan, list price is a comparison, not a bill.
+
+### Share card
+
+```bash
+faber-cache stats --card
+```
+
+prints a short anonymous card for the last seven days (or `--today`, `--since`): a few plain lines and one JSON line, with counts, rounded token totals, the saving and dollars at list price. It holds no path, project name, session ID, host or user name, or date of use, and it is checked with the same secret and path scan as the packet. Nothing is sent: the card is shared only by copying it, if and wherever you choose. The JSON line keeps the same fields within a card format version, so cards can be added up.
+
+## When something looks wrong
+
+FaberSEP Cache watches the signals it has and says so when a cache it believed warm was not read:
+
+- **Terminal:** a run whose first request reads much less than the key's earlier runs (at least half the packet less) marks the key **broken**; a Claude Code update marks it **likely dropped**. `run` prints one warning line on standard error, `--json` gains a `health` field, and `status` shows the state in place of "likely warm until".
+- **Desktop app:** a fork whose first request writes the whole packet again inside the base's likely-warm time marks the base **broken**; an app update marks it **likely dropped**; a changed packet shows as **stale**. The status band shows it, with a keep-warm failure too.
+
+Every warning ends with `Report it: faber-cache report`. That command writes a redacted report (no project names or paths, no prompts or file contents, no e-mail or user names, secrets replaced), shows it in full, and opens a GitHub issue only if you answer yes (through `gh`, or a prefilled link). `faber-cache report --print` only writes and prints it. In the desktop app, `/faber-cache-report` does the same. Nothing is ever sent on its own.
+
+## When it does not help
+
+- **One task, once.** Building the base costs about one normal run, so a single task costs a little more (10 to 60% more in our runs). From the second task in the same hour it is cheaper.
+- **Tiny context.** With a few hundred tokens of project files there is little to save.
+- **More than an hour apart.** The cache lives one hour. A base older than about 55 minutes is rebuilt.
+
+## How long to keep one session
+
+Every request reads the whole session from cache, so a long session gets a little dearer with each message. With a base, moving on is cheap, so sessions should stay shorter than you may be used to:
+
+- **New task: new fork.** Start every unrelated task as a new fork of the base, however small the current session is. It reads the base from cache and carries nothing it does not need.
+- **Same task, around 150K tokens of context: summarize and move on, no later than 200K.** If you are going to keep working, run `/faber-handoff`, start a new fork of the base (or `/clear` in the terminal), and run `/faber-continue` there. Anywhere from 150K to 200K costs within a few percent of the best point; running to 500K, a session that grows about 10K per message pays 1.6 to 2.7 times as much per message on average. Without a base the best point is around 250K to 450K, which is why letting one session run to 400K or 500K used to make sense.
+- **Leave the base's files out of the summary.** The new fork already holds everything the base loaded (master PRD, architecture) and everything the app loads by itself (`CLAUDE.md`, `AGENTS.md`, the memory index), and reads them from cache. A summary that repeats them pays for them again. It should hold only the task: the goal, the decisions and why, what is done and where, the open steps, and facts found on the way that are in no file. Name a file by its path; do not paste it.
+- **Keep the summary short.** Moving on costs mostly the summary (written as output, then written into the new fork), so a 2K to 3K summary beats a long one.
+
+These numbers are for a 50K base on Opus 5.5 prices, from a cost model, not a benchmark ([details](research/2026-12-12-session-length.md)). **The point moves with the base:** it is about 100K past where the session started, so with a 100K start move on around 200K. The status band warns at 150K by default; set `handoffWarnAt` in `~/.faber/cache/desktop-plugin.json` to your base size plus 100K. **On Haiku 5.5, move on before 100K:** past 100K tokens every request costs five times as much.
+
+### Moving on, in the terminal and in the desktop app
+
+| | Terminal (`faber-cache open`) | Desktop app (morning base) |
+|---|---|---|
+| New session for the same task | `/clear` in the same session, or a new `faber-cache open` | The app's **Fork** on the **base**, not on the long fork |
+| What the new session reads from cache | The project files, which sit in the system prompt | The whole base |
+| `/compact` | Keeps the project files (measured, Claude Code 2.1.345): they are in the system prompt, and the first request after `/compact` or `/clear` reads them from cache like a new session. A `/compact` with your own instructions works, but `/faber-handoff` gives a summary file and keeps the cached files out of it | **Do not use it** (reasoning, not yet measured). It summarizes the whole history, and in a fork the history starts with the base, so the master PRD and architecture the base loaded become a few lines of summary. The compacted session no longer starts from the warm base. A hand-off to a new fork of the base costs the same and keeps both |
+
+Claude Code's automatic compaction starts near the model's context limit, far above 150K, so it does not help on either surface. The terminal row is measured ([research](research/2026-12-12-feature08-terminal-gates.md)); the desktop `/compact` row is reasoning, not yet measured.
+
+### Hand-off skills
+
+The FaberSEP Cache Claude plugin (`faber-cache-desktop`, which Claude Code loads in the terminal as well as in the desktop app) has two skills for this:
+
+- `/faber-handoff` writes a short summary of the task (2K to 3K tokens) to a new file in `~/.faber/cache/handoffs/` and tells you its path and the next step. The summary holds the goal, the decisions and why, the current state (what changed, where, the branch or PR), the open steps and facts found that are in no file. **It never includes the files every new session already has from cache:** the packet's files (master PRD, architecture) and the files Claude Code loads by itself (`CLAUDE.md`, `AGENTS.md`, the memory index). It names them when it needs to. In a desktop base it is refused: work happens in forks.
+- `/faber-continue`, run as the first message of the new session (after `/clear` in the terminal, in a new fork of the base in the app), reads the newest summary of the project (or `/faber-continue <id>`), removes it once read, and names the task and its first open step. In the app it also names the session `<task> (cont.)`.
+- A summary nobody continued is removed after 7 days, by the next `faber-cache handoff`, `desktop-base` or `open`. No daemon runs for it.
+
+Both use the `faber-cache handoff` command: `--project .` gives a new file's path and the leave-out list, `--latest` or `--id <name>` gives an existing one, and `--done <name>` removes one.
+
+**The warning.** In the desktop app the status band shows a fork's context (its last request) and, from 150K, the hand-off step. In the terminal `faber-cache open` sets `faber-cache statusline` as the status line of its own session, unless you have a status line of your own; then call `faber-cache statusline` from your script with the same JSON input to get the line. Change the threshold with `handoffWarnAt` in `~/.faber/cache/desktop-plugin.json` (default `150000`). The warning is advice: nothing is blocked, and keeping the session, or keeping it warm over a break with `/faber-cache-keep-warm`, stays your choice.
+
+## How it works
+
+1. **Base.** The context files go into one headless session. Claude Code caches its prompt for one hour.
+2. **Fork.** Each task resumes the base as a new session (`claude --resume <base> --fork-session`). Its first request starts with exactly the base's prompt, so the context is read from cache.
+3. **Key.** A base is reused only while nothing that changes the prompt has changed: the context files, model, tools, profile, mode or Claude Code version. Change a file and the next task builds a new base.
+4. **Warm-up.** In `default` mode the base is forked once with a short message before tasks fork that warm-up. Forks of the base itself would read only about 70% of it.
+
+| Mode | System prompt | Used by |
+|---|---|---|
+| `fixed` | a short fixed prompt, no user settings | `run` (default), MCP |
+| `default` | Claude Code's own prompt and your settings | `open` (default). Use it with `run --mode default` when tasks need your hooks, MCP servers or skills |
+
+Details: [architecture](architecture.md), [spec](features/01-shared-base-sessions/prd.md).
+
+## Files
+
+Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `registry.json`, `locks/`, `records/`, `health.json`, `errors.jsonl` and `reports/`. Nothing is written inside your project, and engine sessions are never deleted.
+
+## Status
+
+v0.6 on Claude Code: headless forks, interactive forks (`open`), the system-prompt route, the desktop base with keep-warm, usage stats and the share card, session hand-off and cache health. `faber-cache doctor` shows what is measured for your Claude Code version. Antigravity runs work without a saving; Codex is planned.
+
+## Updating
+
+```bash
+npm install -g @fabersep/cache@latest
+claude plugin marketplace update fabersep-cache
+claude plugin update faber-cache-desktop@fabersep-cache
+faber-cache --version
+faber-cache doctor
+```
+
+Restart the desktop app after a plugin update. Your `~/.faber/cache` configuration, registry and records stay untouched. If you registered the MCP server (`faber-cache mcp`), start a new Claude Code session so it picks up the new version.
