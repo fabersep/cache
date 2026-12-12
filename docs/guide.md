@@ -277,6 +277,18 @@ Both use the `faber-cache handoff` command: `--project .` gives a new file's pat
 
 Details: [architecture](architecture.md), [spec](features/01-shared-base-sessions/prd.md).
 
+## Choose what goes into the packet
+
+The packet is what the desktop base loads and what `open` and `run` put in the system prompt. By default it is the memory index, `AGENTS.md`, `CLAUDE.md` (with the files it imports), `docs/master-prd.md` and `docs/architecture.md`, when present. Files the app already loads in every session (the entry files, their imports and the memory index) are left out of the desktop packet, and `open` excludes them from automatic loading, so no file is sent twice. Claude Code loads `AGENTS.md` only when `CLAUDE.md` imports it ([research](research/2026-12-12-entry-files-loaded-at-start.md)); today the packet still counts every `AGENTS.md` as loaded by the app, so import it from `CLAUDE.md` (`@AGENTS.md`) to have it in the base. Feature 10 fixes this. `faber-cache status` lists the packet.
+
+Pick the place for an extra file by who needs it:
+
+- **Every task:** add it to the packet. Run `faber-cache init` once in the project folder, then add the path to the project's `packet` list in `~/.faber/cache/config.json`. The list applies to that exact folder, so a git worktree needs its own entry. The next base or `open` writes the packet once; a base started before shows as stale.
+- **Every session, forks or not:** import it from `CLAUDE.md` (`@docs/glossary.md`). The app loads it everywhere, and the packet leaves it out.
+- **One task:** read it in that fork only.
+
+Files read into a session before `/faber-cache-base` reach its forks for that day, but they are not tracked: no stale mark when they change, not counted in the saving, not in tomorrow's base. A `faber-cache packet` command for listing, adding and removing files, with one list per project across worktrees, is specified in [feature 10](features/10-packet-files/prd.md).
+
 ## Files
 
 Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `registry.json`, `locks/`, `records/`, `health.json`, `errors.jsonl` and `reports/`. Nothing is written inside your project, and engine sessions are never deleted.
