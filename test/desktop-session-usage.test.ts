@@ -6,6 +6,7 @@ import {
   DesktopBaseRegistry,
   recordSessionUsage,
   saveDesktopPluginSettings,
+  sessionSizeFields,
   startDesktopBase,
   summarizeTranscriptUsage,
 } from '../src/desktop-base.js';
@@ -97,4 +98,112 @@ test('06 AC-48: keep-warm with no end time runs for the default span, and the se
   assert.match(skill, /on by default/i);
   assert.match(skill, /--until <default\|HH:MM\|no>/);
   assert.doesNotMatch(skill, /Ask the developer whether/i, 'the skill asks no keep-warm question');
+});
+
+function prompt(sessionId: string, at: string, content: unknown = 'do the task'): string {
+  return JSON.stringify({ type: 'user', sessionId, timestamp: at, message: { content } });
+}
+
+function modelLine(sessionId: string, id: string, at: string, read: number, write: number, input: number, model: string): string {
+  return JSON.stringify({
+    type: 'assistant',
+    sessionId,
+    timestamp: at,
+    message: { id, model, usage: { input_tokens: input, cache_creation_input_tokens: write, cache_read_input_tokens: read, output_tokens: 5 } },
+  });
+}
+
+test('06 AC-67: the Stop hook keeps the size fields, and older records count as unknown', () => {
+  const e = setup();
+  // A base recorded before these fields existed: its usage has only the old fields.
+  const old = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-sonnet-5-5',
+    sessionId: 'old-base',
+    hostSessionId: 'local_old-base',
+    now: Date.parse('2026-12-11T09:00:00.000Z'),
+  });
+  const reg = new DesktopBaseRegistry(e.home);
+  reg.update(old.base.id, (b) => {
+    b.sessionUsage = {
+      'old-base': { firstRead: 0, read: 10, write: 20, input: 3, output: 1, requests: 1, lastRequestAt: null, updatedAt: '2026-12-11T09:05:00.000Z' },
+    };
+  });
+  const before = sessionSizeFields(reg.get(old.base.id)?.sessionUsage?.['old-base']);
+  for (const k of ['transcriptPath', 'firstInput', 'firstWrite', 'firstModel', 'lastRequestAt', 'lastRequestSize', 'skillTurnSize', 'skillTurnFirst'] as const) {
+    assert.equal(before[k], null, `${k} is unknown on an older record`);
+  }
+
+  // A new base: the skill's turn is the session's first and ends at 70,000 tokens.
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'base-67',
+    hostSessionId: 'local_base-67',
+    now: Date.parse('2026-12-12T09:00:30.000Z'),
+  });
+  const baseLines = [
+    prompt('base-67', '2026-12-12T09:00:00.000Z', '<command-name>/faber-cache-desktop:faber-cache-base</command-name>'),
+    JSON.stringify({ type: 'user', sessionId: 'base-67', timestamp: '2026-12-12T09:00:00.500Z', isMeta: true, message: { content: 'skill body' } }),
+    modelLine('base-67', 'b1', '2026-12-12T09:00:10.000Z', 20000, 27000, 3, 'claude-opus-5-5'),
+    prompt('base-67', '2026-12-12T09:00:20.000Z', [{ type: 'tool_result', content: 'ok' }]),
+    modelLine('base-67', 'b2', '2026-12-12T09:00:40.000Z', 47000, 22998, 2, 'claude-opus-5-5'),
+    modelLine('base-67', 'b2', '2026-12-12T09:00:41.000Z', 47000, 22998, 2, 'claude-opus-5-5'),
+    prompt('base-67', '2026-12-12T09:30:00.000Z', '18:00'),
+    modelLine('base-67', 'b3', '2026-12-12T09:30:05.000Z', 70000, 900, 4, 'claude-opus-5-5'),
+  ];
+  const baseTranscript = path.join(e.home, 'base-67.jsonl');
+  fs.writeFileSync(baseTranscript, baseLines.join('\n'));
+  const rb = recordSessionUsage(e.home, { sessionId: 'base-67', transcriptPath: baseTranscript });
+  assert.equal(rb.kind, 'base');
+  const b = sessionSizeFields(reg.get(res.base.id)?.sessionUsage?.['base-67']);
+  assert.equal(b.transcriptPath, baseTranscript);
+  assert.equal(b.firstRead, 20000);
+  assert.equal(b.firstInput, 3);
+  assert.equal(b.firstWrite, 27000);
+  assert.equal(b.firstModel, 'claude-opus-5-5');
+  assert.equal(b.lastRequestAt, '2026-12-12T09:30:05.000Z');
+  assert.equal(b.lastRequestSize, 70904);
+  assert.equal(b.skillTurnSize, 70000, 'tool results and meta lines do not start a new turn');
+  assert.equal(b.skillTurnFirst, true);
+
+  // The skill-turn size is kept once found, even if the transcript later loses that turn.
+  fs.writeFileSync(baseTranscript, baseLines.slice(6).join('\n'));
+  recordSessionUsage(e.home, { sessionId: 'base-67', transcriptPath: baseTranscript });
+  const kept = sessionSizeFields(reg.get(res.base.id)?.sessionUsage?.['base-67']);
+  assert.equal(kept.skillTurnSize, 70000);
+  assert.equal(kept.skillTurnFirst, true);
+
+  // A fork: its first request's read, input, write and model; no skill-turn fields.
+  reg.recordPromptActivity({ sessionId: 'fork-67', prompt: 'The user forked this session from local_base-67' });
+  const forkTranscript67 = path.join(e.home, 'fork-67.jsonl');
+  fs.writeFileSync(
+    forkTranscript67,
+    [
+      ...baseLines.slice(0, 3),
+      prompt('fork-67', '2026-12-12T09:40:00.000Z', 'The user forked this session from local_base-67'),
+      modelLine('fork-67', 'f1', '2026-12-12T09:40:05.000Z', 70000, 2500, 3, 'claude-opus-5-5'),
+      modelLine('fork-67', 'f2', '2026-12-12T09:41:00.000Z', 72500, 1200, 5, 'claude-opus-5-5'),
+    ].join('\n'),
+  );
+  const rf = recordSessionUsage(e.home, { sessionId: 'fork-67', transcriptPath: forkTranscript67 });
+  assert.equal(rf.kind, 'fork');
+  const f = sessionSizeFields(reg.get(res.base.id)?.sessionUsage?.['fork-67']);
+  assert.equal(f.transcriptPath, forkTranscript67);
+  assert.deepEqual([f.firstRead, f.firstInput, f.firstWrite, f.firstModel], [70000, 3, 2500, 'claude-opus-5-5']);
+  assert.equal(f.lastRequestAt, '2026-12-12T09:41:00.000Z');
+  assert.equal(f.lastRequestSize, 73705);
+  assert.equal(f.skillTurnSize, null);
+  assert.equal(f.skillTurnFirst, null);
+
+  // The older base gets the fields at its next turn's hook.
+  const oldTranscript = path.join(e.home, 'old-base.jsonl');
+  fs.writeFileSync(
+    oldTranscript,
+    [prompt('old-base', '2026-12-11T08:59:00.000Z'), modelLine('old-base', 'o1', '2026-12-11T09:10:00.000Z', 40000, 500, 2, 'claude-sonnet-5-5')].join('\n'),
+  );
+  recordSessionUsage(e.home, { sessionId: 'old-base', transcriptPath: oldTranscript });
+  const after = sessionSizeFields(reg.get(old.base.id)?.sessionUsage?.['old-base']);
+  assert.equal(after.lastRequestSize, 40502);
+  assert.equal(after.firstModel, 'claude-sonnet-5-5');
 });
