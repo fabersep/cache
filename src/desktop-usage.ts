@@ -1,6 +1,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { DesktopBaseRecord, DesktopBaseRegistry, findSessionTranscript, sessionSizeFields } from './desktop-base.js';
+import {
+  DESKTOP_SHARED_HEAD_TOKENS,
+  DesktopBaseRecord,
+  DesktopBaseRegistry,
+  findSessionTranscript,
+  sessionSizeFields,
+} from './desktop-base.js';
 import { appendDesktopRecord, DesktopRecord, readDesktopRecords } from './records.js';
 import { modelRatios, PriceRatios, usdPerEquivalentAtList } from './prices.js';
 
@@ -181,12 +187,46 @@ interface BaseFacts {
   headRead: number | null;
   packetTokens: number;
   packetEstimated: boolean;
+  /**
+   * What opening the base cost (FR-04.7): its own requests up to the end of the turn the skill ran;
+   * for a base whose session file cannot be read, its first request's size plus the packet written
+   * with a one-hour lifetime (FR-04.8, `openEstimated`); null when even that is unknown.
+   */
+  openCost: number | null;
+  openEstimated: boolean;
 }
 
 /** Cost in input-token equivalents of one request at a model's ratios; a write with no split is taken as one-hour (desktop). */
 export function requestEquivalents(r: SessionRequest, w: PriceRatios): number {
   const w1h = r.write1h === null ? r.write : Math.min(r.write1h, r.write);
   return r.input * w.input + w1h * w.write1h + (r.write - w1h) * w.write5m + r.read * w.read + r.output * w.output;
+}
+
+/**
+ * The start saving against fresh sessions (FR-04.7): what the period's starts cost with the base
+ * against the same starts as fresh sessions with the same context.
+ */
+export interface StartSaving {
+  /** Bases opened, pings and stops, and forks' first own requests. */
+  withBase: number;
+  /** The same forks' first requests as fresh sessions: the shared head read, the rest written for one hour. */
+  fresh: number;
+  /** fresh − withBase; at or below zero is "not paid back yet" (FR-04.9). */
+  saving: number;
+  /** saving / fresh; null with no fresh-session cost to compare with. */
+  share: number | null;
+  notPaidBack: boolean;
+  /** True when a base's opening cost was estimated (FR-04.8). */
+  estimated: boolean;
+  /** Forks with known usage left out of both sides because their base's opening cost is unknown (FR-04.8). */
+  forksUnknown: number;
+  /** Bases started in the period whose opening cost is unknown. */
+  basesUnknown: number;
+  stops: number;
+  stopsUnknown: number;
+  withBaseUsd: number | null;
+  freshUsd: number | null;
+  savedUsd: number | null;
 }
 
 export interface KeptWarmRoute {
@@ -236,6 +276,8 @@ export interface DesktopRoute {
   /** Input-token equivalents on models with no list price, left out of the dollars (FR-05.3). */
   unpricedEquivalents: number;
   keptWarm: KeptWarmRoute;
+  /** The headline desktop saving (FR-04.7); the fields above are the packet-only floor (FR-04.9). */
+  start: StartSaving;
 }
 
 export interface DesktopPeriod {
@@ -279,6 +321,21 @@ function emptyRoute(project: string): DesktopRoute {
     savedUsd: null,
     unpricedEquivalents: 0,
     keptWarm: { bases: 0, forks: 0, pings: 0, pingsUnknown: 0, costEquivalents: 0 },
+    start: {
+      withBase: 0,
+      fresh: 0,
+      saving: 0,
+      share: null,
+      notPaidBack: false,
+      estimated: false,
+      forksUnknown: 0,
+      basesUnknown: 0,
+      stops: 0,
+      stopsUnknown: 0,
+      withBaseUsd: null,
+      freshUsd: null,
+      savedUsd: null,
+    },
   };
 }
 
@@ -288,10 +345,27 @@ export function computeDesktopRoutes(home: string, period: DesktopPeriod, cache:
   const registry = new Map(new DesktopBaseRegistry(home).load().map((b) => [b.id, b]));
   const recordedBase = new Map(all.filter((r) => r.event === 'base-recorded').map((r) => [r.baseId, r]));
   const turnEnds = all.filter((r) => r.event === 'base-turn-end');
+  const wakes = all.filter((r) => r.event === 'ping' || r.event === 'keep-warm-stop');
   const factsById = new Map<string, BaseFacts>();
 
   const ownUsage = (b: DesktopBaseRecord | null, session: string | null) =>
     b && session ? b.sessionUsage?.[session] ?? null : null;
+
+  /**
+   * A base's own requests up to the end of the turn the skill ran (FR-04.7): the first turn end of
+   * the base after it was recorded, when no ping or stop came between (that turn end would close a
+   * wake, not the skill's turn). Null when the session file or that turn end cannot be found.
+   */
+  const openingCost = (id: string, session: string | null, b: DesktopBaseRecord | null, recordedAt: string | null, model: string): number | null => {
+    if (!session || !recordedAt) return null;
+    const end = turnEnds.find((t) => t.baseId === id && t.at >= recordedAt);
+    if (!end || wakes.some((w) => w.baseId === id && w.at >= recordedAt && w.at <= end.at)) return null;
+    const reqs = cache.requests(session, sessionSizeFields(ownUsage(b, session)).transcriptPath);
+    const mine = reqs?.filter((q) => q.at !== null && q.at <= end.at) ?? [];
+    if (!mine.length) return null;
+    const w = modelRatios(model);
+    return mine.reduce((n, q) => n + requestEquivalents(q, w), 0);
+  };
 
   const factsOf = (id: string, depth = 0): BaseFacts => {
     const known = factsById.get(id);
@@ -306,7 +380,9 @@ export function computeDesktopRoutes(home: string, period: DesktopPeriod, cache:
     if (parentId && depth < 5) {
       // A sub-base reads no packet: it takes its parent's head and packet size (FR-03.5).
       const parent = factsOf(parentId, depth + 1);
-      facts = { ...parent, base: b, model, packet, subBase: true };
+      const session = b?.sessionId ?? rec?.session ?? null;
+      const open = openingCost(id, session, b, rec?.at ?? b?.startedAt ?? null, model);
+      facts = { ...parent, base: b, model, packet, subBase: true, openCost: open, openEstimated: false };
     } else {
       const session = b?.sessionId ?? rec?.session ?? null;
       const s = sessionSizeFields(ownUsage(b, session));
@@ -323,14 +399,23 @@ export function computeDesktopRoutes(home: string, period: DesktopPeriod, cache:
         s.skillTurnFirst === true && s.skillTurnSize !== null && firstSize !== null && s.skillTurnSize > firstSize
           ? s.skillTurnSize - firstSize
           : null;
+      const packetTokens = measured ?? Math.ceil(bytes / 4);
+      let openCost = packet ? openingCost(id, session, b, rec?.at ?? b?.startedAt ?? null, model) : null;
+      let openEstimated = false;
+      if (packet && openCost === null && firstSize !== null) {
+        openCost = (firstSize + packetTokens) * modelRatios(model).write1h;
+        openEstimated = true;
+      }
       facts = {
         base: b,
         model,
         packet,
         subBase: false,
         headRead,
-        packetTokens: measured ?? Math.ceil(bytes / 4),
+        packetTokens,
         packetEstimated: measured === null,
+        openCost,
+        openEstimated,
       };
     }
     factsById.set(id, facts);
@@ -361,6 +446,13 @@ export function computeDesktopRoutes(home: string, period: DesktopPeriod, cache:
     r.savedUsd = (r.savedUsd ?? 0) + saved * rate;
   };
 
+  const priceStart = (r: DesktopRoute, model: string, withBase: number, fresh: number) => {
+    const rate = usdPerEquivalentAtList(model);
+    if (rate === null) return;
+    r.start.withBaseUsd = (r.start.withBaseUsd ?? 0) + withBase * rate;
+    r.start.freshUsd = (r.start.freshUsd ?? 0) + fresh * rate;
+  };
+
   for (const rec of all) {
     if (period.project && rec.project !== period.project) continue;
     if (!inWindow(rec.at, period)) continue;
@@ -373,6 +465,12 @@ export function computeDesktopRoutes(home: string, period: DesktopPeriod, cache:
         continue;
       }
       r.bases += 1;
+      if (f.openCost === null) r.start.basesUnknown += 1;
+      else {
+        r.start.withBase += f.openCost;
+        if (f.openEstimated) r.start.estimated = true;
+        priceStart(r, f.model, f.openCost, 0);
+      }
       if (f.subBase) {
         r.subBases += 1;
         continue;
@@ -418,6 +516,29 @@ export function computeDesktopRoutes(home: string, period: DesktopPeriod, cache:
         r.grossSaving += saved;
       }
       price(r, f.model, cost, saved);
+      if (f.openCost === null) {
+        r.start.forksUnknown += 1;
+      } else {
+        // The same start as a fresh session: the app's shared head read, the rest written for one hour.
+        const head = Math.min(DESKTOP_SHARED_HEAD_TOKENS, size);
+        const written = Math.max(0, size - head - first.input);
+        const fresh = head * w.read + written * w.write1h + first.input * w.input;
+        r.start.withBase += cost;
+        r.start.fresh += fresh;
+        priceStart(r, f.model, cost, fresh);
+      }
+    } else if (rec.event === 'keep-warm-stop') {
+      const f = factsOf(rec.baseId);
+      if (!f.packet) continue;
+      const r = route(rec.project);
+      addModel(r, f.model);
+      r.start.stops += 1;
+      const cost = pingCost(rec, f, turnEnds, cache);
+      if (cost === null) r.start.stopsUnknown += 1;
+      else {
+        r.start.withBase += cost;
+        priceStart(r, f.model, cost, 0);
+      }
     } else if (rec.event === 'ping') {
       const f = factsOf(rec.baseId);
       const r = route(rec.project);
@@ -437,6 +558,8 @@ export function computeDesktopRoutes(home: string, period: DesktopPeriod, cache:
       r.pingsKnown += 1;
       r.pingCost += cost;
       price(r, f.model, cost, -cost);
+      r.start.withBase += cost;
+      priceStart(r, f.model, cost, 0);
     }
   }
 
@@ -454,6 +577,18 @@ export function computeDesktopRoutes(home: string, period: DesktopPeriod, cache:
     if (r.paidUsd !== null) r.paidUsd = round4(r.paidUsd);
     if (r.savedUsd !== null) r.savedUsd = r.notPaidBack ? 0 : round4(r.savedUsd);
     r.unpricedEquivalents = Math.round(r.unpricedEquivalents);
+    const st = r.start;
+    const active = r.bases > 0 || r.forks > 0 || r.pings > 0 || st.stops > 0;
+    st.saving = Math.round(st.fresh - st.withBase);
+    st.share = st.fresh > 0 ? round3(st.saving / st.fresh) : null;
+    st.notPaidBack = active && st.saving <= 0;
+    st.withBase = Math.round(st.withBase);
+    st.fresh = Math.round(st.fresh);
+    if (st.withBaseUsd !== null && st.freshUsd !== null) {
+      st.savedUsd = st.notPaidBack ? 0 : round4(st.freshUsd - st.withBaseUsd);
+      st.withBaseUsd = round4(st.withBaseUsd);
+      st.freshUsd = round4(st.freshUsd);
+    }
   }
   return [...routes.values()].sort((a, b) => a.project.localeCompare(b.project));
 }

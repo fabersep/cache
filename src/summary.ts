@@ -73,6 +73,18 @@ export interface SummaryTotals {
     keptWarmSessions: number;
     netSaving: number;
     notPaidBack: boolean;
+    /** The start saving against fresh sessions over all projects (FR-04.7); the headline desktop saving. */
+    start: {
+      withBase: number;
+      fresh: number;
+      saving: number;
+      share: number | null;
+      notPaidBack: boolean;
+      estimated: boolean;
+      withBaseUsd: number | null;
+      freshUsd: number | null;
+      savedUsd: number | null;
+    };
   };
   terminal: { runs: number; runsFromBaseOrPacket: number; builds: number; warmups: number };
   paidEquivalents: number;
@@ -94,7 +106,8 @@ export interface Summary {
   period: { kind: PeriodKind; from: string | null; to: string; days: number | null };
   totals: SummaryTotals;
   projects: ProjectBlock[];
-  unknown: { forks: number; pings: number; forkSavings: number; total: number };
+  /** `starts`: bases, stops and forks left out of the start saving (FR-04.8). */
+  unknown: { forks: number; pings: number; forkSavings: number; starts: number; total: number };
   activeDays: number;
   models: string[];
   packets: Array<{ tokens: number; estimated: boolean }>;
@@ -164,6 +177,18 @@ export function computeSummary(home: string, period: Period, opts: { project?: s
   }
   const notPaidBack = (desktopActive || terminal.some((r) => r.savedShare !== null)) && saved <= 0;
   const r4 = (x: number | null) => (x === null ? null : Math.round(x * 10000) / 10000);
+  const sumUsd = (f: (d: DesktopRoute) => number | null): number | null =>
+    desktop.reduce<number | null>((n, d) => {
+      const v = f(d);
+      return v === null ? n : (n ?? 0) + v;
+    }, null);
+  const startWithBase = sum(desktop, (d) => d.start.withBase);
+  const startFresh = sum(desktop, (d) => d.start.fresh);
+  const startSaving = startFresh - startWithBase;
+  const startActive = desktop.some((d) => d.bases + d.forks + d.pings + d.start.stops > 0);
+  const startNotPaidBack = startActive && startSaving <= 0;
+  const startWithBaseUsd = sumUsd((d) => d.start.withBaseUsd);
+  const startFreshUsd = sumUsd((d) => d.start.freshUsd);
 
   const totals: SummaryTotals = {
     desktop: {
@@ -177,6 +202,18 @@ export function computeSummary(home: string, period: Period, opts: { project?: s
       keptWarmSessions: sum(desktop, (d) => d.keptWarm.bases),
       netSaving: desktopNet,
       notPaidBack: desktopActive && desktopNet <= 0,
+      start: {
+        withBase: startWithBase,
+        fresh: startFresh,
+        saving: startSaving,
+        share: startFresh > 0 ? Math.round((startSaving / startFresh) * 1000) / 1000 : null,
+        notPaidBack: startNotPaidBack,
+        estimated: desktop.some((d) => d.start.estimated),
+        withBaseUsd: r4(startWithBaseUsd),
+        freshUsd: r4(startFreshUsd),
+        savedUsd:
+          startWithBaseUsd === null || startFreshUsd === null ? null : startNotPaidBack ? 0 : r4(startFreshUsd - startWithBaseUsd),
+      },
     },
     terminal: {
       runs: sum(terminal, (r) => r.runs),
@@ -218,9 +255,10 @@ export function computeSummary(home: string, period: Period, opts: { project?: s
     forks: sum(desktop, (d) => d.forksUnknown),
     pings: sum(desktop, (d) => d.pingsUnknown + d.keptWarm.pingsUnknown),
     forkSavings: sum(desktop, (d) => d.forksSavingUnknown),
+    starts: sum(desktop, (d) => d.start.forksUnknown + d.start.basesUnknown + d.start.stopsUnknown),
     total: 0,
   };
-  unknown.total = unknown.forks + unknown.pings + unknown.forkSavings;
+  unknown.total = unknown.forks + unknown.pings + unknown.forkSavings + unknown.starts;
 
   return {
     period: {
@@ -254,8 +292,17 @@ function pct(x: number | null): string {
   return x === null ? 'n/a' : `${Math.round(x * 100)}%`;
 }
 
+function money(n: number): string {
+  return `$${n.toFixed(Math.abs(n) < 1 ? 4 : 2)}`;
+}
+
 function usd(n: number, date: string): string {
-  return `$${n.toFixed(Math.abs(n) < 1 ? 4 : 2)} at list price (${date})`;
+  return `${money(n)} at list price (${date})`;
+}
+
+/** "$a instead of $b at list price (date)": the starts with the base against fresh sessions. */
+function usdPair(withBase: number, fresh: number, date: string): string {
+  return `${money(withBase)} instead of ${usd(fresh, date)}`;
 }
 
 const LIST_PRICE_NOTE =
@@ -287,20 +334,38 @@ export function formatTotals(s: Summary): string {
   const est = t.estimated ? ' (estimated)' : '';
   const paidUsd = t.paidUsd !== null ? `, ${usd(t.paidUsd, date)}` : '';
   lines.push(`  paid:     ${short(t.paidEquivalents)} input-token equivalents${paidUsd}`);
-  if (t.notPaidBack) {
+  const st = d.start;
+  const hasStarts = st.withBase > 0 || st.fresh > 0;
+  if (hasStarts) {
+    // The headline desktop saving: the starts against fresh sessions (FR-01.2, FR-04.7).
+    const stEst = st.estimated ? ' (estimated)' : '';
+    const dollars =
+      st.withBaseUsd !== null && st.freshUsd !== null ? `; ${usdPair(st.withBaseUsd, st.freshUsd, date)}` : '';
+    lines.push(
+      st.notPaidBack
+        ? `  starts:   not paid back yet: the desktop starts cost ${short(st.withBase)} with the base, ${short(st.fresh)} as fresh sessions${dollars}${stEst}`
+        : `  starts:   the desktop starts cost ${short(st.withBase)} input-token equivalents with the base instead of ${short(st.fresh)} as fresh sessions, ${pct(st.share)} less${dollars}${stEst}`,
+    );
+  }
+  // "Not paid back yet" applies to the floor only when the start saving is not above zero either (FR-04.9).
+  if (t.notPaidBack && !(hasStarts && !st.notPaidBack)) {
     lines.push(`  saved:    not paid back yet${est}`);
+  } else if (t.notPaidBack) {
+    lines.push(`  saved:    at least 0 input-token equivalents counting only the packet read from cache (a floor)${est}`);
   } else if (t.savedShare === null) {
     lines.push('  saved:    nothing yet (no fork or run started from a base)');
   } else {
     const savedUsd = t.savedUsd !== null ? `, ${usd(t.savedUsd, date)}` : '';
     lines.push(
-      `  saved:    at least ${short(t.savedEquivalents)} input-token equivalents${savedUsd} (${pct(t.savedShare)} of what the period would have cost without faber-cache)${est}`,
+      `  saved:    at least ${short(t.savedEquivalents)} input-token equivalents${savedUsd} (${pct(t.savedShare)} of what the period would have cost without faber-cache)${est}` +
+        (hasStarts ? '; a floor: the desktop route counts only the packet read from cache' : ''),
     );
   }
   if (t.unpricedEquivalents > 0) lines.push(`  ${short(t.unpricedEquivalents)} input-token equivalents are on models with no list price: no dollars for them`);
   if (s.unknown.total) {
+    const starts = s.unknown.starts ? `, ${s.unknown.starts} desktop starts` : '';
     lines.push(
-      `  unknown:  ${plural(s.unknown.forks, 'fork')}, ${plural(s.unknown.pings, 'ping')} and ${s.unknown.forkSavings} fork savings could not be read; they are left out of every sum and mean`,
+      `  unknown:  ${plural(s.unknown.forks, 'fork')}, ${plural(s.unknown.pings, 'ping')}, ${s.unknown.forkSavings} fork savings${starts} could not be read; they are left out of every sum and mean`,
     );
   }
   if (t.paidUsd !== null) lines.push(`  ${LIST_PRICE_NOTE}`);
@@ -323,11 +388,35 @@ export function formatDesktopRoute(r: DesktopRoute, date = loadPriceTable().date
   const costs =
     `the forks saved ${short(r.grossSaving)}, loading the packet cost ${short(r.packetLoadCost)}, ` +
     `${plural(r.pingsKnown, 'ping')} cost ${short(r.pingCost)} input-token equivalents`;
-  if (r.notPaidBack) {
-    lines.push(`  saved:   not paid back yet: ${plural(r.forks, 'fork')}, ${plural(r.pings, 'ping')}; ${costs}${est}`);
-  } else if (r.bases || r.forks || r.pings) {
-    const dollars = r.savedUsd !== null ? `, ${usd(r.savedUsd, date)}` : '';
-    lines.push(`  saved:   at least ${short(r.netSaving)} input-token equivalents${dollars}, net of the base and pings (${costs})${est}`);
+  const st = r.start;
+  if (r.bases || r.forks || r.pings || st.stops) {
+    // The headline: the starts against fresh sessions (FR-04.7), then the packet-only floor (FR-04.9).
+    const stEst = st.estimated ? ' (estimated)' : '';
+    const stops = st.stops ? `, ${plural(st.stops, 'stop')}` : '';
+    const both = `${short(st.withBase)} input-token equivalents with the base, ${short(st.fresh)} as fresh sessions`;
+    if (st.notPaidBack) {
+      lines.push(`  starts:  not paid back yet: ${plural(r.forks, 'fork')}, ${plural(r.pings, 'ping')}${stops}; ${both}${stEst}`);
+    } else {
+      const dollars =
+        st.withBaseUsd !== null && st.freshUsd !== null && st.savedUsd !== null
+          ? `; ${usdPair(st.withBaseUsd, st.freshUsd, date)}, ${money(st.savedUsd)} saved`
+          : '';
+      lines.push(`  starts:  cost ${both}: ${short(st.saving)} saved, ${pct(st.share)} less${dollars}${stEst}`);
+    }
+    if (r.notPaidBack && st.notPaidBack) {
+      lines.push(`  floor:   not paid back yet: ${plural(r.forks, 'fork')}, ${plural(r.pings, 'ping')}; ${costs}${est}`);
+    } else {
+      const floor = r.notPaidBack ? 0 : r.netSaving;
+      const dollars = r.savedUsd !== null ? `, ${usd(r.savedUsd, date)}` : '';
+      lines.push(
+        `  floor:   at least ${short(floor)} input-token equivalents${dollars} counting only the packet, net of the base and pings (${costs})${est}`,
+      );
+    }
+  }
+  if (st.basesUnknown) lines.push(`  ${plural(st.basesUnknown, 'base')} whose opening cost could not be read: left out of the start saving`);
+  if (st.forksUnknown) lines.push(`  ${plural(st.forksUnknown, 'fork')} of a base whose opening cost is unknown: left out of the start saving`);
+  if (st.stopsUnknown) {
+    lines.push(`  ${plural(st.stopsUnknown, 'keep-warm stop')} could not be matched to the session file: the start saving leaves them out`);
   }
   if (r.pingsUnknown) lines.push(`  ${plural(r.pingsUnknown, 'ping')} could not be matched to the session file: the net saving leaves them out`);
   if (r.forksUnknown) lines.push(`  ${plural(r.forksUnknown, 'fork')} with unknown usage (session file not readable)`);
@@ -343,7 +432,8 @@ export function formatDesktopRoute(r: DesktopRoute, date = loadPriceTable().date
 
 // ---- Share card ----
 
-export const CARD_VERSION = 1;
+/** Format 2 added the start fields (FR-04.7); format 1 had none. */
+export const CARD_VERSION = 2;
 
 /** The card's fields (FR-06.2). Field names and types are fixed within a card version (FR-07.2). */
 export interface Card {
@@ -364,7 +454,11 @@ export interface Card {
   paidKEquivalents: number;
   savedKEquivalents: number;
   savedShare: number | null;
-  listPriceUsd: { paid: number; saved: number; date: string } | null;
+  /** The desktop starts' cost with the base and as fresh sessions, and the start saving's share (FR-06.2, format 2). */
+  startWithBaseKEquivalents: number;
+  startFreshKEquivalents: number;
+  startSavedShare: number | null;
+  listPriceUsd: { paid: number; saved: number; startWithBase: number | null; startFresh: number | null; date: string } | null;
 }
 
 export class CardRefusedError extends Error {}
@@ -372,6 +466,8 @@ export class CardRefusedError extends Error {}
 export function buildCard(s: Summary, versions: { faberCache: string; claudeCode: string | null }): Card {
   const t = s.totals;
   const k = (n: number) => Math.round(n / 1000);
+  const c2 = (n: number) => Math.round(n * 100) / 100;
+  const st = t.desktop.start;
   const sizes = s.packets.map((p) => k(p.tokens));
   const mm = versions.claudeCode?.match(/^(\d+)\.(\d+)/);
   return {
@@ -392,10 +488,19 @@ export function buildCard(s: Summary, versions: { faberCache: string; claudeCode
     paidKEquivalents: k(t.paidEquivalents),
     savedKEquivalents: k(Math.max(0, t.savedEquivalents)),
     savedShare: t.savedShare,
+    startWithBaseKEquivalents: k(st.withBase),
+    startFreshKEquivalents: k(st.fresh),
+    startSavedShare: st.share === null ? null : Math.max(0, st.share),
     listPriceUsd:
       t.paidUsd === null
         ? null
-        : { paid: Math.round(t.paidUsd * 100) / 100, saved: Math.round((t.savedUsd ?? 0) * 100) / 100, date: t.listPriceDate },
+        : {
+            paid: c2(t.paidUsd),
+            saved: c2(t.savedUsd ?? 0),
+            startWithBase: st.withBaseUsd === null ? null : c2(st.withBaseUsd),
+            startFresh: st.freshUsd === null ? null : c2(st.freshUsd),
+            date: t.listPriceDate,
+          },
   };
 }
 
@@ -420,6 +525,16 @@ export function formatCard(c: Card): string {
     `  terminal and runners: ${plural(c.terminalRuns, 'run')}`,
     `  paid ~${c.paidKEquivalents}K input-token equivalents, ${saved}${dollars}`,
   ];
+  if (c.startWithBaseKEquivalents || c.startFreshKEquivalents) {
+    const p = c.listPriceUsd;
+    const startUsd =
+      p && p.startWithBase !== null && p.startFresh !== null ? ` ($${p.startWithBase.toFixed(2)} instead of $${p.startFresh.toFixed(2)})` : '';
+    lines.splice(
+      3,
+      0,
+      `  desktop starts: ~${c.startWithBaseKEquivalents}K with the base instead of ~${c.startFreshKEquivalents}K as fresh sessions, ${pct(c.startSavedShare)} less${startUsd}`,
+    );
+  }
   const text = lines.join('\n');
   const json = JSON.stringify(c);
   checkCard(c, text);

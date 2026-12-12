@@ -517,7 +517,7 @@ test('07 AC-28 and AC-31: the card prints text, one JSON line, and says nothing 
   const lines = r.stdout.trim().split('\n');
   assert.ok(lines.length >= 4);
   const c = cardJson(r.stdout);
-  assert.equal(c.cardVersion, 1);
+  assert.equal(c.cardVersion, 2);
   assert.equal(c.periodDays, 7);
   assert.equal(c.forks, 2);
   assert.equal(lines[lines.length - 1], CARD_SENT_NOTE);
@@ -608,4 +608,83 @@ test('07: the Stop hook of a base records a base turn end', () => {
   const file = sessionFile(e, 'b-te', [reqLine('b-te', 'x1', Date.now(), { read: 1 })]);
   recordSessionUsage(e.home, { sessionId: 'b-te', transcriptPath: file });
   assert.equal(readDesktopRecords(e.home).filter((r) => r.event === 'base-turn-end').length, 1);
+});
+
+// ---- Group F: start saving against fresh sessions ----
+
+/** A base on Opus opened for 100,000 equivalents (50,000 written for one hour), and two forks. */
+function startDay(e: Env): number {
+  const now = Date.now();
+  const t0 = Math.max(today(now).from!, now - 60 * MIN);
+  const file = sessionFile(e, 'b36', [reqLine('b36', 'o1', t0 + 1_000, { write: 50_000 })]);
+  const baseId = base(e, { session: 'b36', at: t0, model: OPUS, transcriptPath: file });
+  desktopEvent(e, baseId, 'b36', 'base-turn-end', t0 + 2_000, OPUS);
+  fork(e, 'b36', 'f36a', t0 + 10 * MIN, { read: 65_000, write: 3_000, input: 2 });
+  fork(e, 'b36', 'f36b', t0 + 20 * MIN, { read: 65_000, write: 3_000, input: 2 });
+  return now;
+}
+
+test('07 AC-36: desktop start saving against fresh sessions', () => {
+  const e = setup();
+  const now = startDay(e);
+  const s = computeSummary(e.home, today(now));
+  const st = s.projects[0].desktop!.start;
+  assert.equal(st.withBase, 100_000 + 2 * (65_000 * 0.05 + 3_000 * 2 + 2));
+  assert.equal(st.fresh, 2 * (20_000 * 0.05 + 48_000 * 2 + 2));
+  assert.equal(st.saving, 75_500);
+  assert.equal(st.share, 0.389);
+  assert.equal(st.notPaidBack, false);
+  assert.equal(s.totals.desktop.start.saving, 75_500);
+  const r = e.cli(['stats', '--today']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /118504|119K input-token equivalents with the base instead of 194K as fresh sessions, 39% less/);
+});
+
+test('07 AC-37: an unknown fork or base opening cost in the start saving', () => {
+  const e = setup();
+  const now = Date.now();
+  // No session file: the opening is the first request (49,000) plus the packet (20,000) written for one hour.
+  base(e, { session: 'b37', at: now - 30 * MIN, model: OPUS });
+  fork(e, 'b37', 'f37a', now - 20 * MIN, { read: 65_000, write: 3_000, input: 2 });
+  fork(e, 'b37', 'f37b', now - 19 * MIN, null);
+  // A base with neither a session file nor a hook record: its fork is left out of both sides.
+  base(e, { session: 'b37x', at: now - 30 * MIN, model: OPUS, head: null });
+  fork(e, 'b37x', 'f37c', now - 18 * MIN, { read: 65_000, write: 3_000, input: 2 });
+  const s = computeSummary(e.home, today(now));
+  const d = s.projects[0].desktop!;
+  assert.equal(d.start.estimated, true);
+  assert.equal(d.start.withBase, (49_000 + 20_000) * 2 + (65_000 * 0.05 + 3_000 * 2 + 2));
+  assert.equal(d.start.fresh, 20_000 * 0.05 + 48_000 * 2 + 2);
+  assert.equal(d.forksUnknown, 1);
+  assert.equal(d.start.forksUnknown, 1);
+  assert.equal(d.start.basesUnknown, 1);
+  assert.ok(s.unknown.starts >= 2);
+  const r = e.cli(['stats', '--today']);
+  assert.match(r.stdout, /starts: .*\(estimated\)/);
+  assert.match(r.stdout, /1 fork of a base whose opening cost is unknown: left out of the start saving/);
+});
+
+test('07 AC-38: the floor is shown under the start saving', () => {
+  const e = setup();
+  startDay(e);
+  const r = e.cli(['stats', '--week']);
+  assert.equal(r.code, 0, r.stderr);
+  const lines = r.stdout.split('\n');
+  const i = lines.findIndex((l) => /^ {2}starts: {2}cost .* with the base, .* as fresh sessions: 76K saved, 39% less/.test(l));
+  assert.ok(i >= 0, r.stdout);
+  assert.match(lines[i + 1], /^ {2}floor: {3}at least .* counting only the packet, net of the base and pings/);
+  assert.doesNotMatch(r.stdout, /not paid back yet/);
+});
+
+test('07 AC-39: card format 2 carries the start fields', () => {
+  const e = setup();
+  startDay(e);
+  const r = e.cli(['stats', '--card']);
+  assert.equal(r.code, 0, r.stderr);
+  const c = cardJson(r.stdout);
+  assert.equal(c.cardVersion, 2);
+  assert.equal(c.startWithBaseKEquivalents, 119);
+  assert.equal(c.startFreshKEquivalents, 194);
+  assert.equal(c.startSavedShare, 0.389);
+  assert.match(r.stdout, /desktop starts: ~119K with the base instead of ~194K as fresh sessions, 39% less/);
 });
