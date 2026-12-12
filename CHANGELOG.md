@@ -2,6 +2,15 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0](https://github.com/fabersep/cache/compare/v0.5.0...v0.6.0) (2026-12-12)
+
+
+### Features
+
+* desktop plugin day one and the v0.6 specs (features 07 to 09) ([#35](https://github.com/fabersep/cache/issues/35)) ([4828bad](https://github.com/fabersep/cache/commit/4828bad6bd8a9b532a5e9c9db5185c4f6c800c0b))
+* desktop Stop hook keeps the feature 06 FR-05.4 size fields ([#37](https://github.com/fabersep/cache/issues/37)) ([67a9bd6](https://github.com/fabersep/cache/commit/67a9bd694bdcf7a6a37ff7f5a6a4566395b55561))
+* several desktop bases, sub-bases, keep-warm for any session and base titles (feature 06 v0.6) ([#40](https://github.com/fabersep/cache/issues/40)) ([1cdd648](https://github.com/fabersep/cache/commit/1cdd64830a03a35b4998a19a0b605e17a064d5cb))
+
 ## [0.5.0](https://github.com/fabersep/cache/compare/v0.4.0...v0.5.0) (2026-12-11)
 
 
