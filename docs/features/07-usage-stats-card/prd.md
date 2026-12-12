@@ -1,0 +1,169 @@
+---
+id: feature.usage-stats-card.prd
+type: prd
+feature: usage-stats-card
+status: draft
+last_updated: 2026-12-12
+---
+
+# Usage Stats and Share Card — Product Requirements Document (PRD)
+
+> **Purpose:** Defines the intended behavior, user goals, functional requirements (`FR-XX`), boundaries, and edge cases for local usage stats across the terminal, runner and desktop routes, daily and weekly summaries, and an anonymous share card (**WHAT** and **WHY**). Verification scenarios live in [acceptance_criteria.md](acceptance_criteria.md). Builds on the run records and `stats` of [feature 01](../01-shared-base-sessions/prd.md) (`FR-09`) and on the desktop base of [feature 06](../06-claude-desktop-base/prd.md). This is the "Benchmark card" planned in the [master PRD](../../master-prd.md) §5.
+
+---
+
+## 1. Capability Scope Matrix
+
+| Capability | Target Release | Priority | Primary User / Caller | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **Desktop activity history** (base starts, pings, forks, stops kept as records) | `v0.6` | `P0 (Must Have)` | Developer using the desktop base | `Planned` |
+| **Desktop fork usage** (each fork's first request read from the engine's own session files) | `v0.6` | `P0 (Must Have)` | Developer using the desktop base | `Planned` |
+| **Daily and weekly summary** (`faber-cache stats --today`, `--week`) | `v0.6` | `P0 (Must Have)` | Developer with many agents | `Planned` |
+| **Conservative saving for the desktop route** | `v0.6` | `P0 (Must Have)` | Developer, maintainer | `Planned` |
+| **Anonymous share card** (`faber-cache stats --card`) | `v0.6` | `P1 (Should Have)` | Developer who shares results; maintainer who publishes them | `Planned` |
+| **Share card in the README** (how to make a card) | `v0.6` | `P2 (Nice to Have)` | Developer | `Planned` |
+
+---
+
+## 2. Problem Statement & Value
+
+### 2.1 Problem
+- `faber-cache stats` covers the terminal and runner routes (records written by `run`, `open`, `warm`), but the desktop base writes no records: only counters in its base list (ping count, fork session IDs, last prompt times). A replaced base keeps no history of its own beyond those counters.
+- Nothing records how much a desktop fork actually read from cache. The desktop hooks carry no token usage, so the desktop saving is unknown, not even estimated.
+- `stats` filters by `--since` only. A developer cannot ask "what did today give me" or "this week" in one short command, and the output is grouped per project and profile, with no total.
+- The project is about to be shared with other developers. To show real savings (for example in the README), the maintainers need a short, anonymous summary that a user can copy and send, without paths, project names, session IDs or machine names.
+
+### 2.2 Expected Outcome
+- One command shows, for today or the last seven days: how many desktop bases were started, how many forks were made, how many pings were sent, how much of each fork's start came from cache, how many terminal and runner runs there were, what it all cost, and a conservative saving, as tokens and as dollars at list price.
+- Another flag prints a short anonymous card. The user sees it and, if they want, copies it and sends it wherever they choose.
+- Everything stays on the developer's machine; this tool sends nothing anywhere.
+
+---
+
+## 3. Explicit Non-Goals
+
+- **NG-01 (No upload, no telemetry):** the tool never sends stats or cards over the network, not even optionally. Sharing is the user copying the card by hand.
+- **NG-02 (No collection channel):** there is no service, issue, form or publishing step for cards; a user who wants to share a card copies it and sends it wherever they choose.
+- **NG-03 (No message content):** stats read only token counts and times from the engine's session files, never prompts, replies, file contents or tool output.
+- **NG-04 (Claude Code only for desktop usage):** desktop fork usage is read for Claude Code session files only; other engines' desktop apps are out of scope.
+- **NG-05 (No exact desktop saving):** the desktop saving is a conservative estimate of the packet's share (`FR-04`); the app's own shared head, which is cached without this tool, is never counted as saving.
+- **NG-06 (No history before this version):** desktop pings and stops before this version are known only as the counters already in the base list; bases still listed are read once for their forks (`FR-02.4`), older activity is not reconstructed.
+- **NG-07 (macOS only for desktop usage):** desktop fork usage is read on macOS; Windows is not covered in this version (no Windows machine to verify on).
+
+---
+
+## 4. Functional Requirements
+
+### FR-01: Daily and weekly summary
+1. `faber-cache stats --today` covers the current local calendar day; `faber-cache stats --week` covers the last seven local calendar days including today. The existing `--since YYYY-MM-DD` and `--project <dir>` keep working; `--today`, `--week` and `--since` exclude each other.
+2. The summary starts with one total block for the period across all projects and routes:
+   - desktop: bases started, forks made, pings sent, forks whose usage is known, and the mean share of a fork's first request read from cache;
+   - terminal and runners: runs, runs that started from a base or packet, builds and warm-ups;
+   - cost: what the period paid and the conservative saving (`FR-04`), as input-token equivalents and as dollars at list price (`FR-05`), with the saving's share of what the period would have cost without this tool.
+3. Under the total, one block per project in the same plain words as today's `stats` output; desktop activity appears as its own route in that project's block.
+4. With no activity in the period, the command says so in one line and exits with status 0.
+5. `--json` prints the same summary as one JSON object (period, totals, per-project rows, unknown counts).
+6. `faber-cache stats` with no period flag keeps its current behavior and adds the desktop route to each project's block.
+
+### FR-02: Desktop activity history
+1. These desktop events each append one line to the host-local records (the same monthly files as feature 01 `FR-09.1`): a base recorded (`faber-cache desktop-base`), a ping attempt, a fork's first prompt, a keep-warm stop (end time, fork stop, error), and a base replaced.
+2. Each line holds the time, project, model, the desktop base's ID, the session ID it concerns, and the event kind. A fork's line also holds the base it was forked from.
+3. Writing a record never changes what the desktop commands print or how long they take beyond a file append; a failed append is reported on standard error and the command still succeeds.
+4. The first time `stats` runs after an upgrade, bases still in the base list add one "base recorded" line each and one "fork first prompt" line per listed fork session (time unknown is recorded as the base's start time and marked `backfilled`); this happens once per base.
+
+### FR-03: Desktop usage from session files
+1. For each recorded desktop base, fork and ping, `stats` reads the engine's own session file for that session, if present, and takes only token counts: input, cache write (with the one-hour part when given), cache read and output.
+2. A **request** is counted once even when the session file repeats it across several lines.
+3. For a fork, the fork's **first own request** is the first request after the fork's recorded first-prompt time; requests copied from the parent's history into the fork's file are never counted for the fork.
+4. For a ping, the request is the first one after the ping's recorded time in the base's session file.
+5. For the base, the **packet load** is the growth of the base's request size across the turn that read the packet files (the first request after the last packet file was read, minus the request before the first packet file was read); this is the packet's size in tokens.
+6. Results are cached under the cache home by session ID and file size, so a later `stats` reads only files that grew.
+7. A missing, unreadable or unrecognized session file never fails `stats`: that session's usage is `unknown`, counted in the summary's unknown count, and left out of every sum, mean and saving.
+8. When the packet load cannot be measured, the packet size is estimated from the packet's bytes at 4 bytes per token and marked `estimated` wherever it is used.
+9. When no session file of a recorded desktop session could be read in the last 7 days, `faber-cache doctor` says desktop usage could not be read and names the Claude Code version.
+
+### FR-04: Conservative saving
+1. Terminal and runner routes keep the saving of feature 01 `FR-09.6`.
+2. For the desktop route, each fork with known usage saves `min(fork's first-request cache read, packet tokens) × (1 − 0.1)` input-token equivalents: the packet read from cache instead of sent as fresh input.
+3. From the desktop route's total saving, the period subtracts the packet load's cost in the base (its cache write) and every ping's cost (input, cache write, cache read and output of the ping's request), so the saving is net of what the base and keep-warm cost.
+4. A fork whose first request read less than the packet tokens is counted with what it read; a fork with unknown usage adds nothing.
+5. A net saving at or below zero is shown as "not paid back yet" with the forks, pings and costs that led to it, never as a negative saving.
+6. Weights are those of feature 01 `FR-09.6` (input 1, cache write 1.25 five-minute or 2 one-hour, cache read 0.1, output 5).
+
+### FR-05: Dollars at list price
+1. The package ships a dated table of public list prices per model family (dollars per million fresh input tokens); dollars are input-token equivalents times that price.
+2. Every dollar figure says "at list price" and the table's date; a developer on a subscription plan is told in one line that list price is a comparison, not a bill.
+3. A model not in the table gets no dollar figure, only input-token equivalents.
+4. Terminal and runner rows keep dollars from the engine's own reported cost where feature 01 already has them; the total block uses list price for every route so the routes add up.
+
+### FR-06: Anonymous share card
+1. `faber-cache stats --card` prints a card for the chosen period (`--today`, `--week` or `--since`; default `--week`): a few plain lines for a person, then one line of JSON for collecting.
+2. The card holds only: card format version, `faber-cache` version, Claude Code version (major and minor), model family or families, number of days in the period and days with activity, number of projects, desktop bases, forks, pings, forks with known usage, mean fork cache-read share, packet size rounded to the nearest thousand tokens (range when several), terminal and runner runs, paid and saved input-token equivalents rounded to the nearest thousand, saved share, and dollars at list price with the table's date.
+3. The card holds no project name, path, session or base ID, host or user name, e-mail address, exact time or calendar date.
+4. Before printing, the card text is scanned with the same secret and machine-path rules as the packet hygiene scan; a finding blocks the card and names the field.
+5. The card ends with one line saying nothing was sent and that the user may copy the card and share it anywhere they choose.
+
+### FR-07: Share card in the README
+1. The README explains how to see the stats (`faber-cache stats --today`, `--week`) and how to make a card (`faber-cache stats --card`), and that the card is shared only by the user copying it, wherever they choose.
+2. The card's JSON line is stable within a card format version, so anyone who receives cards can add them up by hand or with a script.
+
+---
+
+## 5. Primary User / Execution Flow
+
+```mermaid
+flowchart TD
+    A["Developer: faber-cache stats --today / --week / --card"] --> B{"Flags valid?"}
+    B -->|No| C["Error naming the conflicting flags, exit 2"]
+    B -->|Yes| D["Read records for the period"]
+    D --> E["For desktop bases, forks, pings: read token counts from session files (cached)"]
+    E --> F["Compute totals, conservative saving, list-price dollars"]
+    F --> G{"--card?"}
+    G -->|No| H["Print total block + per-project blocks (or JSON)"]
+    G -->|Yes| I["Build anonymous card, hygiene scan"]
+    I --> J{"Finding?"}
+    J -->|Yes| K["Refuse, name the field"]
+    J -->|No| L["Print card text + JSON line + how to share"]
+```
+
+---
+
+## 6. Edge Cases & Failure Modes
+
+| Condition | Expected System Response |
+| :--- | :--- |
+| **No records at all** | One line "no activity in this period", exit 0; `--card` says there is nothing to share |
+| **Conflicting period flags** (`--today` with `--week` or `--since`) | Error naming the flags, exit 2, nothing printed otherwise |
+| **Session file missing or moved** | That session counts as `unknown`; summary shows the unknown count |
+| **Session file format changed after an app update** | Same as missing; `faber-cache doctor` says desktop usage could not be read and on which engine version |
+| **Fork file holds the parent's copied history** | Only requests after the fork's first-prompt time count for the fork (`FR-03.3`) |
+| **Same request repeated over several lines** | Counted once (`FR-03.2`) |
+| **Packet load not measurable** (base read the packet in an unusual order) | Packet size estimated from bytes and marked `estimated` (`FR-03.8`) |
+| **Ping failed before the request** | The ping attempt is counted; its cost is zero; no request is matched to it |
+| **Net desktop saving at or below zero** | "Not paid back yet" with the numbers that led to it (`FR-04.5`) |
+| **Model not in the price table** | No dollars for that model; tokens only (`FR-05.3`) |
+| **Card scan finds a path or secret** | Card refused, field named (`FR-06.4`) |
+| **Record append fails** (disk full, permissions) | Desktop command still succeeds; warning on standard error (`FR-02.3`) |
+| **Period crosses a month** | Both monthly record files are read |
+
+---
+
+## 7. Open Questions & Dependencies
+
+| ID | Question / Dependency | Impact | Status |
+| :--- | :--- | :--- | :--- |
+| **OQ-01** | Sharing route for cards | `FR-06.5`, `FR-07` | `Answered` 2026-12-12 (owner): the user runs the command, sees the result and, if they want, copies and sends it wherever they choose; the tool sends nothing |
+| **OQ-02** | May the tool read Claude Code's own session files, whose format is not documented? | `FR-03` | `Answered` 2026-12-12 (owner): yes, with `unknown` on any file it cannot read |
+| **OQ-03** | Saving baseline for the desktop route | `FR-04` | `Answered` 2026-12-12 (owner): conservative, packet share only, net of base and pings |
+| **GAP-01** | Session files were seen to repeat one request across several lines and to copy the parent's history into a fork's file (checked on one machine, 2026-12-12); recheck on each Claude Code version | `FR-03.2`, `FR-03.3` | `Open`: owner handles it in a separate session |
+| **GAP-02** | Where the desktop app keeps session files on Windows is unverified | `FR-03.1` | `Answered` 2026-12-12 (owner): no Windows machine (only a Linux runner); Windows is out of scope for this version (`NG-07`) |
+| **OQ-04** | Which repository issue (or form) collects cards, and how a user gives consent to publish | `FR-07.1` | `Answered` 2026-12-12 (owner): none; no collection or publishing step (`NG-02`) |
+
+---
+
+## 8. Review & Approval Record
+
+> One row per event, appended at the end, never rewritten. **Kind:** `discussion`, `waiver` or `approval`. **Scope:** the requirement and scenario IDs covered, an ID-less item by section and first words, or `whole spec`. **Outcome** of a discussion: `done`, `cap`, `budget`, `stalemate`, `stopped` or `error` (only `done` qualifies); a waiver holds the owner's reason, an approval the approver. **Ledger:** a publishable reference, or `private`. Rules: `rules/documentation-rules.md` §6.
+
+| Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |

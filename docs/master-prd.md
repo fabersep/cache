@@ -2,7 +2,7 @@
 id: project.faber-cache.master-prd
 type: master_prd
 status: draft
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # FaberSEP Cache (`@fabersep/cache`) — Master Product Requirements Document (PRD)
@@ -104,7 +104,7 @@ flowchart LR
 | **Claude Code usage and integration** | `Draft` (v0.5) | [05-claude-usage](features/05-claude-usage/prd.md) | Terminal and runner side on Claude Code: packet in the system prompt for `run` and `open`, warm-up before a parallel fan-out, packet stability and churn warning, `status`, fork mode in `context` |
 | **Desktop base plugin** | `Draft` (v0.5) | [06-claude-desktop-base](features/06-claude-desktop-base/prd.md) | A separate Claude plugin for the desktop app: `faber-cache-base` skill for a morning base, keep-warm on by default for a set span or until a chosen time, a status band for the base and its forks; calls the same `faber-cache` commands |
 | **Packet builder** | `Planned` (later feature) | — | Build the stable part from memory, spec and atlas outputs in a fixed order; until then the packet is a list of files from config |
-| **Benchmark card** | `Planned` (later feature) | — | An anonymized savings card, like `@fabersep/memory`'s stats (`doctor` itself is in feature 01) |
+| **Usage stats and share card** | `Draft` (v0.6) | [07-usage-stats-card](features/07-usage-stats-card/prd.md) | Desktop activity history and fork usage, daily and weekly summaries (`stats --today`, `--week`), conservative saving with list-price dollars, and an anonymous share card (`stats --card`) a user may copy and send anywhere; nothing is sent |
 
 ---
 

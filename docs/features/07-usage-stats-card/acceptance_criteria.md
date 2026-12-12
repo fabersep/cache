@@ -1,0 +1,244 @@
+---
+id: feature.usage-stats-card.acceptance_criteria
+type: acceptance_criteria
+feature: usage-stats-card
+status: draft
+last_updated: 2026-12-12
+---
+
+# Usage Stats and Share Card — Acceptance Criteria (BDD)
+
+> **Purpose:** Defines the testable behavioral contract for Usage Stats and Share Card using atomic **GIVEN / WHEN / THEN** scenarios. Discussions and approvals of these scenarios are recorded in the PRD's **Review & Approval Record** ([prd.md](prd.md)), not here.
+
+---
+
+## 1. Scenario Coverage & Traceability Matrix
+
+| Scenario ID | Requirement | Group | Summary | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `AC-01` | `FR-01.1`, `FR-01.2` | Happy Path | Today's summary shows a total block | `Pending` |
+| `AC-02` | `FR-01.1` | Happy Path | Week covers the last seven local days | `Pending` |
+| `AC-03` | `FR-01.3` | Happy Path | Per-project blocks under the total, desktop as its own route | `Pending` |
+| `AC-04` | `FR-01.4` | Edge Case | No activity in the period | `Pending` |
+| `AC-05` | `FR-01.5` | Happy Path | JSON summary | `Pending` |
+| `AC-06` | `FR-01.1` | Error Handling | Conflicting period flags | `Pending` |
+| `AC-07` | `FR-01.6` | Happy Path | Plain stats keeps working and adds the desktop route | `Pending` |
+| `AC-08` | `FR-02.1`, `FR-02.2` | Happy Path | Desktop base start is recorded | `Pending` |
+| `AC-09` | `FR-02.1`, `FR-02.2` | Happy Path | Fork's first prompt is recorded with its base | `Pending` |
+| `AC-10` | `FR-02.1` | Happy Path | Ping attempt and stop are recorded | `Pending` |
+| `AC-11` | `FR-02.3` | Error Handling | Failed record append does not fail the desktop command | `Pending` |
+| `AC-12` | `FR-02.4` | Edge Case | Listed bases are backfilled once | `Pending` |
+| `AC-13` | `FR-03.1`, `FR-03.3` | Happy Path | Fork usage is its first own request | `Pending` |
+| `AC-14` | `FR-03.2` | Edge Case | A repeated request counts once | `Pending` |
+| `AC-15` | `FR-03.4` | Happy Path | Ping usage is matched | `Pending` |
+| `AC-16` | `FR-03.5` | Happy Path | Packet size measured from the base | `Pending` |
+| `AC-17` | `FR-03.6` | Edge Case | Unchanged session files are not read again | `Pending` |
+| `AC-18` | `FR-03.7` | Error Handling | Missing session file counts as unknown | `Pending` |
+| `AC-19` | `FR-03.8` | Edge Case | Packet size estimated from bytes | `Pending` |
+| `AC-20` | `FR-03.9` | Error Handling | Doctor reports unreadable desktop usage | `Pending` |
+| `AC-21` | `FR-03.1` | Happy Path | No message content is read or stored | `Pending` |
+| `AC-22` | `FR-04.2`, `FR-04.3` | Happy Path | Desktop saving is net of base and pings | `Pending` |
+| `AC-23` | `FR-04.4` | Edge Case | Fork that read less than the packet | `Pending` |
+| `AC-24` | `FR-04.5` | Edge Case | Not paid back yet | `Pending` |
+| `AC-25` | `FR-04.1` | Happy Path | Terminal saving unchanged | `Pending` |
+| `AC-26` | `FR-05.1`, `FR-05.2` | Happy Path | Dollars at list price with the table date | `Pending` |
+| `AC-27` | `FR-05.3` | Edge Case | Unknown model gets no dollars | `Pending` |
+| `AC-28` | `FR-06.1`, `FR-06.2` | Happy Path | Card prints text and one JSON line | `Pending` |
+| `AC-29` | `FR-06.3` | Happy Path | Card holds no identifying data | `Pending` |
+| `AC-30` | `FR-06.4` | Error Handling | Card refused on a hygiene finding | `Pending` |
+| `AC-31` | `FR-06.5`, `NG-01` | Happy Path | Card sends nothing and says so | `Pending` |
+| `AC-32` | `FR-06.1` | Edge Case | Card with no activity | `Pending` |
+| `AC-33` | `FR-07.1` | Happy Path | README explains stats and the card | `Pending` |
+| `AC-34` | `FR-07.2` | Happy Path | Card JSON stable within a format version | `Pending` |
+
+---
+
+## 2. BDD Authoring Rules
+
+1. **Behavior Over Implementation:** Describe observable user, CLI, API, or agent outcomes — never internal variable names, private functions, or class internals.
+2. **Atomic Scenarios:** Each scenario verifies **one** concrete outcome. Split multi-step workflows into separate scenarios.
+3. **Observable Assertions:** Replace vague assertions (*"works properly"*) with concrete results (*"exits with status 0 and outputs a valid JSON report containing..."*).
+
+---
+
+## 3. Detailed BDD Scenarios
+
+### Group A: Summary (FR-01)
+
+#### Scenario AC-01: Today's summary shows a total block
+- **GIVEN:** today one desktop base was started, two forks were made from it, one ping was sent, and three terminal runs were recorded
+- **WHEN:** the developer runs `faber-cache stats --today`
+- **THEN:** the output starts with one total block that shows 1 base, 2 forks, 1 ping, 3 terminal runs, the paid cost and the conservative saving
+
+#### Scenario AC-02: Week covers the last seven local days
+- **GIVEN:** records from today, from six days ago and from eight days ago
+- **WHEN:** the developer runs `faber-cache stats --week`
+- **THEN:** the totals include today's and six days ago's records and leave out the record from eight days ago
+
+#### Scenario AC-03: Per-project blocks under the total
+- **GIVEN:** desktop activity in project A and terminal runs in project B within the period
+- **WHEN:** the developer runs `faber-cache stats --week`
+- **THEN:** below the total block there is one block for project A showing a desktop route and one block for project B showing its terminal route
+
+#### Scenario AC-04: No activity in the period
+- **GIVEN:** no records fall within today
+- **WHEN:** the developer runs `faber-cache stats --today`
+- **THEN:** one line says there was no activity in this period and the command exits with status 0
+
+#### Scenario AC-05: JSON summary
+- **GIVEN:** activity within the last seven days
+- **WHEN:** the developer runs `faber-cache stats --week --json`
+- **THEN:** the output is one valid JSON object holding the period, the totals, the per-project rows and the unknown count
+
+#### Scenario AC-06: Conflicting period flags
+- **GIVEN:** any records
+- **WHEN:** the developer runs `faber-cache stats --today --week`
+- **THEN:** the command prints an error naming both flags, prints no summary, and exits with status 2
+
+#### Scenario AC-07: Plain stats keeps working and adds the desktop route
+- **GIVEN:** terminal records and desktop activity for one project
+- **WHEN:** the developer runs `faber-cache stats` with no period flag
+- **THEN:** the project's terminal block reads as before and a desktop route block is shown for the same project
+
+### Group B: Desktop activity history (FR-02)
+
+#### Scenario AC-08: Desktop base start is recorded
+- **GIVEN:** no desktop base for the project and model
+- **WHEN:** `faber-cache desktop-base` records a base
+- **THEN:** the month's records gain one "base recorded" line with the time, project, model, base ID and session ID
+
+#### Scenario AC-09: Fork's first prompt is recorded with its base
+- **GIVEN:** a recorded desktop base
+- **WHEN:** a fork of that base sends its first prompt
+- **THEN:** the records gain one "fork first prompt" line naming the fork's session and the base it was forked from
+
+#### Scenario AC-10: Ping attempt and stop are recorded
+- **GIVEN:** a desktop base with keep-warm on
+- **WHEN:** the watcher sends a ping and later stops at the end time
+- **THEN:** the records gain one "ping attempt" line and one "keep-warm stop" line naming the end time as the reason
+
+#### Scenario AC-11: Failed record append does not fail the desktop command
+- **GIVEN:** the records folder cannot be written
+- **WHEN:** `faber-cache desktop-base` records a base
+- **THEN:** the command prints the packet file list as usual, exits with status 0, and prints a warning about the records on standard error
+
+#### Scenario AC-12: Listed bases are backfilled once
+- **GIVEN:** an upgrade from a version with no desktop records, and a base list holding one base with two fork sessions
+- **WHEN:** the developer runs `faber-cache stats` twice
+- **THEN:** after the first run the records hold one backfilled "base recorded" line and two backfilled "fork first prompt" lines, and the second run adds none
+
+### Group C: Desktop usage from session files (FR-03)
+
+#### Scenario AC-13: Fork usage is its first own request
+- **GIVEN:** a fork whose session file holds the parent's copied requests followed by the fork's own requests
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** the fork's usage is the token counts of the first request after the fork's first-prompt time, not of any copied request
+
+#### Scenario AC-14: A repeated request counts once
+- **GIVEN:** a session file that repeats one request's token counts on three lines
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** that request's tokens are counted once
+
+#### Scenario AC-15: Ping usage is matched
+- **GIVEN:** a recorded ping and a request in the base's session file after the ping's time
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** the ping's cost is that request's token counts priced with the stated weights
+
+#### Scenario AC-16: Packet size measured from the base
+- **GIVEN:** a base whose request before reading the packet files was 49,000 tokens and whose first request after reading them was 70,000 tokens
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** the packet size used for that base is 21,000 tokens, not marked as estimated
+
+#### Scenario AC-17: Unchanged session files are not read again
+- **GIVEN:** `faber-cache stats` already ran and no session file grew since
+- **WHEN:** the developer runs `faber-cache stats` again
+- **THEN:** the same numbers are shown without reading the session files again
+
+#### Scenario AC-18: Missing session file counts as unknown
+- **GIVEN:** a recorded fork whose session file no longer exists
+- **WHEN:** the developer runs `faber-cache stats --today`
+- **THEN:** the command exits with status 0, the fork is counted among forks, the unknown count is 1, and the fork adds nothing to the mean read share or the saving
+
+#### Scenario AC-19: Packet size estimated from bytes
+- **GIVEN:** a base whose packet load cannot be measured and whose packet is 24,000 bytes
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** the packet size used is 6,000 tokens and every figure that uses it is marked as estimated
+
+#### Scenario AC-20: Doctor reports unreadable desktop usage
+- **GIVEN:** desktop sessions recorded in the last seven days and none of their session files could be read
+- **WHEN:** the developer runs `faber-cache doctor`
+- **THEN:** the report says desktop usage could not be read and names the Claude Code version
+
+#### Scenario AC-21: No message content is read or stored
+- **GIVEN:** session files that hold prompts, replies and tool output
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** nothing under the cache home holds any prompt, reply or tool output text from those files, only token counts and times
+
+### Group D: Saving and price (FR-04, FR-05)
+
+#### Scenario AC-22: Desktop saving is net of base and pings
+- **GIVEN:** a base with a packet of 20,000 tokens written at a one-hour lifetime, two forks that each read at least 20,000 tokens from cache, and one ping costing 6,000 input-token equivalents
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** the desktop saving is 2 × 20,000 × 0.9 − 20,000 × 2 − 6,000 = −10,000, shown as not paid back yet
+
+#### Scenario AC-23: Fork that read less than the packet
+- **GIVEN:** a packet of 20,000 tokens and a fork whose first request read 12,000 tokens from cache
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** that fork adds 12,000 × 0.9 = 10,800 input-token equivalents to the gross saving
+
+#### Scenario AC-24: Not paid back yet
+- **GIVEN:** a desktop route whose net saving is at or below zero
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** the route shows "not paid back yet" with its forks, pings and costs, and no negative saving figure
+
+#### Scenario AC-25: Terminal saving unchanged
+- **GIVEN:** the same terminal records as before this feature
+- **WHEN:** the developer runs `faber-cache stats` with no period flag
+- **THEN:** the terminal route's saving equals what the previous version printed
+
+#### Scenario AC-26: Dollars at list price with the table date
+- **GIVEN:** activity on a model family in the shipped price table
+- **WHEN:** the developer runs `faber-cache stats --week`
+- **THEN:** every dollar figure says "at list price" with the table's date, and one line says list price is a comparison, not a bill
+
+#### Scenario AC-27: Unknown model gets no dollars
+- **GIVEN:** activity on a model not in the price table
+- **WHEN:** the developer runs `faber-cache stats --week`
+- **THEN:** that activity shows input-token equivalents and no dollar figure
+
+### Group E: Share card (FR-06, FR-07)
+
+#### Scenario AC-28: Card prints text and one JSON line
+- **GIVEN:** activity within the last seven days
+- **WHEN:** the developer runs `faber-cache stats --card`
+- **THEN:** the output is a few plain lines followed by exactly one line of valid JSON holding the card format version and the fields of the card
+
+#### Scenario AC-29: Card holds no identifying data
+- **GIVEN:** activity in a project whose path contains the user's home folder and a project name
+- **WHEN:** the developer runs `faber-cache stats --card`
+- **THEN:** the card contains no path, project name, session or base ID, host name, user name, e-mail address, time of day or calendar date
+
+#### Scenario AC-30: Card refused on a hygiene finding
+- **GIVEN:** a model name recorded with a machine path in it
+- **WHEN:** the developer runs `faber-cache stats --card`
+- **THEN:** no card is printed, the error names the field with the finding, and the command exits with a non-zero status
+
+#### Scenario AC-31: Card sends nothing and says so
+- **GIVEN:** activity within the last seven days and no network access
+- **WHEN:** the developer runs `faber-cache stats --card`
+- **THEN:** the card prints in full, its last line says nothing was sent and the user may share it anywhere they choose, and no network connection is attempted
+
+#### Scenario AC-32: Card with no activity
+- **GIVEN:** no records within the last seven days
+- **WHEN:** the developer runs `faber-cache stats --card`
+- **THEN:** one line says there is nothing to share yet and the command exits with status 0
+
+#### Scenario AC-33: README explains stats and the card
+- **GIVEN:** the released README
+- **WHEN:** a reader opens it
+- **THEN:** it explains how to see today's and this week's stats, how to make a card, and that the card is shared only by the user copying it
+
+#### Scenario AC-34: Card JSON stable within a format version
+- **GIVEN:** two cards of the same card format version made from different activity
+- **WHEN:** someone who received both compares their JSON lines
+- **THEN:** both have the same field names and types
