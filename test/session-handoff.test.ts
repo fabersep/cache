@@ -233,7 +233,8 @@ test('08 AC-15: both skills ship in the one plugin, which says it serves both su
 });
 
 test('08 AC-16, AC-19 to AC-21 (skill text): the README and skills say when to move on, what to leave out, and when files go', () => {
-  const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+  // The README keeps the short version; the details live in the user guide it links to.
+  const readme = ['README.md', 'docs/guide.md'].map((f) => fs.readFileSync(path.join(REPO_ROOT, f), 'utf8')).join('\n');
   assert.match(readme, /New task: new fork/);
   assert.match(readme, /around 150K tokens of context: summarize and move on, no later than 200K/);
   assert.match(readme, /never includes the files every new session already has from cache/);

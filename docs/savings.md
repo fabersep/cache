@@ -1,0 +1,83 @@
+# What FaberSEP Cache saves
+
+> The numbers behind the [README](../README.md), how they were found, and when the tool does not pay. Prices are Claude Opus 5.5 list prices per million tokens: input $4, cache read $0.20 (0.05x), one-hour cache write $8 (2x), output $20. On a subscription the same tokens count against your usage limits instead; the ratios hold.
+
+## Where the saving comes from
+
+Every new Claude Code session sends its whole start again: the app's head (system prompt and tools), then your project files. The head is shared between sessions and read from cache. **Your project context is not**: each session's first message is different, so the files read after it never match another session's, and each session writes them to cache again at twice the input price.
+
+A base holds the project context once. A **fork** of the base starts with the base's history, which the cache already holds, so it reads the whole start at 0.05x and writes only its own new part.
+
+| One session start (50K context: 20K app head, 30K project) | Cost |
+| :--- | ---: |
+| Fresh session | $0.244 |
+| Fork of a warm base | $0.030 |
+| Keep-warm ping (2 requests that read the base) | $0.026 |
+
+## Session starts in a day
+
+A base kept warm all day (up to 10 pings), plus one fork per session, against the same number of fresh sessions:
+
+<p align="center">
+  <img src="assets/savings-by-sessions.svg" alt="Saving on a day's session starts: 2 sessions -18%, 3 sessions 17%, 5 sessions 45%, 10 sessions 66%, measured day with 15 sessions 72%, 20 sessions 77%, 50 sessions 83%, limit 88%." width="820">
+</p>
+
+| Sessions a day | Fresh sessions | Base + forks | Saving |
+| ---: | ---: | ---: | ---: |
+| 2 | $0.49 | $0.58 | **-18% (loss)** |
+| 3 | $0.73 | $0.61 | 17% |
+| 5 | $1.22 | $0.67 | 45% |
+| 10 | $2.44 | $0.82 | 66% |
+| **15 (one real day)** | **$6.54** | **$1.81** | **72%** |
+| 20 | $4.88 | $1.12 | 77% |
+| 50 | $12.20 | $2.02 | 83% |
+
+- **It pays from 3 sessions a day** with keep-warm on all day. With 2 sessions the pings cost more than they save.
+- **Without keep-warm**, when the sessions fall within the hour after the base or after each other's forks, the base pays from 2 sessions: they save 38%. A single session costs a little more with a base than without.
+- The limit is 88%: a fork's start costs about an eighth of a fresh session's.
+- The rows other than the real day are the [cost model](research/2026-12-11-cost-model-base-and-forks.md) (a 50K base). The real day's base was about 65K, so its sessions cost more on both sides.
+
+## One real working day
+
+One desktop base on Opus 5.5 and 15 forks of it, one per task, over a working day ([details](research/2026-12-12-desktop-working-day.md)):
+
+- **Every fork read the whole base from cache** (65K to 69K tokens, 91 to 96% of its first request). None missed, including one opened 48 minutes after keep-warm stopped.
+- **Starts:** $1.81 with the base (opening it $0.66, 4 pings and the stop $0.16, 15 forks' first requests $0.98) against **$6.54** for 15 fresh sessions: **72% less**.
+- **Keep-warm:** 2 of the 4 pings prevented an expiry (gaps of 95 and 62 minutes between forks); each expiry would have cost about $0.37 to write the base again.
+
+The whole day cost $46.93. Most of it is the work itself: every request sends the session's whole conversation again (read from cache at 0.05x), and that is the same with or without a base. So the starts' saving is a small share of the whole bill; what the base also changes is how you can work.
+
+## Short forks instead of one long session
+
+Without a base, a fresh session is expensive, so people tend to keep one session open all day. Its context grows, and **every request pays for all of it again**:
+
+- At 100K of context each request reads about $0.02 just to re-send the conversation; at 300K, $0.06.
+- After an idle hour the whole context is written again at 2x: about $2.40 for 300K.
+- Compaction keeps it under the limit but loses detail on every summary.
+
+With a base, a new task is a cheap new fork, so sessions stay short. On the real day, the same 15 tasks as **one session that compacts** would have cost:
+
+| Way of working | Day's cost | The base + forks day saved |
+| :--- | ---: | ---: |
+| **Base + 15 forks (what happened)** | **$46.93** | |
+| One session, compacted at 200K | $57.18 | 18% |
+| One session, compacted at 400K | $71.76 | 35% |
+
+**Move on at about 150K.** When one task keeps going, a short summary and a new fork are cheaper than carrying the context ([session length](research/2026-12-12-session-length.md)). On the real day, 8 forks went past 150K; the two longest (268K and 298K) were 36% of the day's cost, and moving on at 150K would have saved about $3.50. `/faber-handoff` and `/faber-continue` do this in two steps.
+
+## Headless tasks (terminal)
+
+The same six tasks cost **63 to 72% less** as forks of one base (`faber-cache run`) than as six fresh sessions with the same context ([bench](../bench/README.md)).
+
+## When it does not pay
+
+- **One or two sessions a day with keep-warm on all day.** Turn keep-warm off, or start the base only on busy days.
+- **A tiny project context.** With a few hundred tokens of project files there is little to save.
+- **Switching models.** Each model has its own cache; a fork on another model writes the whole base again.
+- **Antigravity (`agy`).** It cannot fork a session, and separate conversations do not share a cache.
+
+## How the numbers were found
+
+- The cost model uses request shapes measured in the desktop app and the CLI ([research ledger](research/README.md)): what a fork, a ping and a stop read and write.
+- The real day was calculated from Claude Code's own session files: per session only its own requests, each request once; no message text. The fresh-session and long-session figures are counterfactuals built from that day's request sizes, not separate runs.
+- `faber-cache stats --today` shows your own numbers; `faber-cache stats --card` makes an anonymous card you can share.

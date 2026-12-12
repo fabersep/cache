@@ -51,6 +51,10 @@ last_updated: 2026-12-12
 | `AC-33` | `FR-07.1` | Happy Path | README explains stats and the card | `Passing` |
 | `AC-34` | `FR-07.2` | Happy Path | Card JSON stable within a format version | `Passing` |
 | `AC-35` | `FR-03.5`, `FR-03.8` | Edge Case | A base refreshed in a session with earlier work uses the byte estimate | `Passing` |
+| `AC-36` | `FR-04.7` | Happy Path | Desktop start saving against fresh sessions | `Draft` |
+| `AC-37` | `FR-04.8` | Edge Case | Unknown fork or base opening cost in the start saving | `Draft` |
+| `AC-38` | `FR-04.9`, `FR-04.5` | Happy Path | The floor shown under the start saving | `Draft` |
+| `AC-39` | `FR-06.2`, `FR-07.2` | Happy Path | Card format 2 carries the start fields | `Draft` |
 
 ---
 
@@ -248,3 +252,25 @@ last_updated: 2026-12-12
 - **GIVEN:** a session that worked on a task for 80,000 tokens, then ran the base skill, with a packet of 24,000 bytes
 - **WHEN:** the developer runs `faber-cache stats`
 - **THEN:** the packet size used for that base is 6,000 tokens, marked as estimated, not the growth across the session
+
+### Group F: Start saving (FR-04.7 to FR-04.10)
+
+#### Scenario AC-36: Desktop start saving against fresh sessions
+- **GIVEN:** a base on a model whose prices are 1 input, 2 one-hour write and 0.05 cache read, opened for 100,000 input-token equivalents, no pings, and two forks whose first requests each read 65,000 and wrote 3,000 tokens with 2 uncached input
+- **WHEN:** the developer runs `faber-cache stats --today`
+- **THEN:** the starts cost 100,000 + 2 × (65,000 × 0.05 + 3,000 × 2 + 2) = 118,504 with the base and 2 × (20,000 × 0.05 + 48,000 × 2 + 2) = 194,004 as fresh sessions, and the start saving is 75,500 input-token equivalents (39% less)
+
+#### Scenario AC-37: Unknown fork or base opening cost in the start saving
+- **GIVEN:** a base whose session file cannot be read, with one fork of known usage and one fork with no readable session file
+- **WHEN:** the developer runs `faber-cache stats --today`
+- **THEN:** the base's opening cost is its first request's size plus the packet size written with a one-hour lifetime, marked estimated; the fork with no readable file is on neither side and counted as unknown
+
+#### Scenario AC-38: The floor shown under the start saving
+- **GIVEN:** a desktop route whose start saving is above zero
+- **WHEN:** the developer runs `faber-cache stats --week`
+- **THEN:** the desktop block shows the start saving with both costs and its share first, and on the next line the packet-only floor of `FR-04.2`
+
+#### Scenario AC-39: Card format 2 carries the start fields
+- **GIVEN:** desktop activity within the last seven days
+- **WHEN:** the developer runs `faber-cache stats --card`
+- **THEN:** the JSON line has card format version 2 and holds the starts' cost with the base, as fresh sessions, and the start saving's share
