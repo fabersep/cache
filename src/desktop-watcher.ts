@@ -1,4 +1,5 @@
 import { ChildProcess, spawn } from 'node:child_process';
+import { appendDesktopRecord } from './records.js';
 import {
   defaultKeepWarm,
   DESKTOP_IDLE_GAP_MIN,
@@ -175,7 +176,7 @@ export function recordWatcherError(
   nowMs: number = Date.now(),
 ): DesktopBaseRecord | null {
   const reg = new DesktopBaseRegistry(home);
-  return reg.update(baseId, (b) => {
+  const updated: DesktopBaseRecord | null = reg.update(baseId, (b) => {
     const prev = b.keepWarm ?? defaultKeepWarm();
     b.keepWarm = {
       ...prev,
@@ -185,6 +186,18 @@ export function recordWatcherError(
       keepAwakeActive: false,
     };
   });
+  if (updated) {
+    appendDesktopRecord(home, {
+      at: new Date(nowMs).toISOString(),
+      event: 'keep-warm-stop',
+      project: updated.project,
+      model: updated.model,
+      baseId: updated.id,
+      session: updated.sessionId,
+      reason: 'error',
+    });
+  }
+  return updated;
 }
 
 export interface WatcherOptions {
@@ -335,6 +348,7 @@ export class DesktopKeepWarmWatcher {
           heartbeatAt: nowIso,
         };
       });
+      this.recordEvent(base, 'keep-warm-stop', nowIso, 'fork-stop');
       return { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'fork-stop' };
     }
 
@@ -444,6 +458,7 @@ export class DesktopKeepWarmWatcher {
           heartbeatAt: nowIso,
         };
       });
+      this.recordEvent(base, 'keep-warm-stop', nowIso, 'end-time');
       return { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'stop' };
     }
 
@@ -461,6 +476,7 @@ export class DesktopKeepWarmWatcher {
           heartbeatAt: nowIso,
         };
       });
+      this.recordEvent(base, 'ping', nowIso);
       return { action: 'exit', code: WATCHER_EXIT_PING, reason: 'ping' };
     }
 
@@ -476,6 +492,19 @@ export class DesktopKeepWarmWatcher {
       };
     });
     return { action: 'wait' };
+  }
+
+  /** Append a desktop event record (feature 07 FR-02.1); never fails the watcher. */
+  private recordEvent(base: DesktopBaseRecord, event: 'ping' | 'keep-warm-stop', at: string, reason?: 'end-time' | 'fork-stop'): void {
+    appendDesktopRecord(this.opts.home, {
+      at,
+      event,
+      project: base.project,
+      model: base.model,
+      baseId: base.id,
+      session: base.sessionId,
+      ...(reason ? { reason } : {}),
+    });
   }
 
   /** Run the real polling loop until `step()` returns an exit action or `signal` aborts. */

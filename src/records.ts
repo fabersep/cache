@@ -70,7 +70,56 @@ export function appendRecord(home: string, rec: RunRecord): void {
   fs.appendFileSync(file, JSON.stringify(rec) + '\n');
 }
 
-export function readRecords(home: string): RunRecord[] {
+/** Desktop events kept as records (feature 07 FR-02.1). */
+export type DesktopEventKind =
+  | 'base-recorded'
+  | 'ping'
+  | 'fork-first-prompt'
+  | 'keep-warm-stop'
+  | 'base-replaced'
+  | 'base-turn-end';
+
+/** One JSON line per desktop event, in the same monthly files as run records (FR-02.2). */
+export interface DesktopRecord {
+  at: string;
+  kind: 'desktop';
+  event: DesktopEventKind;
+  project: string;
+  model: string;
+  /** The desktop base the event concerns. */
+  baseId: string;
+  /** The session the event concerns: the base's own, or a fork's. */
+  session: string | null;
+  /** A fork's line: the base it was forked from. */
+  fromBase?: string;
+  /** A keep-warm stop's reason. */
+  reason?: 'end-time' | 'fork-stop' | 'error';
+  /** A sub-base's parent base (feature 06 FR-02.7). */
+  parentBaseId?: string | null;
+  /** False for a base with no packet (feature 06 FR-06). */
+  packet?: boolean;
+  /** The desktop packet's size in bytes, for the byte estimate (FR-03.8). */
+  packetBytes?: number;
+  /** Written by `stats` for a base listed before this version; its time is the base's start (FR-02.4). */
+  backfilled?: boolean;
+}
+
+/**
+ * Append a desktop event. A failed append never fails the desktop command: it is reported on
+ * standard error and the command goes on (FR-02.3).
+ */
+export function appendDesktopRecord(home: string, rec: Omit<DesktopRecord, 'kind'>): void {
+  try {
+    const dir = recordsDir(home);
+    fs.mkdirSync(dir, { recursive: true });
+    const line: DesktopRecord = { ...rec, kind: 'desktop' };
+    fs.appendFileSync(path.join(dir, `${rec.at.slice(0, 7)}.jsonl`), JSON.stringify(line) + '\n');
+  } catch (e) {
+    process.stderr.write(`faber-cache: warning: could not write the desktop record (${(e as Error).message}); usage stats will miss this event\n`);
+  }
+}
+
+function readAllLines(home: string): Array<Record<string, unknown>> {
   const dir = recordsDir(home);
   let names: string[] = [];
   try {
@@ -78,18 +127,34 @@ export function readRecords(home: string): RunRecord[] {
   } catch {
     return [];
   }
-  const out: RunRecord[] = [];
+  const out: Array<Record<string, unknown>> = [];
   for (const n of names) {
-    for (const line of fs.readFileSync(path.join(dir, n), 'utf8').split('\n')) {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(dir, n), 'utf8');
+    } catch {
+      continue;
+    }
+    for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       try {
-        out.push(JSON.parse(line) as RunRecord);
+        out.push(JSON.parse(line) as Record<string, unknown>);
       } catch {
         // A torn line is skipped.
       }
     }
   }
   return out;
+}
+
+/** Desktop event records (FR-02), oldest first. */
+export function readDesktopRecords(home: string): DesktopRecord[] {
+  return readAllLines(home).filter((r) => r.kind === 'desktop') as unknown as DesktopRecord[];
+}
+
+/** Build, warm-up, run and open records; desktop events are left out. */
+export function readRecords(home: string): RunRecord[] {
+  return readAllLines(home).filter((r) => r.kind !== 'desktop') as unknown as RunRecord[];
 }
 
 /** One JSON line per rendered packet (feature 05 FR-04.1). */

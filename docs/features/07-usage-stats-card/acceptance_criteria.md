@@ -2,7 +2,7 @@
 id: feature.usage-stats-card.acceptance_criteria
 type: acceptance_criteria
 feature: usage-stats-card
-status: draft
+status: in_review
 last_updated: 2026-12-12
 ---
 
@@ -16,41 +16,41 @@ last_updated: 2026-12-12
 
 | Scenario ID | Requirement | Group | Summary | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `AC-01` | `FR-01.1`, `FR-01.2` | Happy Path | Today's summary shows a total block | `Pending` |
-| `AC-02` | `FR-01.1` | Happy Path | Week covers the last seven local days | `Pending` |
-| `AC-03` | `FR-01.3` | Happy Path | Per-project blocks under the total, desktop as its own route | `Pending` |
-| `AC-04` | `FR-01.4` | Edge Case | No activity in the period | `Pending` |
-| `AC-05` | `FR-01.5` | Happy Path | JSON summary | `Pending` |
-| `AC-06` | `FR-01.1` | Error Handling | Conflicting period flags | `Pending` |
-| `AC-07` | `FR-01.6` | Happy Path | Plain stats keeps working and adds the desktop route | `Pending` |
-| `AC-08` | `FR-02.1`, `FR-02.2` | Happy Path | Desktop base start is recorded | `Pending` |
-| `AC-09` | `FR-02.1`, `FR-02.2` | Happy Path | Fork's first prompt is recorded with its base | `Pending` |
-| `AC-10` | `FR-02.1` | Happy Path | Ping attempt and stop are recorded | `Pending` |
-| `AC-11` | `FR-02.3` | Error Handling | Failed record append does not fail the desktop command | `Pending` |
-| `AC-12` | `FR-02.4` | Edge Case | Listed bases are backfilled once | `Pending` |
-| `AC-13` | `FR-03.1`, `FR-03.3` | Happy Path | Fork usage is its first own request | `Pending` |
-| `AC-14` | `FR-03.2` | Edge Case | A repeated request counts once | `Pending` |
-| `AC-15` | `FR-03.4` | Happy Path | Ping usage is matched | `Pending` |
-| `AC-16` | `FR-03.5` | Happy Path | Packet size measured from the base | `Pending` |
-| `AC-17` | `FR-03.6` | Edge Case | Unchanged session files are not read again | `Pending` |
-| `AC-18` | `FR-03.7` | Error Handling | Missing session file counts as unknown | `Pending` |
-| `AC-19` | `FR-03.8` | Edge Case | Packet size estimated from bytes | `Pending` |
-| `AC-20` | `FR-03.9` | Error Handling | Doctor reports unreadable desktop usage | `Pending` |
-| `AC-21` | `FR-03.1` | Happy Path | No message content is read or stored | `Pending` |
-| `AC-22` | `FR-04.2`, `FR-04.3` | Happy Path | Desktop saving is net of base and pings | `Pending` |
-| `AC-23` | `FR-04.4` | Edge Case | Fork that read less than the packet | `Pending` |
-| `AC-24` | `FR-04.5` | Edge Case | Not paid back yet | `Pending` |
-| `AC-25` | `FR-04.1` | Happy Path | Terminal saving unchanged | `Pending` |
-| `AC-26` | `FR-05.1`, `FR-05.2` | Happy Path | Dollars at list price with the table date | `Pending` |
-| `AC-27` | `FR-05.3` | Edge Case | Unknown model gets no dollars | `Pending` |
-| `AC-28` | `FR-06.1`, `FR-06.2` | Happy Path | Card prints text and one JSON line | `Pending` |
-| `AC-29` | `FR-06.3` | Happy Path | Card holds no identifying data | `Pending` |
-| `AC-30` | `FR-06.4` | Error Handling | Card refused on a hygiene finding | `Pending` |
-| `AC-31` | `FR-06.5`, `NG-01` | Happy Path | Card sends nothing and says so | `Pending` |
-| `AC-32` | `FR-06.1` | Edge Case | Card with no activity | `Pending` |
-| `AC-33` | `FR-07.1` | Happy Path | README explains stats and the card | `Pending` |
-| `AC-34` | `FR-07.2` | Happy Path | Card JSON stable within a format version | `Pending` |
-| `AC-35` | `FR-03.5`, `FR-03.8` | Edge Case | A base refreshed in a session with earlier work uses the byte estimate | `Pending` |
+| `AC-01` | `FR-01.1`, `FR-01.2` | Happy Path | Today's summary shows a total block | `Passing` |
+| `AC-02` | `FR-01.1` | Happy Path | Week covers the last seven local days | `Passing` |
+| `AC-03` | `FR-01.3` | Happy Path | Per-project blocks under the total, desktop as its own route | `Passing` |
+| `AC-04` | `FR-01.4` | Edge Case | No activity in the period | `Passing` |
+| `AC-05` | `FR-01.5` | Happy Path | JSON summary | `Passing` |
+| `AC-06` | `FR-01.1` | Error Handling | Conflicting period flags | `Passing` |
+| `AC-07` | `FR-01.6` | Happy Path | Plain stats keeps working and adds the desktop route | `Passing` |
+| `AC-08` | `FR-02.1`, `FR-02.2` | Happy Path | Desktop base start is recorded | `Passing` |
+| `AC-09` | `FR-02.1`, `FR-02.2` | Happy Path | Fork's first prompt is recorded with its base | `Passing` |
+| `AC-10` | `FR-02.1` | Happy Path | Ping attempt and stop are recorded | `Passing` |
+| `AC-11` | `FR-02.3` | Error Handling | Failed record append does not fail the desktop command | `Passing` |
+| `AC-12` | `FR-02.4` | Edge Case | Listed bases are backfilled once | `Passing` |
+| `AC-13` | `FR-03.1`, `FR-03.3` | Happy Path | Fork usage is its first own request | `Passing` |
+| `AC-14` | `FR-03.2` | Edge Case | A repeated request counts once | `Passing` |
+| `AC-15` | `FR-03.4` | Happy Path | Ping usage is matched | `Passing` |
+| `AC-16` | `FR-03.5` | Happy Path | Packet size measured from the base | `Passing` |
+| `AC-17` | `FR-03.6` | Edge Case | Unchanged session files are not read again | `Passing` |
+| `AC-18` | `FR-03.7` | Error Handling | Missing session file counts as unknown | `Passing` |
+| `AC-19` | `FR-03.8` | Edge Case | Packet size estimated from bytes | `Passing` |
+| `AC-20` | `FR-03.9` | Error Handling | Doctor reports unreadable desktop usage | `Passing` |
+| `AC-21` | `FR-03.1` | Happy Path | No message content is read or stored | `Passing` |
+| `AC-22` | `FR-04.2`, `FR-04.3` | Happy Path | Desktop saving is net of base and pings | `Passing` |
+| `AC-23` | `FR-04.4` | Edge Case | Fork that read less than the packet | `Passing` |
+| `AC-24` | `FR-04.5` | Edge Case | Not paid back yet | `Passing` |
+| `AC-25` | `FR-04.1` | Happy Path | Terminal saving unchanged | `Passing` |
+| `AC-26` | `FR-05.1`, `FR-05.2` | Happy Path | Dollars at list price with the table date | `Passing` |
+| `AC-27` | `FR-05.3` | Edge Case | Unknown model gets no dollars | `Passing` |
+| `AC-28` | `FR-06.1`, `FR-06.2` | Happy Path | Card prints text and one JSON line | `Passing` |
+| `AC-29` | `FR-06.3` | Happy Path | Card holds no identifying data | `Passing` |
+| `AC-30` | `FR-06.4` | Error Handling | Card refused on a hygiene finding | `Passing` |
+| `AC-31` | `FR-06.5`, `NG-01` | Happy Path | Card sends nothing and says so | `Passing` |
+| `AC-32` | `FR-06.1` | Edge Case | Card with no activity | `Passing` |
+| `AC-33` | `FR-07.1` | Happy Path | README explains stats and the card | `Passing` |
+| `AC-34` | `FR-07.2` | Happy Path | Card JSON stable within a format version | `Passing` |
+| `AC-35` | `FR-03.5`, `FR-03.8` | Edge Case | A base refreshed in a session with earlier work uses the byte estimate | `Passing` |
 
 ---
 

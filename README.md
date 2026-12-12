@@ -163,6 +163,25 @@ The saving shown is a floor. It prices the cached context as if a fresh session 
 
 If a run reads less than expected, `faber-cache doctor` says why (a changed tool set, model or Claude Code version, for example).
 
+### Today, this week, and the desktop base
+
+```bash
+faber-cache stats --today
+faber-cache stats --week
+```
+
+Both start with one total for all projects: desktop bases, forks and pings, terminal and runner runs, what the period paid and a conservative saving, as input-token equivalents and as dollars at list price (with the price table's date). Then one block per project, with the desktop base as its own route. `--json` prints the same as one JSON object; plain `faber-cache stats` keeps its output and adds the desktop route.
+
+The desktop saving counts only the project packet a fork read from cache instead of sending it fresh, net of loading the packet into the base and of every keep-warm ping. The app's own shared start is cached without this tool and is never counted. A fork's tokens are read from Claude Code's own session files (token counts, times and IDs only, never message text); a file that cannot be read is counted as unknown and left out. On a subscription plan, list price is a comparison, not a bill.
+
+### Share card
+
+```bash
+faber-cache stats --card
+```
+
+prints a short anonymous card for the last seven days (or `--today`, `--since`): a few plain lines and one JSON line, with counts, rounded token totals, the saving and dollars at list price. It holds no path, project name, session ID, host or user name, or date of use, and it is checked with the same secret and path scan as the packet. Nothing is sent: the card is shared only by copying it, if and wherever you choose. The JSON line keeps the same fields within a card format version, so cards can be added up.
+
 ## When something looks wrong
 
 FaberSEP Cache watches the signals it has and says so when a cache it believed warm was not read:

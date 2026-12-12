@@ -3,10 +3,10 @@ import * as fs from 'node:fs';
 import { desktopRuntimeVersion, Health } from './health.js';
 import * as path from 'node:path';
 import { Config, resolveProject } from './config.js';
-import { WEIGHTS } from './cost.js';
 import { withLockSync } from './lock.js';
 import { buildPacket, Packet, PacketError, PacketFile, sha256 } from './packet.js';
-import { recordPacketRender } from './records.js';
+import { modelRatios } from './prices.js';
+import { appendDesktopRecord, recordPacketRender } from './records.js';
 
 /** Maximum bytes per desktop packet chunk file so every file fits one Read call (feature 06 FR-02.1, R-01). */
 export const MAX_DESKTOP_CHUNK_BYTES = 24_000;
@@ -290,13 +290,10 @@ export function saveDesktopPluginSettings(home: string, settings: DesktopPluginS
   fs.renameSync(tmp, file);
 }
 
-/** Model-specific cache read ratio (FR-04.4 & §2.3): Opus/Sonnet 5.5 use 0.05; unknown models fall back to FR-09.6 (0.1). */
+/** Model-specific price ratios from the shipped price table (FR-04.4 & §2.3; feature 07 FR-04.6); unknown models fall back to FR-09.6. */
 export function desktopModelPriceWeights(model: string): { read: number; write1h: number } {
-  const m = model.toLowerCase();
-  if (m.includes('opus-5-5') || m.includes('opus-5.5') || m.includes('sonnet-5-5') || m.includes('sonnet-5.5')) {
-    return { read: 0.05, write1h: WEIGHTS.write1h };
-  }
-  return { read: WEIGHTS.read, write1h: WEIGHTS.write1h };
+  const r = modelRatios(model);
+  return { read: r.read, write1h: r.write1h };
 }
 
 /**
@@ -684,6 +681,7 @@ export class DesktopBaseRegistry {
       baseId: null,
       firstPrompt: false,
     };
+    let forkOf: { project: string; model: string; baseId: string } | null = null as { project: string; model: string; baseId: string } | null;
 
     this.mutate((data) => {
       // 1. Direct prompt in a base session.
@@ -731,8 +729,20 @@ export class DesktopBaseRegistry {
       parentBase.lastForkPromptAt = atIso;
       parentBase.lastForkStartAt = atIso;
       result = { kind: 'fork', baseId: parentBase.id, firstPrompt: true };
+      forkOf = { project: parentBase.project, model: parentBase.model, baseId: parentBase.id };
     });
 
+    if (forkOf) {
+      appendDesktopRecord(this.home, {
+        at: atIso,
+        event: 'fork-first-prompt',
+        project: forkOf.project,
+        model: forkOf.model,
+        baseId: forkOf.baseId,
+        session: sessionId,
+        fromBase: forkOf.baseId,
+      });
+    }
     return result;
   }
 
@@ -892,6 +902,17 @@ export function recordSessionUsage(
     b.sessionUsage = { ...(b.sessionUsage ?? {}), [sessionId]: usage };
     if (!own) judgeForkStart(b, sessionId, usage);
   });
+  if (own) {
+    // Ends a ping's wake, so the ping's requests can be found (feature 07 FR-02.1, FR-03.4).
+    appendDesktopRecord(home, {
+      at: new Date(opts.now ?? Date.now()).toISOString(),
+      event: 'base-turn-end',
+      project: target.project,
+      model: target.model,
+      baseId: target.id,
+      session: sessionId,
+    });
+  }
   return { kind: own ? 'base' : 'fork', baseId: target.id, usage };
 }
 
@@ -1059,6 +1080,7 @@ export function startDesktopBase(
   };
 
   const { replacedBaseId } = reg.record(base);
+  recordBaseEvents(home, base, replacedBaseId);
 
   return {
     base,
@@ -1070,6 +1092,20 @@ export function startDesktopBase(
     packetFiles: base.packetFiles,
     appLoadedFiles: base.appLoadedFiles,
   };
+}
+
+/** Record a base start, and the base it replaced in the same session (feature 07 FR-02.1). */
+function recordBaseEvents(home: string, base: DesktopBaseRecord, replacedBaseId: string | null): void {
+  const common = { at: base.startedAt, project: base.project, model: base.model, session: base.sessionId };
+  if (replacedBaseId) appendDesktopRecord(home, { ...common, event: 'base-replaced', baseId: replacedBaseId });
+  appendDesktopRecord(home, {
+    ...common,
+    event: 'base-recorded',
+    baseId: base.id,
+    parentBaseId: base.parentId ?? null,
+    packet: base.packet !== false,
+    packetBytes: base.packetBytes,
+  });
 }
 
 /**
@@ -1158,6 +1194,7 @@ export function recordKeepWarmSession(
       // Unreadable transcript: the estimate falls back until the Stop hook records the size.
     }
   }
-  reg.record(base);
+  const { replacedBaseId } = reg.record(base);
+  recordBaseEvents(home, base, replacedBaseId);
   return { base, existing: false };
 }

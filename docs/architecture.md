@@ -37,12 +37,15 @@ It drives the engines' own CLIs under the developer's existing logins; it never 
 | `src/key.ts` | The base key: engine, engine version, model, mode, profile, settings sources, per-machine-sections setting, packet hashes | `FR-01.4` |
 | `src/lock.ts` | Exclusive lock files holding the owner's PID; a lock whose process is gone is taken over; waiting has a timeout | `FR-03.2`, `FR-03.5` |
 | `src/registry.ts` | `registry.json`: per key the base and warm session IDs, times, uses, reference prefix and settings; "seen" marks for the second-call rule; written atomically under its own lock | `FR-03.1`, `FR-04.4` |
-| `src/records.ts` | Append-only JSON lines per month (`records/YYYY-MM.jsonl`) | `FR-09.1` |
+| `src/records.ts` | Append-only JSON lines per month (`records/YYYY-MM.jsonl`): run records and desktop events (base recorded, ping, fork first prompt, keep-warm stop, base replaced, base turn end); a failed desktop append only warns | `FR-09.1`; feature 07 `FR-02` |
 | `src/measured.ts`, `data/measured-modes.json` | Measured modes shipped as package data: needs warm-up, break-even inputs, engine version and date; the break-even formula | `FR-02.2`, `FR-04.3`, `FR-11.3` |
 | `src/engines/claude.ts` | Claude Code adapter: arguments per mode and profile, spawn with the packet or task on standard input, parse `stream-json`, first-request usage, resume errors | `FR-07.2` |
 | `src/engines/agy.ts` | Antigravity (`agy`) adapter: prefix mode (packet first on `stream-json` stdin, no base session), profile-to-mode mapping, turn-1 usage parsing, `no cache guarantee` marking | `FR-07.3` |
 | `src/core.ts` | `runTask`, `runTasks` (fan-out), `warm`, `openCommand`/`open`, `status` | `FR-02`–`FR-06` |
-| `src/stats.ts`, `src/doctor.ts` | Read the records; engines installed and logged in, measured modes, what differs for a flagged miss | `FR-09.3`, `FR-09.4`, `FR-12.5` |
+| `src/stats.ts`, `src/doctor.ts` | Read the records; engines installed and logged in, measured modes, what differs for a flagged miss; whether desktop session files could be read | `FR-09.3`, `FR-09.4`, `FR-12.5`; feature 07 `FR-03.9` |
+| `src/prices.ts`, `data/list-prices.json` | Dated list-price table per model family: dollars per million input tokens and the family's price ratios; feature 01 weights as the fallback | feature 07 `FR-04.6`, `FR-05` |
+| `src/desktop-usage.ts` | Backfill of listed bases, token counts read from Claude Code session files (own session ID only, a request once, cached by session and file size), head and packet size per base, fork saving, ping cost, desktop route per project | feature 07 `FR-02.4`, `FR-03`, `FR-04` |
+| `src/summary.ts` | `stats --today`, `--week`, `--since`: period, total block, per-project blocks, list-price dollars; the anonymous share card and its hygiene check | feature 07 `FR-01`, `FR-05`, `FR-06` |
 | `src/mcp.ts` | Four tools over stdio; depth marker, read-only profile, task, turn and time limits, children stopped on timeout or disconnect | `FR-08` |
 | `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `desktop-base` (and the desktop plugin's `desktop-*` commands and hooks), `handoff`, `statusline`, `stats`, `doctor`, `report`, `mcp`; an unexpected error prints one line and goes to the error log, and a hook never fails the prompt | `FR-12`; feature 09 `FR-05.4` |
 | `src/handoff.ts`, `src/statusline.ts` | Hand-off files under `handoffs/<project>/` (a git worktree counts as its main checkout, so a desktop fork in another worktree finds the hand-off): new path and leave-out list, newest or named, remove, 7-day clean-up inside `handoff`, `desktop-base` and `open`; the terminal status line's context and warning | feature 08 `FR-01`, `FR-05` |
@@ -61,7 +64,8 @@ Everything lives under the cache home, outside every checkout (`FR-10.3`):
   registry.json          bases per key, "seen" marks
   locks/<key>.lock       build lock per key (PID inside)
   locks/registry.lock    short lock around registry writes
-  records/YYYY-MM.jsonl  one line per build, warm-up, run and open
+  records/YYYY-MM.jsonl  one line per build, warm-up, run and open, and per desktop event
+  desktop-usage-cache.json  token counts and times per desktop session, by file size (no message text)
   handoffs/<project>/    hand-off summaries (feature 08), removed once continued or after 7 days
   health.json            health states of terminal keys and fork-route bases (feature 09)
   errors.jsonl           unexpected errors with their stack (feature 09 FR-05.4); stays local

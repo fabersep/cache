@@ -2,7 +2,7 @@
 id: feature.usage-stats-card.prd
 type: prd
 feature: usage-stats-card
-status: draft
+status: in_review
 last_updated: 2026-12-12
 ---
 
@@ -16,12 +16,12 @@ last_updated: 2026-12-12
 
 | Capability | Target Release | Priority | Primary User / Caller | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Desktop activity history** (base starts, pings, forks, stops kept as records) | `v0.6` | `P0 (Must Have)` | Developer using the desktop base | `Planned` |
-| **Desktop fork usage** (each fork's first request read from the engine's own session files) | `v0.6` | `P0 (Must Have)` | Developer using the desktop base | `Planned` |
-| **Daily and weekly summary** (`faber-cache stats --today`, `--week`) | `v0.6` | `P0 (Must Have)` | Developer with many agents | `Planned` |
-| **Conservative saving for the desktop route** | `v0.6` | `P0 (Must Have)` | Developer, maintainer | `Planned` |
-| **Anonymous share card** (`faber-cache stats --card`) | `v0.6` | `P1 (Should Have)` | Developer who shares results; maintainer who publishes them | `Planned` |
-| **Share card in the README** (how to make a card) | `v0.6` | `P2 (Nice to Have)` | Developer | `Planned` |
+| **Desktop activity history** (base starts, pings, forks, stops kept as records) | `v0.6` | `P0 (Must Have)` | Developer using the desktop base | `Built` (2026-12-12) |
+| **Desktop fork usage** (each fork's first request read from the engine's own session files) | `v0.6` | `P0 (Must Have)` | Developer using the desktop base | `Built` (2026-12-12) |
+| **Daily and weekly summary** (`faber-cache stats --today`, `--week`) | `v0.6` | `P0 (Must Have)` | Developer with many agents | `Built` (2026-12-12) |
+| **Conservative saving for the desktop route** | `v0.6` | `P0 (Must Have)` | Developer, maintainer | `Built` (2026-12-12) |
+| **Anonymous share card** (`faber-cache stats --card`) | `v0.6` | `P1 (Should Have)` | Developer who shares results; maintainer who publishes them | `Built` (2026-12-12) |
+| **Share card in the README** (how to make a card) | `v0.6` | `P2 (Nice to Have)` | Developer | `Built` (2026-12-12) |
 
 ---
 
@@ -169,3 +169,4 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gpt-6.2-sol | budget | private |
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
+| 2026-12-12 | approval | whole spec (`FR-01` to `FR-07`, `AC-01` to `AC-35`) | — | — | approved by the owner | private |

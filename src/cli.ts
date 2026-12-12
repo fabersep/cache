@@ -19,11 +19,12 @@ import { formatStatusLine } from './statusline.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
-import { Mode, Route, claudeStatus } from './engines/claude.js';
+import { Mode, Route, claudeStatus, claudeVersion } from './engines/claude.js';
 import { serveStdio } from './mcp.js';
 import { PacketError } from './packet.js';
 import { computeAllPacketChurn } from './records.js';
 import { computeStats, formatStatsRow } from './stats.js';
+import { buildCard, CardRefusedError, computeSummary, formatCard, formatDesktopRoute, formatTotals, PeriodConflictError, resolvePeriod } from './summary.js';
 import { getPackageVersion } from './version.js';
 import { desktopRuntimeVersion, Health, healthLabel, healthWarningLine, logError, REPORT_LINE, unexpectedErrorLine } from './health.js';
 import { buildReport, loadReportFile, sendReport } from './report.js';
@@ -44,7 +45,7 @@ Usage (--project defaults to the current folder):
   faber-cache desktop-watcher-error [--base <id>] --code <n>
   faber-cache handoff [--project <dir>] [--latest | --id <name> | --done <name|path>] [--json]
   faber-cache statusline   (Claude Code statusLine command; reads its JSON input)
-  faber-cache stats [--project <dir>] [--since YYYY-MM-DD] [--json]
+  faber-cache stats [--project <dir>] [--today | --week | --since YYYY-MM-DD] [--card] [--json]
   faber-cache doctor [--json]
   faber-cache report [--print | --send <report file>]
   faber-cache context [--engine claude|agy] [--scope user|project|local] [--surface all|cli|desktop]
@@ -72,6 +73,9 @@ const OPTIONS = {
   done: { type: 'string' },
   latest: { type: 'boolean' },
   since: { type: 'string' },
+  today: { type: 'boolean' },
+  week: { type: 'boolean' },
+  card: { type: 'boolean' },
   print: { type: 'boolean' },
   send: { type: 'string' },
   unset: { type: 'boolean' },
@@ -521,17 +525,63 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'stats': {
-      const rows = computeStats(ctx.home, { project: values.project, since: values.since });
-      if (values.json) {
-        console.log(JSON.stringify(rows, null, 2));
+      let period;
+      try {
+        period = resolvePeriod(
+          { today: values.today, week: values.week || (values.card && !values.today && values.since === undefined), since: values.since },
+          ctx.now(),
+        );
+      } catch (e) {
+        if (!(e instanceof PeriodConflictError)) throw e;
+        console.error(`faber-cache: ${e.message}`);
+        return 2;
+      }
+      const project = values.project ? resolveProject(values.project) : undefined;
+      const summary = computeSummary(ctx.home, period, { project });
+      if (values.card) {
+        if (summary.empty) {
+          console.log('nothing to share yet: no activity in this period');
+          return 0;
+        }
+        try {
+          console.log(formatCard(buildCard(summary, { faberCache: getPackageVersion(), claudeCode: claudeVersion() })));
+        } catch (e) {
+          if (!(e instanceof CardRefusedError)) throw e;
+          console.error(`faber-cache: ${e.message}`);
+          return 1;
+        }
         return 0;
       }
-      if (!rows.length) console.log('no records');
-      if (rows.length) console.log(rows.map(formatStatsRow).join('\n\n'));
-      const shownProjects = new Set(rows.filter((r) => r.churnWarning).map((r) => r.project));
-      const extraChurn = computeAllPacketChurn(ctx.home, ctx.now(), values.project ? resolveProject(values.project) : undefined)
-        .filter((w) => !shownProjects.has(w.project));
-      for (const w of extraChurn) console.log(`warning (${w.project}): ${w.message}`);
+      if (period.kind === 'all') {
+        // Plain stats keeps its output and adds each project's desktop route (FR-01.6).
+        const rows = computeStats(ctx.home, { project: values.project, since: values.since });
+        if (values.json) {
+          console.log(JSON.stringify(rows, null, 2));
+          return 0;
+        }
+        const desktop = summary.projects.flatMap((p) => (p.desktop ? [p.desktop] : []));
+        if (!rows.length && !desktop.length) console.log('no records');
+        const blocks = [...rows.map(formatStatsRow), ...desktop.map((d) => formatDesktopRoute(d))];
+        if (blocks.length) console.log(blocks.join('\n\n'));
+        const shownProjects = new Set(rows.filter((r) => r.churnWarning).map((r) => r.project));
+        const extraChurn = computeAllPacketChurn(ctx.home, ctx.now(), project).filter((w) => !shownProjects.has(w.project));
+        for (const w of extraChurn) console.log(`warning (${w.project}): ${w.message}`);
+        return 0;
+      }
+      if (values.json) {
+        console.log(JSON.stringify(summary, null, 2));
+        return 0;
+      }
+      if (summary.empty) {
+        console.log('no activity in this period');
+        return 0;
+      }
+      const parts = [formatTotals(summary)];
+      for (const p of summary.projects) {
+        for (const r of p.terminal) parts.push(formatStatsRow(r));
+        if (p.desktop) parts.push(formatDesktopRoute(p.desktop));
+      }
+      console.log(parts.join('\n\n'));
       return 0;
     }
     case 'model': {
@@ -587,6 +637,7 @@ async function main(argv: string[]): Promise<number> {
       for (const f of d.sessionFormat) console.log(`session file format (${f.project}, base ${f.key}): ${f.result}`);
       for (const b of d.desktopBases) console.log(`desktop base ${b.id} (${b.project}): ${b.forksToday} fork${b.forksToday === 1 ? '' : 's'} counted today`);
       for (const n of d.platformNotes) console.log(`note: ${n}`);
+      if (d.desktopUsage.message) console.log(`desktop usage: ${d.desktopUsage.message}`);
       return 0;
     }
     default:
