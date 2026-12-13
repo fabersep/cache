@@ -22,7 +22,7 @@ last_updated: 2026-12-12
 | **Conservative saving for the desktop route** | `v0.6` | `P0 (Must Have)` | Developer, maintainer | `Built` (2026-12-12) |
 | **Anonymous share card** (`faber-cache stats --card`) | `v0.6` | `P1 (Should Have)` | Developer who shares results; maintainer who publishes them | `Built` (2026-12-12) |
 | **Share card in the README** (how to make a card) | `v0.6` | `P2 (Nice to Have)` | Developer | `Built` (2026-12-12) |
-| **Start saving against fresh sessions** (the headline desktop saving, `FR-04.7` to `FR-04.10`; card format 2) | `v0.7` | `P0 (Must Have)` | Developer, maintainer | `Approved` (2026-12-12), not built |
+| **Start saving against fresh sessions** (the headline desktop saving, `FR-04.7` to `FR-04.10`; card format 2) | `v0.7` | `P0 (Must Have)` | Developer, maintainer | `Built` (2026-12-12) |
 
 ---
 
@@ -178,4 +178,4 @@ flowchart TD
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gpt-6.2-sol | budget | private |
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
 | 2026-12-12 | approval | whole spec (`FR-01` to `FR-07`, `AC-01` to `AC-35`) | — | — | approved by the owner | private |
-| 2026-12-12 | approval | `FR-04.7` to `FR-04.10`, `FR-01.2`, `FR-06.2`, `NG-05`, `OQ-03`, `AC-36` to `AC-39` (start saving against fresh sessions; card format 2) | — | — | approved by the owner after the first working-day measurement; not built | private |
+| 2026-12-12 | approval | `FR-04.7` to `FR-04.10`, `FR-01.2`, `FR-06.2`, `NG-05`, `OQ-03`, `AC-36` to `AC-39` (start saving against fresh sessions; card format 2) | — | — | approved by the owner after the first working-day measurement | private |
