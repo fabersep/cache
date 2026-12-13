@@ -131,6 +131,25 @@ Every request sends the whole conversation again, so a session gets dearer as it
 - **A tiny project context:** a few hundred tokens leave little to save.
 - **Antigravity (`agy`):** runs work but save nothing; it cannot fork a session. Codex is planned.
 
+## Updating
+
+The CLI and the plugin update separately. Update both, so the plugin's skills, hooks and status band match the CLI:
+
+```bash
+npm install -g @fabersep/cache@latest
+claude plugin marketplace update fabersep-cache
+claude plugin update faber-cache-desktop@fabersep-cache
+```
+
+Then restart the Claude desktop app (and any open terminal sessions), and start a new base with `/faber-cache-base`. `faber-cache --version` shows the CLI version; the plugin carries the same version number from 0.7.1 on. Your records, config and stats in `~/.faber/cache` stay as they are.
+
+If the plugin still behaves like an older release (for example, the status band of a fork shows `start: not recorded yet` until its first turn ends), reinstall it:
+
+```bash
+claude plugin uninstall faber-cache-desktop@fabersep-cache
+claude plugin install faber-cache-desktop@fabersep-cache
+```
+
 ---
 
 ## Learn more
