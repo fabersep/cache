@@ -2,6 +2,13 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.1](https://github.com/fabersep/cache/compare/v0.7.0...v0.7.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* bump the desktop plugin's version with every release ([#50](https://github.com/fabersep/cache/issues/50)) ([8941f0d](https://github.com/fabersep/cache/commit/8941f0d5129d7aa8dacb96208395679d2442925a))
+
 ## [0.7.0](https://github.com/fabersep/cache/compare/v0.6.0...v0.7.0) (2026-12-13)
 
 
