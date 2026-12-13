@@ -33,6 +33,7 @@ export {
   startDesktopBase,
   baseSessionTokens,
   desktopBaseTitle,
+  FORK_TITLE_INSTRUCTION,
   displayModelName,
   findSessionTranscript,
   isDesktopBaseActive,

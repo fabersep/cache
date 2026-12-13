@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { runTask, status } from '../src/core.js';
-import { DesktopBaseRegistry, markDesktopBaseStale, recordSessionUsage, startDesktopBase } from '../src/desktop-base.js';
+import { DesktopBaseRegistry, FORK_TITLE_INSTRUCTION, markDesktopBaseStale, recordSessionUsage, startDesktopBase } from '../src/desktop-base.js';
 import { doctor } from '../src/doctor.js';
 import { EngineRun, RunOptions, scanForkActivity, sessionFolder } from '../src/engines/claude.js';
 import { HealthStore, logError, REPORT_LINE, forkEntry, systemPromptEntry } from '../src/health.js';
@@ -425,7 +425,8 @@ test('09 AC-26, AC-27: a failing hook does not block the prompt and adds nothing
   desktopBase(ok, { runtimeVersion: '1.0.0' });
   const r2 = ok.cli(['desktop-hook-prompt'], { CLAUDE_CODE_DESKTOP_APP_VERSION: '2.0.0' }, JSON.stringify({ session_id: 'fork-1', prompt: FORK_NOTE }));
   assert.equal(r2.code, 0);
-  assert.equal(r2.stdout, '', 'a base marked not ok adds no text either');
+  const out = JSON.parse(r2.stdout) as { hookSpecificOutput: { additionalContext: string } };
+  assert.equal(out.hookSpecificOutput.additionalContext, FORK_TITLE_INSTRUCTION, 'only the fork title instruction, no health text');
   assert.equal(new DesktopBaseRegistry(ok.home).load()[0].health?.state, 'likely-dropped');
 });
 

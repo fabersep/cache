@@ -28,7 +28,7 @@ Restart the desktop app. The plugin adds the skills below, two hooks that track 
 
 **Every morning**
 
-1. Open a new session in the project and run `/faber-cache-base 18:00` (the end time for keep-warm; no time keeps it warm for 4 hours, `no` turns it off). The skill loads the packet (master PRD, architecture and the other packet files the app does not load by itself), names the session `Base · <project> · <model> · <day.month>` and starts keep-warm.
+1. Open a new session in the project and run `/faber-cache-base 18:00` (the end time for keep-warm; no time keeps it warm for 4 hours, `no` turns it off). The skill loads the packet (master PRD, architecture and the other packet files the app does not load by itself), names the session `Base · <model> · <day.month> <HH:MM> · <project>` and starts keep-warm.
 2. For each task, fork the base with the app's **Fork** action. The fork starts with the whole base read from cache. Keep the fork on the base's model and effort: another model writes the whole base again.
 3. Keep-warm pings the base after 50 minutes with no new fork, until the end time. A new fork inside the hour also keeps it warm. On macOS the computer stays awake until the end time (`keepAwake: false` in `~/.faber/cache/desktop-plugin.json` turns that off).
 
@@ -203,9 +203,9 @@ faber-cache stats --today
 faber-cache stats --week
 ```
 
-Both start with one total for all projects: desktop bases, forks and pings, terminal and runner runs, what the period paid and a conservative saving, as input-token equivalents and as dollars at list price (with the price table's date). Then one block per project, with the desktop base as its own route. `--json` prints the same as one JSON object; plain `faber-cache stats` keeps its output and adds the desktop route.
+Both start with one total for all projects: desktop bases, forks and pings, terminal and runner runs, what the period paid and what it saved, as input-token equivalents and as dollars at list price (with the price table's date). Then one block per project, with the desktop base as its own route. `--json` prints the same as one JSON object; plain `faber-cache stats` keeps its output and adds the desktop route.
 
-The desktop saving counts only the project packet a fork read from cache instead of sending it fresh, net of loading the packet into the base and of every keep-warm ping. The app's own shared start is cached without this tool and is never counted. A fork's tokens are read from Claude Code's own session files (token counts, times and IDs only, never message text); a file that cannot be read is counted as unknown and left out. On a subscription plan, list price is a comparison, not a bill.
+The desktop saving comes first as the **starts**: what opening the base, its keep-warm pings and stop, and every fork's first request cost, against the same starts as fresh sessions with the same context (a fresh session reads only the app's shared start from cache and writes the rest). Under it, the **floor** counts only the project packet a fork read from cache instead of sending it fresh, net of loading the packet into the base and of every ping; the app's own shared start is never counted in it. When a base's session file cannot be read, its opening is estimated and marked so. A fork's tokens are read from Claude Code's own session files (token counts, times and IDs only, never message text); a file that cannot be read is counted as unknown and left out. On a subscription plan, list price is a comparison, not a bill.
 
 ### Share card
 
@@ -213,7 +213,7 @@ The desktop saving counts only the project packet a fork read from cache instead
 faber-cache stats --card
 ```
 
-prints a short anonymous card for the last seven days (or `--today`, `--since`): a few plain lines and one JSON line, with counts, rounded token totals, the saving and dollars at list price. It holds no path, project name, session ID, host or user name, or date of use, and it is checked with the same secret and path scan as the packet. Nothing is sent: the card is shared only by copying it, if and wherever you choose. The JSON line keeps the same fields within a card format version, so cards can be added up.
+prints a short anonymous card for the last seven days (or `--today`, `--since`): a few plain lines and one JSON line, with counts, rounded token totals, the starts with the base and as fresh sessions, the saving and dollars at list price. It holds no path, project name, session ID, host or user name, or date of use, and it is checked with the same secret and path scan as the packet. Nothing is sent: the card is shared only by copying it, if and wherever you choose. The JSON line keeps the same fields within a card format version, so cards can be added up.
 
 ## When something looks wrong
 
@@ -276,6 +276,18 @@ Both use the `faber-cache handoff` command: `--project .` gives a new file's pat
 | `default` | Claude Code's own prompt and your settings | `open` (default). Use it with `run --mode default` when tasks need your hooks, MCP servers or skills |
 
 Details: [architecture](architecture.md), [spec](features/01-shared-base-sessions/prd.md).
+
+## Choose what goes into the packet
+
+The packet is what the desktop base loads and what `open` and `run` put in the system prompt. By default it is the memory index, `AGENTS.md`, `CLAUDE.md` (with the files it imports), `docs/master-prd.md` and `docs/architecture.md`, when present. Files the app already loads in every session (the entry files, their imports and the memory index) are left out of the desktop packet, and `open` excludes them from automatic loading, so no file is sent twice. Claude Code loads `AGENTS.md` only when `CLAUDE.md` imports it ([research](research/2026-12-12-entry-files-loaded-at-start.md)); today the packet still counts every `AGENTS.md` as loaded by the app, so import it from `CLAUDE.md` (`@AGENTS.md`) to have it in the base. Feature 10 fixes this. `faber-cache status` lists the packet.
+
+Pick the place for an extra file by who needs it:
+
+- **Every task:** add it to the packet. Run `faber-cache init` once in the project folder, then add the path to the project's `packet` list in `~/.faber/cache/config.json`. The list applies to that exact folder, so a git worktree needs its own entry. The next base or `open` writes the packet once; a base started before shows as stale.
+- **Every session, forks or not:** import it from `CLAUDE.md` (`@docs/glossary.md`). The app loads it everywhere, and the packet leaves it out.
+- **One task:** read it in that fork only.
+
+Files read into a session before `/faber-cache-base` reach its forks for that day, but they are not tracked: no stale mark when they change, not counted in the saving, not in tomorrow's base. A `faber-cache packet` command for listing, adding and removing files, with one list per project across worktrees, is specified in [feature 10](features/10-packet-files/prd.md).
 
 ## Files
 

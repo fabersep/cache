@@ -53,6 +53,22 @@ Restart the Claude desktop app after installing the plugin. There is no account,
 
 That is all. Keep forks on the base's model (another model writes the whole base again); a session opened without **Fork** does not use the base. `faber-cache stats --today` shows what the day cost and saved. [Desktop guide](docs/guide.md#claude-desktop-app-code-tab)
 
+### What goes into the base
+
+The base gets your project files that the app does not load by itself: by default `docs/master-prd.md` and `docs/architecture.md`. `CLAUDE.md`, the files it imports (`AGENTS.md` in a FaberSEP project) and the memory index are already in every session, so they are left out of the packet and never sent twice. `faber-cache status` lists the packet.
+
+To give the base more files, pick by who needs them:
+
+| Who needs the file | Do this | What it costs |
+| :--- | :--- | :--- |
+| Every task, all day | Add it to the project's packet (below) | Written once into the base, read from cache by every fork |
+| Every session, forks or not | Import it from `CLAUDE.md` (`@docs/glossary.md`) | Loaded into every session of the project, including ones that are not forks |
+| One task | Read it in that fork | Only that fork pays for it |
+
+To add a file to the packet today, run `faber-cache init` in the project folder once, then add the path to that project's `packet` list in `~/.faber/cache/config.json`. The list applies to that exact folder. Start a new base after the change. A `faber-cache packet add` command that checks the file at once and shares one list across worktrees is [specified](docs/features/10-packet-files/prd.md).
+
+Reading files in a session before you run `/faber-cache-base` also works for that day: the forks read them from cache. But they are not part of the packet, so a change to them does not mark the base as stale, the saving does not count them, and tomorrow's base will not have them.
+
 ## In the terminal
 
 ```bash
@@ -64,6 +80,28 @@ faber-cache open
 - The first `open` of the hour writes the project files to cache; every new `open` within the hour reads them and starts the hour again. There is nothing to keep warm.
 
 [Terminal guide](docs/guide.md#terminal), including `faber-cache run` for several headless tasks at once and the MCP server.
+
+## Why not just do it by hand?
+
+You can. Open a session, read your project files into it, and fork it for every task: the forks read it from cache. That is the core of this tool. What it adds is what goes wrong by hand, measured in [the findings ledger](docs/research/README.md).
+
+**In the desktop app**
+
+| By hand | With FaberSEP Cache |
+| :--- | :--- |
+| You pick and read the files every morning. Read one the app already loads and it is sent twice; paste them through a command and the app keeps only a short preview | One command loads the packet files the app does not already load, with `Read` calls, after a secret and size check (today an `AGENTS.md` counts as loaded only when `CLAUDE.md` imports it; see the [guide](docs/guide.md)) |
+| After an hour with no new fork (lunch, a meeting) the next fork writes the whole base again at 2x. Working on in an open fork does not keep the base warm, only a new fork does | Keep-warm wakes the base only after a quiet gap, for about a tenth of a rewrite, until the time you chose. On a measured day 2 of its 4 pings each saved a full rewrite |
+| The app shows no cache numbers. A fork on another model, an app update or an edited file writes the whole base again, and you do not see it | The status band shows the base as **stale**, **likely dropped** or **broken**, and `faber-cache stats` shows what each fork read and saved |
+| Long tasks grow until every request is expensive | The band shows the context size and `/faber-handoff` moves the task to a new fork at about 150K |
+
+**In the terminal**
+
+| By hand | With FaberSEP Cache |
+| :--- | :--- |
+| Every new `claude` session writes `CLAUDE.md` and your docs to cache again; only Claude Code's own head is shared | `faber-cache open` puts the project files in the system prompt: every new session in the hour reads them, with no base to keep and no session ID to remember |
+| A fork of a base by hand (`claude --resume <id> --fork-session`) must find the ID, and forks of a base's very first request read only about 70% of it | `faber-cache run --route fork` builds, warms and forks for you; forks read 95 to 100%. The default route needs no base at all |
+| Five tasks started at once each write the whole context | One small warm-up first, then all five read it |
+| `CLAUDE.md` loaded by Claude Code and the same file in your context are sent twice | The packet's own files are left out of automatic loading for that session |
 
 ## Long tasks (optional)
 
@@ -79,6 +117,13 @@ Every request sends the whole conversation again, so a session gets dearer as it
 | Find out why a run read less than expected | `faber-cache doctor` |
 | See and trim what loads into every session | `faber-cache context` |
 | Report a problem (redacted, asks first) | `faber-cache report` |
+
+## Questions
+
+- **I edited a project file during the day.** The base still holds the morning copy, and the status band shows it as stale. Forks still read the current file when they open it. For a fresh start, run `/faber-cache-base` in a new session.
+- **Can a fork use another model or effort?** Another model writes the whole base again instead of reading it (the cache is per model). Another effort still read the base on Haiku 5.5, but other models may keep one cache per effort. Keep forks on the base's model and effort.
+- **Can I fork a fork?** Yes, it reads everything before it from cache. Running `/faber-cache-base` in a fork makes it a sub-base: it loads nothing again.
+- **Does anything leave my computer?** Only what Claude Code itself sends. Records and stats stay in `~/.faber/cache`; `faber-cache report` shows a redacted report and sends it only after you say yes.
 
 ## When it does not help
 

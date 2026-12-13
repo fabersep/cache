@@ -634,8 +634,10 @@ test('04 AC-24: opt-in --live-tools timeout kills the whole process group leavin
   f.setMode('hang-with-child');
   await f.withEnv(async () => {
     await assert.rejects(
-      runContext({ engine: 'agy', project: f.project, liveTools: true, timeoutSec: 1, list: true }),
-      /timed out after 1 s: agy --input-format stream-json --output-format stream-json/,
+      // 3 s, not 1: on a slow Windows runner the fake agy can still be spawning its child at 1 s,
+      // so the timeout fired between writing parent.pid and child.pid and the test saw no child.
+      runContext({ engine: 'agy', project: f.project, liveTools: true, timeoutSec: 3, list: true }),
+      /timed out after 3 s: agy --input-format stream-json --output-format stream-json/,
     );
     const parentPidFile = path.join(f.dir, 'fake-state', 'parent.pid');
     const pidFile = path.join(f.dir, 'fake-state', 'child.pid');

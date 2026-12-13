@@ -1,8 +1,10 @@
 /**
  * Optional Claude desktop status band mod (feature 06 FR-05, R-03).
  * Draws above the prompt (`AbovePrompt`) in a base or fork session.
- * Shows only in a recorded base or a known fork. Totals come from the plugin's `Stop` hook
- * (`faber-cache desktop-hook-stop`), which keeps them in the records, so they survive an app restart.
+ * Shows only in a recorded base or a known fork. The numbers come from the plugin's `Stop` hook
+ * (`faber-cache desktop-hook-stop`), which keeps them in the records, so they survive an app restart;
+ * during a turn the band also uses the usage of each main request it observes (`turn.step`), so the
+ * fork's start and the context size show as soon as the first request ends, not only at the turn's end.
  * Display-only: changes no prompt, tool, or context; reads only `desktop-bases.json` under the cache
  * home (`FABER_CACHE_HOME`, default `~/.faber/cache`) via the host `$.fs.read` capability and never
  * uses the `statusLine` setting.
@@ -12,6 +14,8 @@ export const DEFAULT_LIFETIME_MS = 60 * 60_000;
 export const DEFAULT_RECORDS_PATH = '~/.faber/cache/desktop-bases.json';
 /** Hand-off warning threshold (feature 06 FR-05.6, feature 08 FR-05.1); `handoffWarnAt` in desktop-plugin.json. */
 export const DEFAULT_HANDOFF_WARN_AT = 150_000;
+/** At most this many sessions keep their observed usage in memory (FR-05.4); the oldest is dropped first. */
+export const MAX_LIVE_SESSIONS = 32;
 export const FORK_HANDOFF_WARNING = 'same task: /faber-handoff, then fork the base; new task: fork the base';
 export const NO_PACKET_HANDOFF_WARNING =
   "same task: /faber-handoff, then fork the project's morning base; new task: fork the morning base";
@@ -44,6 +48,27 @@ export function extractSessionUsage(event) {
   const total = read + write + input;
   const readSharePct = total > 0 ? Math.round((read / total) * 100) : null;
   return { read, write, input, readSharePct };
+}
+
+/**
+ * The session's usage for the band: the records the `Stop` hook kept, with what the mod observed in
+ * this turn on top (FR-05.4). The observed first request fills the start only while the records have
+ * none; an observed last request newer than the recorded one gives the context size and its time.
+ */
+export function mergeLiveUsage(recorded, live) {
+  if (!live) return recorded || null;
+  const merged = { ...(recorded || {}) };
+  if (typeof merged.firstRead !== 'number' && live.first) {
+    merged.firstRead = live.first.read;
+    merged.firstWrite = live.first.write;
+    merged.firstInput = live.first.input;
+  }
+  const recordedAt = tsOrZero(merged.lastRequestAt);
+  if (live.last && live.lastAt > recordedAt) {
+    merged.lastRequestSize = live.last.read + live.last.write + live.last.input;
+    merged.lastRequestAt = new Date(live.lastAt).toISOString();
+  }
+  return merged;
 }
 
 /**
@@ -146,8 +171,8 @@ function keepWarmPart(kw) {
 
 /**
  * Pure status band formatter (FR-05).
- * - Base: likely-warm end time, keep-warm and pings, forks, this session's totals.
- * - Fork: what its first request read from the base, this session's totals, likely-warm end time;
+ * - Base: likely-warm end time, keep-warm and pings, forks.
+ * - Fork: what its first request read from the base, likely-warm end time;
  *   no pings, since nothing pings a fork.
  * - Neither, or records unreadable: empty (the band shows only in this tool's sessions).
  * The end time is a clock time, not minutes left, so it stays right between redraws; past it the
@@ -177,12 +202,13 @@ export function statusBand({
   sessionId = null,
   recordsUnreadable = false,
   sessionLastRequestAt = null,
+  live = null,
   nowMs = Date.now(),
   lifetimeMs = DEFAULT_LIFETIME_MS,
   handoffWarnAt = DEFAULT_HANDOFF_WARN_AT,
 }) {
   if (recordsUnreadable || !base) return { text: '', tone: null };
-  const usage = (sessionId && base.sessionUsage && base.sessionUsage[sessionId]) || null;
+  const usage = mergeLiveUsage((sessionId && base.sessionUsage && base.sessionUsage[sessionId]) || null, live);
   const lastObservedMs =
     typeof sessionLastRequestAt === 'number' ? sessionLastRequestAt : tsOrZero(sessionLastRequestAt);
   const ownLastMs = Math.max(tsOrZero(usage?.lastRequestAt), lastObservedMs);
@@ -216,10 +242,6 @@ export function statusBand({
   const needsReport = Boolean(health) || keepWarmFailed;
   const ctxPart = contextPart({ usage, kind, base, warnAt: handoffWarnAt });
 
-  const totals = usage
-    ? `this session: ${formatTokens(usage.read)} read, ${formatTokens(usage.write)} written, ${formatTokens(usage.input)} uncached`
-    : null;
-
   const parts = [];
   if (kind === 'base') {
     const parentMs = parent ? tsOrZero(parent.startedAt) : 0;
@@ -236,7 +258,6 @@ export function statusBand({
     parts.push(keepWarmPart(base.keepWarm || {}));
     const forks = Array.isArray(base.forkSessionIds) ? base.forkSessionIds.length : 0;
     parts.push(`${forks} fork${forks === 1 ? '' : 's'}`);
-    if (totals) parts.push(totals);
     if (ctxPart) parts.push(ctxPart);
   } else {
     parts.push('fork');
@@ -250,7 +271,6 @@ export function statusBand({
         ? `start: ${formatTokens(usage.firstRead)} from cache`
         : 'start: not recorded yet',
     );
-    if (totals) parts.push(totals);
     if (timePart) parts.push(timePart);
     if (ctxPart) parts.push(ctxPart);
   }
@@ -329,6 +349,7 @@ export async function renderStatusBandView($, e, options = {}) {
   const lifetimeMs = options.lifetimeMs || DEFAULT_LIFETIME_MS;
 
   const sessionLastRequestAt = options.lastRequestAt ?? e?.lastRequestAt ?? e?.session?.lastRequestAt ?? null;
+  const liveBySession = options.live || null;
 
   let bases = null;
   let recordsUnreadable = false;
@@ -351,6 +372,7 @@ export async function renderStatusBandView($, e, options = {}) {
     sessionId: ctx.sessionId,
     recordsUnreadable,
     sessionLastRequestAt,
+    live: (liveBySession && ctx.sessionId && liveBySession[ctx.sessionId]) || null,
     nowMs,
     lifetimeMs,
     handoffWarnAt,
@@ -364,6 +386,10 @@ export async function renderStatusBandView($, e, options = {}) {
  */
 export const register = (on, options = {}) => {
   let observedRequestAt = null;
+  /** Per session: the first and last main request this mod observed, kept in memory only. */
+  const live = {};
+  /** Sessions in `live`, oldest first, so the map stays small in a long-running host. */
+  const liveOrder = [];
 
   // FR-05.2 / AC-45: redraw the band once a minute so the warning shows once the end time passes.
   on('session.start', async ($, e, next) => {
@@ -376,6 +402,7 @@ export const register = (on, options = {}) => {
     const { text, tone } = await renderStatusBandView($, e, {
       ...options,
       lastRequestAt: observedRequestAt,
+      live,
     });
     if (!text) return next(e);
     const { Text } = $.ui.resolve(e);
@@ -385,11 +412,31 @@ export const register = (on, options = {}) => {
 
   // Observe-only: the response of each model request carries its usage. `turn.step` streams, so the
   // hook is an async generator that forwards every chunk and returns the result unchanged.
-  on('turn.step', async function* (_$, e, next) {
+  // Only the main conversation's requests count: a subagent's request is not this session's context.
+  on('turn.step', async function* ($, e, next) {
     const result = yield* next(e);
-    const u = extractSessionUsage(result);
+    const u = e?.agentId ? null : extractSessionUsage(result);
     if (u) {
-      observedRequestAt = typeof options.now === 'function' ? options.now() : Date.now();
+      const at = typeof options.now === 'function' ? options.now() : Date.now();
+      observedRequestAt = at;
+      const { sessionId: sid } = await sessionContext($, e);
+      if (sid) {
+        if (!live[sid]) {
+          live[sid] = { first: null, last: null, lastAt: 0 };
+          liveOrder.push(sid);
+          while (liveOrder.length > MAX_LIVE_SESSIONS) delete live[liveOrder.shift()];
+        }
+        const entry = live[sid];
+        if (!entry.first) entry.first = u;
+        entry.last = u;
+        entry.lastAt = at;
+      }
+      // Redraw now, not on the next minute tick, so the start and context show during the turn.
+      try {
+        $.ui.invalidate('ui.render');
+      } catch {
+        // Display only: a host without invalidate redraws on its own schedule.
+      }
     }
     return result;
   });

@@ -20,6 +20,7 @@ interface ModModule {
     options?: Record<string, unknown>,
   ) => void;
   renderStatusBand: (host: unknown, e: unknown, options?: Record<string, unknown>) => Promise<string>;
+  mergeLiveUsage: (recorded: Record<string, unknown> | null, live: Record<string, unknown> | null) => Record<string, unknown> | null;
 }
 
 async function loadMod(): Promise<ModModule> {
@@ -180,7 +181,7 @@ test('06 AC-18: the band in a fork past the likely-warm time warns, and shows no
 
   assert.ok(text.startsWith('\u26a0 faber-cache fork'), text);
   assert.match(text, /start: 65\.1K from cache/);
-  assert.match(text, /this session: 1\.83M read, 53\.8K written, 44 uncached/);
+  assert.doesNotMatch(text, /this session:|uncached/, 'the band shows no session totals');
   assert.ok(text.includes(`cache likely expired at ${localHHMM(new Date(ninetyMinAgo + 60 * 60_000).toISOString())}`), text);
   assert.equal(tree.props?.color, 'red', 'an expired band draws in the alarm color (FR-05.7)');
   assert.doesNotMatch(text, /ping/i, 'a fork shows no pings');
@@ -285,6 +286,105 @@ test('06 AC-45: the band redraws once a minute', async () => {
   assert.equal(timers[0].ms, 60_000);
   timers[0].fn();
   assert.deepEqual(invalidated, ['ui.render']);
+});
+
+test('06 FR-05.4: during a fork\'s first turn the band shows its start and context from the observed request', async () => {
+  const mod = await loadMod();
+  const e = setup();
+  const now = Date.parse('2026-12-12T21:00:00.000Z');
+  startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-live',
+    hostSessionId: 'local_sess-base-live',
+    now: now - 30 * 60_000,
+  });
+  const reg = new DesktopBaseRegistry(e.home);
+  reg.recordPromptActivity({ sessionId: 'sess-fork-live', prompt: 'The user forked this session from local_sess-base-live', now });
+
+  const invalidated: string[] = [];
+  const host = {
+    ...(fakeHost(async (p: string) => fs.readFileSync(p, 'utf8'), { id: 'sess-fork-live', cwd: e.project }) as object),
+    ui: { resolve: () => ({ Text: 'Text' }), invalidate: (name: string) => invalidated.push(name) },
+  };
+  const h = makeHarness(mod, { recordsPath: reg.file, now: () => now });
+  const step = async (usage: Record<string, number>, ev: Record<string, unknown> = {}): Promise<void> => {
+    async function* beneath(): AsyncGenerator<unknown, unknown> {
+      return { usage };
+    }
+    const gen = h.turnStepHandler!(host, ev, () => beneath());
+    while (!(await gen.next()).done);
+  };
+  const draw = async (): Promise<string> =>
+    bandText(await h.abovePromptHandler!(host, { surface: 'desktop', props: {} }, async () => undefined));
+
+  // Before any request ends, the start is not known yet.
+  assert.match(await draw(), /start: not recorded yet/);
+
+  // The first request ends: no Stop hook yet, but the band already shows the start.
+  await step({ cache_read_input_tokens: 67_800, cache_creation_input_tokens: 3_500, input_tokens: 10 });
+  assert.deepEqual(invalidated, ['ui.render'], 'the band is redrawn at once');
+  let text = await draw();
+  assert.match(text, /start: 67\.8K from cache/);
+  assert.match(text, /context ~71\.3K/);
+
+  // Later requests move the context, not the start; a subagent's request is ignored.
+  await step({ cache_read_input_tokens: 113_200, cache_creation_input_tokens: 300, input_tokens: 0 });
+  await step({ cache_read_input_tokens: 5_000, cache_creation_input_tokens: 9_000, input_tokens: 0 }, { agentId: 'sub-1' });
+  text = await draw();
+  assert.match(text, /start: 67\.8K from cache/);
+  assert.match(text, /context ~114K/);
+});
+
+test('06 FR-05.4: observed usage fills only what the records lack, and only a newer request moves the context', async () => {
+  const { mergeLiveUsage } = await loadMod();
+  const req = (read: number, write: number, input: number) => ({ read, write, input });
+  const t0 = Date.parse('2026-12-12T21:00:00.000Z');
+  const recorded = { firstRead: 65_000, firstWrite: 2_000, firstInput: 5, lastRequestSize: 90_000, lastRequestAt: new Date(t0).toISOString() };
+
+  // No live usage: the records as they are.
+  assert.equal(mergeLiveUsage(recorded, null), recorded);
+
+  // The records already hold the start: the observed first request does not replace it.
+  const newer = mergeLiveUsage(recorded, { first: req(1, 2, 3), last: req(100_000, 1_000, 0), lastAt: t0 + 60_000 })!;
+  assert.equal(newer.firstRead, 65_000);
+  assert.equal(newer.lastRequestSize, 101_000, 'a request newer than the recorded one gives the context');
+  assert.equal(newer.lastRequestAt, new Date(t0 + 60_000).toISOString());
+
+  // An observed request older than the recorded one leaves the recorded context.
+  const older = mergeLiveUsage(recorded, { first: req(1, 2, 3), last: req(10, 10, 10), lastAt: t0 - 60_000 })!;
+  assert.equal(older.lastRequestSize, 90_000);
+  assert.equal(older.lastRequestAt, recorded.lastRequestAt);
+  assert.equal(recorded.lastRequestSize, 90_000, 'the records are not changed');
+});
+
+test('06 FR-05.4: the observed request is kept under the event\'s session id when the host gives none', async () => {
+  const mod = await loadMod();
+  const e = setup();
+  const now = Date.parse('2026-12-12T21:00:00.000Z');
+  startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-ev',
+    hostSessionId: 'local_sess-base-ev',
+    now: now - 30 * 60_000,
+  });
+  const reg = new DesktopBaseRegistry(e.home);
+  reg.recordPromptActivity({ sessionId: 'sess-fork-ev', prompt: 'The user forked this session from local_sess-base-ev', now });
+
+  const host = {
+    ...(fakeHost(async (p: string) => fs.readFileSync(p, 'utf8'), { cwd: e.project }) as object),
+    ui: { resolve: () => ({ Text: 'Text' }), invalidate: () => undefined },
+  };
+  const h = makeHarness(mod, { recordsPath: reg.file, now: () => now });
+  async function* beneath(): AsyncGenerator<unknown, unknown> {
+    return { usage: { cache_read_input_tokens: 67_800, cache_creation_input_tokens: 3_500, input_tokens: 10 } };
+  }
+  const gen = h.turnStepHandler!(host, { sessionId: 'sess-fork-ev', agentId: null }, () => beneath());
+  while (!(await gen.next()).done);
+
+  const text = bandText(await h.abovePromptHandler!(host, { surface: 'desktop', props: {}, sessionId: 'sess-fork-ev' }, async () => undefined));
+  assert.match(text, /start: 67\.8K from cache/, 'agentId null is the main conversation');
 });
 
 test('06 AC-68: the band draws red for an expired or broken cache, yellow for advice, dim otherwise', async () => {

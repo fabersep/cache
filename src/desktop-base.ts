@@ -2,7 +2,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import { desktopRuntimeVersion, Health } from './health.js';
 import * as path from 'node:path';
-import { Config, resolveProject } from './config.js';
+import { Config, gitMainCheckoutRoot, resolveProject } from './config.js';
 import { withLockSync } from './lock.js';
 import { buildPacket, Packet, PacketError, PacketFile, sha256 } from './packet.js';
 import { modelRatios } from './prices.js';
@@ -398,11 +398,27 @@ export function displayModelName(model: string): string {
   return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}.${m[3]}`;
 }
 
-/** The base's session title: `Base · <project folder name> · <model> · <day.month>` in local time (FR-07.2). */
+/**
+ * Added to a fork's first prompt by the `UserPromptSubmit` hook (FR-07.3): the app names a fork after
+ * the base's first message, so the model names it after its own task. It comes after the base's prefix.
+ */
+export const FORK_TITLE_INSTRUCTION =
+  "FaberSEP Cache: this session is a fork of the project's base. Set this session's title to a short name of " +
+  'this task (at most about six words, in the language of the project\'s files), without "fork" or the project ' +
+  'name, with the app\'s session title tool (a deferred tool: load it first with a tool search for "session title"). ' +
+  'Do it once, alongside your first step, and do not mention it.';
+
+/**
+ * The base's session title: `Base · <model> · <day.month> <HH:MM> · <project>` in local time (FR-07.2).
+ * The start time tells apart several bases of one day; the project is the main checkout's folder name,
+ * so a base the app opens in a git worktree is still named after its repository.
+ */
 export function desktopBaseTitle(projectDir: string, model: string, nowMs: number): string {
   const d = new Date(nowMs);
-  const day = `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
-  return `Base \u00b7 ${path.basename(projectDir)} \u00b7 ${displayModelName(model)} \u00b7 ${day}`;
+  const two = (n: number): string => String(n).padStart(2, '0');
+  const when = `${two(d.getDate())}.${two(d.getMonth() + 1)} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  const project = path.basename(gitMainCheckoutRoot(path.resolve(projectDir)));
+  return `Base \u00b7 ${displayModelName(model)} \u00b7 ${when} \u00b7 ${project}`;
 }
 
 /**

@@ -51,10 +51,10 @@ last_updated: 2026-12-12
 | `AC-33` | `FR-07.1` | Happy Path | README explains stats and the card | `Passing` |
 | `AC-34` | `FR-07.2` | Happy Path | Card JSON stable within a format version | `Passing` |
 | `AC-35` | `FR-03.5`, `FR-03.8` | Edge Case | A base refreshed in a session with earlier work uses the byte estimate | `Passing` |
-| `AC-36` | `FR-04.7` | Happy Path | Desktop start saving against fresh sessions | `Draft` |
-| `AC-37` | `FR-04.8` | Edge Case | Unknown fork or base opening cost in the start saving | `Draft` |
-| `AC-38` | `FR-04.9`, `FR-04.5` | Happy Path | The floor shown under the start saving | `Draft` |
-| `AC-39` | `FR-06.2`, `FR-07.2` | Happy Path | Card format 2 carries the start fields | `Draft` |
+| `AC-36` | `FR-04.7` | Happy Path | Desktop start saving against fresh sessions | `Passing` |
+| `AC-37` | `FR-04.8` | Edge Case | Unknown fork or base opening cost in the start saving | `Passing` |
+| `AC-38` | `FR-04.9`, `FR-04.5` | Happy Path | The floor shown under the start saving | `Passing` |
+| `AC-39` | `FR-06.2`, `FR-07.2` | Happy Path | Card format 2 carries the start fields | `Passing` |
 
 ---
 
