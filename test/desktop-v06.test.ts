@@ -8,6 +8,7 @@ import {
   DESKTOP_HEAD_TOKENS,
   DesktopBaseRegistry,
   desktopBaseTitle,
+  FORK_TITLE_INSTRUCTION,
   displayModelName,
   estimateDesktopKeepWarmCost,
   recordKeepWarmSession,
@@ -417,7 +418,7 @@ test('06 AC-56: the keep-warm estimate uses the session recorded size, marked as
 
 // FR-07.2: base title
 
-test('06 AC-60: the base names itself after the project, model and day', () => {
+test('06 AC-60: the base names itself after the model, day, start time and project', () => {
   const e = setup();
   const now = new Date(2026, 11, 12, 9, 0).getTime();
   const res = startDesktopBase(e.home, e.ctx().config, {
@@ -427,14 +428,43 @@ test('06 AC-60: the base names itself after the project, model and day', () => {
     hostSessionId: 'local_t',
     now,
   });
-  assert.equal(res.title, `Base · ${path.basename(path.resolve(e.project))} · Opus 5.5 · 12.12`);
-  assert.equal(desktopBaseTitle('/x/cache', 'claude-haiku-5-5', new Date(2026, 0, 5).getTime()), 'Base · cache · Haiku 5.5 · 05.01');
+  assert.equal(res.title, `Base · Opus 5.5 · 12.12 09:00 · ${path.basename(path.resolve(e.project))}`);
+  assert.equal(desktopBaseTitle('/x/cache', 'claude-haiku-5-5', new Date(2026, 0, 5, 14, 7).getTime()), 'Base · Haiku 5.5 · 05.01 14:07 · cache');
+
+  // A base the app opens in a git worktree is named after the main checkout, not the worktree.
+  const repo = path.join(e.root, 'cache');
+  const wt = path.join(repo, '.claude', 'worktrees', 'odd-name-1a2b');
+  fs.mkdirSync(path.join(repo, '.git', 'worktrees', 'odd-name-1a2b'), { recursive: true });
+  fs.mkdirSync(wt, { recursive: true });
+  fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'odd-name-1a2b')}\n`);
+  assert.equal(desktopBaseTitle(wt, OPUS, now), 'Base · Opus 5.5 · 12.12 09:00 · cache');
   assert.equal(displayModelName('claude-sonnet-5-5[1m]'), 'Sonnet 5.5');
   assert.equal(displayModelName('custom-model'), 'custom-model');
 
   const cli = e.cli(['desktop-base', '--project', e.project, '--model', OPUS], { CLAUDE_CODE_SESSION_ID: 'sess-t2' });
-  assert.match(cli.stderr, /^title: Base · .+ · Opus 5\.5 · \d\d\.\d\d$/m);
+  assert.match(cli.stderr, /^title: Base · Opus 5\.5 · \d\d\.\d\d \d\d:\d\d · .+$/m);
   for (const l of cli.stdout.trim().split('\n')) assert.ok(path.isAbsolute(l), `stdout is only packet files: ${l}`);
+});
+
+// FR-07.3: fork title instruction
+
+test('06 AC-61, AC-62: only a fork\'s first prompt gets the title instruction', () => {
+  const e = setup();
+  startDesktopBase(e.home, e.ctx().config, { project: e.project, model: OPUS, sessionId: 'sess-b', hostSessionId: 'local_b' });
+  const hook = (session: string, prompt: string): string =>
+    e.cli(['desktop-hook-prompt'], { CLAUDE_CODE_SESSION_ID: session }, JSON.stringify({ session_id: session, prompt })).stdout;
+
+  const first = JSON.parse(hook('sess-f', forkNote('local_b', 'fix the band'))) as {
+    hookSpecificOutput: { hookEventName: string; additionalContext: string };
+  };
+  assert.equal(first.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
+  assert.equal(first.hookSpecificOutput.additionalContext, FORK_TITLE_INSTRUCTION);
+  assert.match(FORK_TITLE_INSTRUCTION, /title/);
+  assert.match(FORK_TITLE_INSTRUCTION, /without "fork" or the project name/);
+
+  assert.equal(hook('sess-f', 'next step'), '', 'a later fork prompt');
+  assert.equal(hook('sess-b', 'base prompt'), '', 'a base prompt');
+  assert.equal(hook('sess-x', 'a new session with no fork note'), '', 'another session');
 });
 
 test('06 AC-63: without the app title tool the skill keeps the title and says so in one line', () => {

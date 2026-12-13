@@ -112,6 +112,29 @@ export function expandHome(p: string): string {
   return p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p;
 }
 
+/**
+ * The main checkout of a git worktree (the folder holding the repository's `.git` folder); for a
+ * folder that is not a worktree, the nearest folder with `.git`; else the folder itself.
+ */
+export function gitMainCheckoutRoot(projectDir: string): string {
+  let dir = projectDir;
+  for (;;) {
+    const dotGit = path.join(dir, '.git');
+    try {
+      const st = fs.statSync(dotGit);
+      if (st.isDirectory()) return dir;
+      const m = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+      const wt = m ? /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(path.resolve(dir, m[1])) : null;
+      return wt ? wt[1] : dir;
+    } catch {
+      // No .git here: look one folder up.
+    }
+    const up = path.dirname(dir);
+    if (up === dir) return projectDir;
+    dir = up;
+  }
+}
+
 /** A project is named by its folder; the config is keyed by the absolute path. */
 export function resolveProject(project: string): string {
   return path.resolve(expandHome(project));
