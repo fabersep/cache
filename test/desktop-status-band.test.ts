@@ -183,7 +183,7 @@ test('06 AC-18: the band in a fork past the likely-warm time warns, and shows no
   assert.match(text, /start: 65\.1K from cache/);
   assert.doesNotMatch(text, /this session:|uncached/, 'the band shows no session totals');
   assert.ok(text.includes(`cache likely expired at ${localHHMM(new Date(ninetyMinAgo + 60 * 60_000).toISOString())}`), text);
-  assert.equal(tree.props?.color, 'yellow', 'an expired band draws in the warning color');
+  assert.equal(tree.props?.color, 'red', 'an expired band draws in the alarm color (FR-05.7)');
   assert.doesNotMatch(text, /ping/i, 'a fork shows no pings');
   assert.doesNotMatch(text, /keep-warm/i);
 
@@ -385,4 +385,42 @@ test('06 FR-05.4: the observed request is kept under the event\'s session id whe
 
   const text = bandText(await h.abovePromptHandler!(host, { surface: 'desktop', props: {}, sessionId: 'sess-fork-ev' }, async () => undefined));
   assert.match(text, /start: 67\.8K from cache/, 'agentId null is the main conversation');
+});
+
+test('06 AC-68: the band draws red for an expired or broken cache, yellow for advice, dim otherwise', async () => {
+  const mod = (await loadMod()) as unknown as {
+    statusBand: (o: Record<string, unknown>) => { text: string; tone: string | null };
+    bandProps: (tone: string | null) => Record<string, unknown>;
+  };
+  const now = Date.parse('2026-12-12T12:00:00.000Z');
+  const min = 60_000;
+  const health = (state: string) => ({ state, cause: 'a cause', advice: 'some advice' });
+  const fork = (lastAgoMin: number, size: number | null = null) => ({
+    model: 'claude-opus-5-5',
+    startedAt: new Date(now - 120 * min).toISOString(),
+    sessionUsage: {
+      f: { lastRequestAt: new Date(now - lastAgoMin * min).toISOString(), lastRequestSize: size, firstRead: 60_000 },
+    },
+  });
+  const base = (extra: Record<string, unknown>) => ({
+    model: 'claude-opus-5-5',
+    startedAt: new Date(now - 5 * min).toISOString(),
+    keepWarm: { enabled: true, state: 'running', until: new Date(now + 60 * min).toISOString(), heartbeatAt: new Date(now).toISOString() },
+    ...extra,
+  });
+  const tone = (b: Record<string, unknown>, kind: string, sessionId: string) =>
+    mod.statusBand({ base: b, kind, sessionId, nowMs: now }).tone;
+
+  assert.equal(tone(fork(90), 'fork', 'f'), 'alarm', 'an expired fork');
+  assert.equal(tone(base({ health: health('broken') }), 'base', 'b'), 'alarm', 'a broken base');
+  assert.equal(tone({ ...fork(5), health: health('broken') }, 'fork', 'f'), 'alarm', 'a fork of a broken base');
+  assert.equal(tone(base({ keepWarm: { enabled: true, state: 'error' } }), 'base', 'b'), 'alarm', 'keep-warm failed');
+  assert.equal(tone(fork(90, 160_000), 'fork', 'f'), 'alarm', 'expired and at the threshold: alarm wins');
+  assert.equal(tone(fork(5, 160_000), 'fork', 'f'), 'warning', 'the hand-off warning');
+  assert.equal(tone(base({ health: health('likely-dropped') }), 'base', 'b'), 'warning', 'a likely dropped base');
+  assert.equal(tone(fork(5), 'fork', 'f'), null, 'a fresh fork');
+
+  assert.deepEqual(mod.bandProps('alarm'), { color: 'red' });
+  assert.deepEqual(mod.bandProps('warning'), { color: 'yellow' });
+  assert.deepEqual(mod.bandProps(null), { dimColor: true });
 });

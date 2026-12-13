@@ -3,7 +3,7 @@ id: feature.claude-desktop-base.acceptance_criteria
 type: acceptance_criteria
 feature: claude-desktop-base
 status: in_review
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # Claude Desktop Base Plugin — Acceptance Criteria (BDD)
@@ -83,6 +83,7 @@ last_updated: 2026-12-12
 | `AC-65` | `FR-05`, `FR-06` | Edge Case | A base with no packet shows the warning | `Draft` |
 | `AC-66` | `FR-05` | Edge Case | The warning uses the last request, not the session's totals | `Draft` |
 | `AC-67` | `FR-05` | Happy Path | The `Stop` hook keeps the size fields, and older records count as unknown | `Draft` |
+| `AC-68` | `FR-05.7` | Edge Case | The band draws red for an expired or broken cache and yellow for advice | `Passed` (automated, `test/desktop-status-band.test.ts`) |
 
 ---
 
@@ -309,7 +310,7 @@ last_updated: 2026-12-12
 #### Scenario AC-18: The band in a fork past the likely-warm time warns and shows no pings
 - **GIVEN:** the plugin's status band is on in a fork whose own last request, recorded by the `Stop` hook, was 90 minutes ago
 - **WHEN:** the band is drawn
-- **THEN:** it starts with the warning mark, draws in the warning color, says the cache likely expired at the clock time one lifetime after that request and that the next message writes it again, shows the fork's first read with no session totals, and shows no pings or keep-warm
+- **THEN:** it starts with the warning mark, draws in the alarm color (red), says the cache likely expired at the clock time one lifetime after that request and that the next message writes it again, shows the fork's first read with no session totals, and shows no pings or keep-warm
 
 #### Scenario AC-42: The band without readable records draws nothing
 - **GIVEN:** the plugin's status band is on in a base, and reading this tool's records is refused
@@ -446,3 +447,8 @@ last_updated: 2026-12-12
 - **GIVEN:** a base recorded in a new session whose skill turn ended at 70,000 tokens, a fork of it, and a base recorded before these fields existed
 - **WHEN:** a turn ends in the new base and in the fork and the plugin's `Stop` hook runs
 - **THEN:** the records keep the transcript path, the first request's cache read, input, write and model, the last request's time and size, and for the base its skill-turn size of 70,000 and that the skill turn was the first; for the older base these fields are shown as unknown until its next turn
+
+#### Scenario AC-68: The band draws red for an expired or broken cache and yellow for advice
+- **GIVEN:** the plugin's status band is on
+- **WHEN:** the band draws in each of these sessions
+- **THEN:** a fork past its likely-warm time, a base marked broken, a fork whose base is marked broken, a base whose keep-warm stopped with an error, and an expired fork that is also at the hand-off threshold draw in the alarm color (red); a fork at the hand-off threshold and a base marked likely dropped draw in the warning color (yellow); a fresh fork draws dim

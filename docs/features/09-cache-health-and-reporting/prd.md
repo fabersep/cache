@@ -3,7 +3,7 @@ id: feature.cache-health-and-reporting.prd
 type: prd
 feature: cache-health-and-reporting
 status: approved
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # Cache Health and Failure Reporting — Product Requirements Document (PRD)
@@ -81,7 +81,7 @@ last_updated: 2026-12-12
 ### FR-05: Warning where the developer looks
 1. **Terminal:** a `run` or `open` that finds or sets a state other than ok prints one warning line on standard error after its own output: the state, the cause, what to do, and `Report it: faber-cache report`. Standard output and the JSON output of `run` keep their shape; the state is added as a field in the JSON output and the record.
 2. **`status`:** each entry shows its health state and cause; when any entry is not ok, the output ends with the report line.
-3. **Desktop status band:** a base that is not ok shows the state and cause in place of its "likely warm until", in a warning style, with the report line. A fork keeps its own likely-warm time (its own cache) and adds a short mark that its base is not ok. When several warnings apply, the band shows them in this order, each once: health state, likely expired (feature 06 `FR-05.2`), context size (feature 06 `FR-05.6`).
+3. **Desktop status band:** a base that is not ok shows the state and cause in place of its "likely warm until", in the alarm color (red) when broken and the warning color (yellow) otherwise (feature 06 `FR-05.7`), with the report line. A fork keeps its own likely-warm time (its own cache) and adds a short mark that its base is not ok. When several warnings apply, the band shows them in this order, each once: health state, likely expired (feature 06 `FR-05.2`), context size (feature 06 `FR-05.6`).
 4. **Unhandled errors:** any command, hook or watcher of this tool that fails with an unexpected error prints one line saying what failed, the error's short message, and the report line, and writes the full error with its stack to the cache home's error log. A hook's failure never blocks the developer's prompt.
 5. No warning is written into the model's context (`NG-02`).
 
@@ -160,3 +160,5 @@ flowchart TD
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gpt-6.2-sol | budget | private |
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
 | 2026-12-12 | approval | whole spec | — | — | approved by the owner, with the recommended answers to `OQ-01` and `OQ-02` | private |
+| 2026-12-13 | waiver | FR-05.3 (band color by state, feature 06 `FR-05.7`) | — | — | owner: asked for in a session; no review round needed; approval after the owner's look at the PR | private |
+| 2026-12-13 | approval | FR-05.3 (band color by state, feature 06 `FR-05.7`) | — | — | approved by the owner with feature 06 `FR-05.7` | private |
