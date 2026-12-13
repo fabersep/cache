@@ -19,6 +19,14 @@ import { Env, setup } from './helpers.js';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
+
+// The fixtures place events up to a few hours before now and read them back with `--today`. Run in a
+// time zone where it is about noon, so local midnight is never inside a fixture's span; the CLI
+// children inherit `process.env`, so they use the same zone. `Etc/GMT-N` is UTC+N.
+{
+  const shift = ((12 - new Date().getUTCHours() + 12) % 24) - 12;
+  process.env.TZ = shift === 0 ? 'Etc/UTC' : `Etc/GMT${shift > 0 ? '-' : '+'}${Math.abs(shift)}`;
+}
 const FALLBACK_MODEL = 'test-model-x';
 const OPUS = 'claude-opus-5-5';
 
