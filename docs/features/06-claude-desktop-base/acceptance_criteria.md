@@ -309,7 +309,7 @@ last_updated: 2026-12-12
 #### Scenario AC-18: The band in a fork past the likely-warm time warns and shows no pings
 - **GIVEN:** the plugin's status band is on in a fork whose own last request, recorded by the `Stop` hook, was 90 minutes ago
 - **WHEN:** the band is drawn
-- **THEN:** it starts with the warning mark, draws in the warning color, says the cache likely expired at the clock time one lifetime after that request and that the next message writes it again, shows the fork's first read and totals, and shows no pings or keep-warm
+- **THEN:** it starts with the warning mark, draws in the warning color, says the cache likely expired at the clock time one lifetime after that request and that the next message writes it again, shows the fork's first read with no session totals, and shows no pings or keep-warm
 
 #### Scenario AC-42: The band without readable records draws nothing
 - **GIVEN:** the plugin's status band is on in a base, and reading this tool's records is refused

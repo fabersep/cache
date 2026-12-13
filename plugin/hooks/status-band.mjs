@@ -14,6 +14,8 @@ export const DEFAULT_LIFETIME_MS = 60 * 60_000;
 export const DEFAULT_RECORDS_PATH = '~/.faber/cache/desktop-bases.json';
 /** Hand-off warning threshold (feature 06 FR-05.6, feature 08 FR-05.1); `handoffWarnAt` in desktop-plugin.json. */
 export const DEFAULT_HANDOFF_WARN_AT = 150_000;
+/** At most this many sessions keep their observed usage in memory (FR-05.4); the oldest is dropped first. */
+export const MAX_LIVE_SESSIONS = 32;
 export const FORK_HANDOFF_WARNING = 'same task: /faber-handoff, then fork the base; new task: fork the base';
 export const NO_PACKET_HANDOFF_WARNING =
   "same task: /faber-handoff, then fork the project's morning base; new task: fork the morning base";
@@ -361,6 +363,8 @@ export const register = (on, options = {}) => {
   let observedRequestAt = null;
   /** Per session: the first and last main request this mod observed, kept in memory only. */
   const live = {};
+  /** Sessions in `live`, oldest first, so the map stays small in a long-running host. */
+  const liveOrder = [];
 
   // FR-05.2 / AC-45: redraw the band once a minute so the warning shows once the end time passes.
   on('session.start', async ($, e, next) => {
@@ -387,18 +391,18 @@ export const register = (on, options = {}) => {
   // Only the main conversation's requests count: a subagent's request is not this session's context.
   on('turn.step', async function* ($, e, next) {
     const result = yield* next(e);
-    const u = e?.agentId === undefined ? extractSessionUsage(result) : null;
+    const u = e?.agentId ? null : extractSessionUsage(result);
     if (u) {
       const at = typeof options.now === 'function' ? options.now() : Date.now();
       observedRequestAt = at;
-      let sid = null;
-      try {
-        sid = (await $.session.id()) || null;
-      } catch {
-        sid = null;
-      }
+      const { sessionId: sid } = await sessionContext($, e);
       if (sid) {
-        const entry = live[sid] || (live[sid] = { first: null, last: null, lastAt: 0 });
+        if (!live[sid]) {
+          live[sid] = { first: null, last: null, lastAt: 0 };
+          liveOrder.push(sid);
+          while (liveOrder.length > MAX_LIVE_SESSIONS) delete live[liveOrder.shift()];
+        }
+        const entry = live[sid];
         if (!entry.first) entry.first = u;
         entry.last = u;
         entry.lastAt = at;

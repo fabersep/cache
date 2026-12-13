@@ -1,7 +1,7 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { Config, resolveProject } from './config.js';
+import { Config, gitMainCheckoutRoot, resolveProject } from './config.js';
 import { DesktopBaseRecord, DesktopBaseRegistry, displayModelName } from './desktop-base.js';
 import { buildPacket, PacketError, sha256 } from './packet.js';
 
@@ -51,22 +51,7 @@ export function handoffsRoot(home: string): string {
  * desktop app opens in another worktree of the same repository finds the hand-off; else the folder itself.
  */
 export function handoffProjectRoot(projectDir: string): string {
-  let dir = projectDir;
-  for (;;) {
-    const dotGit = path.join(dir, '.git');
-    try {
-      const st = fs.statSync(dotGit);
-      if (st.isDirectory()) return dir;
-      const m = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'));
-      const wt = m ? /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(path.resolve(dir, m[1])) : null;
-      return wt ? wt[1] : dir;
-    } catch {
-      // No .git here: look one folder up.
-    }
-    const up = path.dirname(dir);
-    if (up === dir) return projectDir;
-    dir = up;
-  }
+  return gitMainCheckoutRoot(projectDir);
 }
 
 /** A project's hand-off folder: its folder name and a hash of its resolved path (no path is written in it). */

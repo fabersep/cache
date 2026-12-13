@@ -2,12 +2,11 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import { desktopRuntimeVersion, Health } from './health.js';
 import * as path from 'node:path';
-import { Config, resolveProject } from './config.js';
+import { Config, gitMainCheckoutRoot, resolveProject } from './config.js';
 import { withLockSync } from './lock.js';
 import { buildPacket, Packet, PacketError, PacketFile, sha256 } from './packet.js';
 import { modelRatios } from './prices.js';
 import { appendDesktopRecord, recordPacketRender } from './records.js';
-import { handoffProjectRoot } from './handoff.js';
 
 /** Maximum bytes per desktop packet chunk file so every file fits one Read call (feature 06 FR-02.1, R-01). */
 export const MAX_DESKTOP_CHUNK_BYTES = 24_000;
@@ -418,7 +417,7 @@ export function desktopBaseTitle(projectDir: string, model: string, nowMs: numbe
   const d = new Date(nowMs);
   const two = (n: number): string => String(n).padStart(2, '0');
   const when = `${two(d.getDate())}.${two(d.getMonth() + 1)} ${two(d.getHours())}:${two(d.getMinutes())}`;
-  const project = path.basename(handoffProjectRoot(path.resolve(projectDir)));
+  const project = path.basename(gitMainCheckoutRoot(path.resolve(projectDir)));
   return `Base \u00b7 ${displayModelName(model)} \u00b7 ${when} \u00b7 ${project}`;
 }
 
