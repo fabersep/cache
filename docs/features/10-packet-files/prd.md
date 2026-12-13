@@ -64,7 +64,7 @@ On top of that, a file counts as "loaded by the app" (and is left out of the des
 
 ### FR-02: Add a file
 1. `faber-cache packet add <file> [<file> ...]` adds each file to the end of the project's packet list, in the order given. The first edit of a project with no list starts from the default list (the same files `faber-cache init` would save).
-2. Each file must exist, be a file (not a folder) and be inside the project folder; the path is stored relative to it.
+2. Each file must exist, be a file (not a folder) and be inside the project folder after symbolic links are resolved (a link that points outside the project is refused); the path is stored relative to it.
 3. A file already in the list is not added again; the command says so.
 4. A file the app already loads at session start (`FR-05`) is not added; the command says that it is already in every session and why.
 5. The whole new packet passes the same checks as a run before anything is written: size limit, secret scan, machine-path scan. If any check fails, the list is not changed and the command prints the findings.
@@ -79,17 +79,17 @@ On top of that, a file counts as "loaded by the app" (and is left out of the des
 ### FR-04: One list per project across worktrees
 1. The project's packet list is stored under the main checkout of the git repository, so every worktree of it reads and writes the same list (the same rule hand-off files use, feature 08 `FR-01`).
 2. A project that is not a git checkout keeps its list under its own folder.
-3. A list saved before this feature under a worktree's own folder is still read for that worktree, until the list of the main checkout is edited; `packet` says which list it shows.
+3. A list saved before this feature under a worktree's own folder is still read for that worktree, until the list of the main checkout is edited; `packet` says which list it shows. The first `add` or `remove` in that worktree starts the main checkout's list from that older list, not from the defaults, so no file is lost.
 4. Relative paths in the list are read against the folder the command or session runs in, so a worktree gets its own copy of each file, not the main checkout's.
 
 ### FR-05: "Loaded by the app" means loaded at session start
 1. A file counts as loaded by the app when Claude Code loads it into a session at start: the user's own `CLAUDE.md`, the `CLAUDE.md` and `CLAUDE.local.md` of the project folder and of the folders above it, and every file these import (the same import rules as now). The memory index counts when it is reached that way (`R-01`).
 2. A file with an entry-file name in a subfolder of the project is not loaded at start, so it is an ordinary packet file.
 3. An `AGENTS.md` counts as loaded by the app only when an entry file imports it: Claude Code does not load it by itself (`R-01`). In a project whose `CLAUDE.md` does not import it, it is an ordinary packet file.
-4. The same rule decides what the terminal route excludes from automatic loading (feature 05 `FR-01.2`), so both routes agree on one list.
+4. The same rule decides what the terminal route excludes from automatic loading (feature 05 `FR-02.2`), so both routes agree on one list.
 
 ### FR-06: Desktop base note on untracked content
-1. The base skill (feature 06 `FR-01`) checks whether the session already held work before the skill was run: files read, or earlier messages beyond opening the session.
+1. The base skill (feature 06 `FR-02`) checks whether the session already held work before the skill was run: files read, or earlier messages beyond opening the session.
 2. If it did, the skill's report adds one line: that content is in this base and its forks only; it is not in the packet, a change to it does not mark the base as stale, and the saving does not count it; to make a file part of every base, run `faber-cache packet add <file>`.
 3. The base is recorded the same way either way.
 

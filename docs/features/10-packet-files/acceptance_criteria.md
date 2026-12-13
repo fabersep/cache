@@ -86,7 +86,7 @@ last_updated: 2026-12-12
 
 #### Scenario AC-06: A missing file, a folder or a file outside the project is refused
 - **GIVEN:** a project
-- **WHEN:** the developer adds a path that does not exist, a folder, or a file in a folder above the project
+- **WHEN:** the developer adds a path that does not exist, a folder, a file in a folder above the project, or a symbolic link inside the project that points outside it
 - **THEN:** each is refused with its reason, the command exits with a non-zero code, and the saved list is unchanged
 
 #### Scenario AC-07: A file already listed is not added twice
@@ -152,6 +152,8 @@ last_updated: 2026-12-12
 - **GIVEN:** a list saved for a worktree's own folder before this feature, and no list for the main checkout
 - **WHEN:** the developer runs `faber-cache packet` in that worktree
 - **THEN:** the older list is shown, with a line naming which list it is
+- **AND WHEN:** the developer adds a file in that worktree
+- **THEN:** the main checkout's list is saved as the older list plus the new file
 
 ### Group E: Loaded by the app
 
