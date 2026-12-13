@@ -161,3 +161,4 @@ flowchart TD
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
 | 2026-12-12 | approval | whole spec | — | — | approved by the owner, with the recommended answers to `OQ-01` and `OQ-02` | private |
 | 2026-12-13 | waiver | FR-05.3 (band color by state, feature 06 `FR-05.7`) | — | — | owner: asked for in a session; no review round needed; approval after the owner's look at the PR | private |
+| 2026-12-13 | approval | FR-05.3 (band color by state, feature 06 `FR-05.7`) | — | — | approved by the owner with feature 06 `FR-05.7` | private |
