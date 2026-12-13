@@ -664,6 +664,30 @@ test('07 AC-37: an unknown fork or base opening cost in the start saving', () =>
   assert.match(r.stdout, /1 fork of a base whose opening cost is unknown: left out of the start saving/);
 });
 
+test('07 AC-36: a base refreshed in the same session counts only its own opening', () => {
+  const e = setup();
+  const now = Date.now();
+  const t0 = now - 50 * MIN;
+  const file = sessionFile(e, 'b36r', [
+    reqLine('b36r', 'o1', t0 + 1_000, { write: 50_000 }),
+    reqLine('b36r', 'p1', t0 + 30 * MIN + 1_000, { read: 70_000 }),
+    reqLine('b36r', 'o2', t0 + 40 * MIN + 1_000, { write: 10_000 }),
+  ]);
+  const first = base(e, { session: 'b36r', at: t0, model: OPUS, transcriptPath: file });
+  desktopEvent(e, first, 'b36r', 'base-turn-end', t0 + 2_000, OPUS);
+  desktopEvent(e, first, 'b36r', 'ping', t0 + 30 * MIN, OPUS);
+  desktopEvent(e, first, 'b36r', 'base-turn-end', t0 + 30 * MIN + 2_000, OPUS);
+  // The skill runs again in the same session: a new base ID on the same session.
+  const second = base(e, { session: 'b36r', at: t0 + 40 * MIN, model: OPUS, transcriptPath: file });
+  assert.notEqual(second, first);
+  desktopEvent(e, second, 'b36r', 'base-turn-end', t0 + 40 * MIN + 2_000, OPUS);
+  const s = computeSummary(e.home, resolvePeriod({ week: true }, now));
+  const st = s.projects[0].desktop!.start;
+  // First opening 100,000, the ping 3,500, the second opening only its own request (20,000).
+  assert.equal(st.withBase, 100_000 + 70_000 * 0.05 + 20_000);
+  assert.equal(st.basesUnknown, 0);
+});
+
 test('07 AC-38: the floor is shown under the start saving', () => {
   const e = setup();
   startDay(e);

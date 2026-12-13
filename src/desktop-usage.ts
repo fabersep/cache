@@ -354,14 +354,20 @@ export function computeDesktopRoutes(home: string, period: DesktopPeriod, cache:
   /**
    * A base's own requests up to the end of the turn the skill ran (FR-04.7): the first turn end of
    * the base after it was recorded, when no ping or stop came between (that turn end would close a
-   * wake, not the skill's turn). Null when the session file or that turn end cannot be found.
+   * wake, not the skill's turn). The turn starts after the session's last recorded turn end or wake
+   * before the base was recorded, so a base refreshed in the same session (a new base ID on the same
+   * session) does not count the earlier base's opening, pings or work again. Null when the session
+   * file or that turn end cannot be found.
    */
   const openingCost = (id: string, session: string | null, b: DesktopBaseRecord | null, recordedAt: string | null, model: string): number | null => {
     if (!session || !recordedAt) return null;
     const end = turnEnds.find((t) => t.baseId === id && t.at >= recordedAt);
     if (!end || wakes.some((w) => w.baseId === id && w.at >= recordedAt && w.at <= end.at)) return null;
+    const start = [...turnEnds, ...wakes]
+      .filter((t) => t.session === session && t.at < recordedAt)
+      .reduce<string | null>((m, t) => (m === null || t.at > m ? t.at : m), null);
     const reqs = cache.requests(session, sessionSizeFields(ownUsage(b, session)).transcriptPath);
-    const mine = reqs?.filter((q) => q.at !== null && q.at <= end.at) ?? [];
+    const mine = reqs?.filter((q) => q.at !== null && (start === null || q.at > start) && q.at <= end.at) ?? [];
     if (!mine.length) return null;
     const w = modelRatios(model);
     return mine.reduce((n, q) => n + requestEquivalents(q, w), 0);
