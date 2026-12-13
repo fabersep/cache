@@ -2,6 +2,15 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.0](https://github.com/fabersep/cache/compare/v0.6.0...v0.7.0) (2026-12-13)
+
+
+### Features
+
+* desktop start saving against fresh sessions and card format 2 (feature 07) ([#45](https://github.com/fabersep/cache/issues/45)) ([4f1508f](https://github.com/fabersep/cache/commit/4f1508fbcd835f33552ae24e36d91d463362529d))
+* live desktop band, clearer base title and fork titles (feature 06) ([#46](https://github.com/fabersep/cache/issues/46)) ([6b30642](https://github.com/fabersep/cache/commit/6b30642793319568551aab5a4b66be8b5cc435ed))
+* status band draws red for an expired or broken cache, yellow for advice ([#48](https://github.com/fabersep/cache/issues/48)) ([a010b40](https://github.com/fabersep/cache/commit/a010b4032113f824b6ffcc3eda2312de369b9712))
+
 ## [0.6.0](https://github.com/fabersep/cache/compare/v0.5.0...v0.6.0) (2026-12-12)
 
 
