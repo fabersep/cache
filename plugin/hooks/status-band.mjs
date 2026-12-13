@@ -153,7 +153,24 @@ function keepWarmPart(kw) {
  * The end time is a clock time, not minutes left, so it stays right between redraws; past it the
  * band starts with a warning mark. It never claims a confirmed warm cache (`~` marks the estimate).
  */
-export function formatStatusBand({
+export function formatStatusBand(opts) {
+  return statusBand(opts).text;
+}
+
+/** FR-05.7: the band's draw props for a tone: red for `alarm`, yellow for `warning`, else dim. */
+export function bandProps(tone) {
+  if (tone === 'alarm') return { color: 'red' };
+  if (tone === 'warning') return { color: 'yellow' };
+  return { dimColor: true };
+}
+
+/**
+ * The band's text and its tone (FR-05.7). `alarm`: the next message pays for the cache again or the
+ * cache is known broken (likely expired, a `broken` health state on the base or a fork's base, keep-warm
+ * failed). `warning`: advice and signals that are not yet a loss (the hand-off warning, any other health
+ * part). `null`: nothing needs attention. The alarm wins when both apply.
+ */
+export function statusBand({
   base,
   kind = 'base',
   parent = null,
@@ -164,7 +181,7 @@ export function formatStatusBand({
   lifetimeMs = DEFAULT_LIFETIME_MS,
   handoffWarnAt = DEFAULT_HANDOFF_WARN_AT,
 }) {
-  if (recordsUnreadable || !base) return '';
+  if (recordsUnreadable || !base) return { text: '', tone: null };
   const usage = (sessionId && base.sessionUsage && base.sessionUsage[sessionId]) || null;
   const lastObservedMs =
     typeof sessionLastRequestAt === 'number' ? sessionLastRequestAt : tsOrZero(sessionLastRequestAt);
@@ -197,6 +214,7 @@ export function formatStatusBand({
         : `warm until ~${localHHMM(warmUntilMs)}`;
   const keepWarmFailed = kind === 'base' && (base.keepWarm || {}).state === 'error';
   const needsReport = Boolean(health) || keepWarmFailed;
+  const ctxPart = contextPart({ usage, kind, base, warnAt: handoffWarnAt });
 
   const totals = usage
     ? `this session: ${formatTokens(usage.read)} read, ${formatTokens(usage.write)} written, ${formatTokens(usage.input)} uncached`
@@ -219,7 +237,6 @@ export function formatStatusBand({
     const forks = Array.isArray(base.forkSessionIds) ? base.forkSessionIds.length : 0;
     parts.push(`${forks} fork${forks === 1 ? '' : 's'}`);
     if (totals) parts.push(totals);
-    const ctxPart = contextPart({ usage, kind, base, warnAt: handoffWarnAt });
     if (ctxPart) parts.push(ctxPart);
   } else {
     parts.push('fork');
@@ -235,11 +252,14 @@ export function formatStatusBand({
     );
     if (totals) parts.push(totals);
     if (timePart) parts.push(timePart);
-    const ctxPart = contextPart({ usage, kind, base, warnAt: handoffWarnAt });
     if (ctxPart) parts.push(ctxPart);
   }
   if (needsReport) parts.push(REPORT_LINE);
-  return `${expired || needsReport ? `${WARN_MARK} ` : ''}faber-cache ${parts.join(' \u00b7 ')}`;
+  const text = `${expired || needsReport ? `${WARN_MARK} ` : ''}faber-cache ${parts.join(' \u00b7 ')}`;
+  const broken = Boolean(base.health && base.health.state === 'broken');
+  const handoffWarning = Boolean(ctxPart && ctxPart.includes('/faber-handoff'));
+  const tone = expired || broken || keepWarmFailed ? 'alarm' : needsReport || handoffWarning ? 'warning' : null;
+  return { text, tone };
 }
 
 /**
@@ -299,6 +319,11 @@ async function sessionContext($, e) {
 
 /** Read desktop-bases.json through the mod host's `$.fs.read` and format the AbovePrompt band. */
 export async function renderStatusBand($, e, options = {}) {
+  return (await renderStatusBandView($, e, options)).text;
+}
+
+/** As `renderStatusBand`, with the band's tone (FR-05.7). */
+export async function renderStatusBandView($, e, options = {}) {
   const recordsPath = await resolveRecordsPath($, options);
   const nowMs = typeof options.now === 'function' ? options.now() : Date.now();
   const lifetimeMs = options.lifetimeMs || DEFAULT_LIFETIME_MS;
@@ -319,7 +344,7 @@ export async function renderStatusBand($, e, options = {}) {
   const match = recordsUnreadable ? null : findMatchingBase(bases, ctx);
   const handoffWarnAt = match ? (options.handoffWarnAt ?? (await readHandoffWarnAt($, recordsPath))) : DEFAULT_HANDOFF_WARN_AT;
 
-  return formatStatusBand({
+  return statusBand({
     base: match?.base ?? null,
     kind: match?.kind ?? 'base',
     parent: match?.parent ?? null,
@@ -334,7 +359,7 @@ export async function renderStatusBand($, e, options = {}) {
 
 /**
  * Claude Code mod entry point (FR-05).
- * Display-only: observes each model response's usage (`turn.step`) and draws one dim line in the
+ * Display-only: observes each model response's usage (`turn.step`) and draws one line (dim, or colored by FR-05.7) in the
  * `AbovePrompt` band; it changes no prompt, tool, response or context.
  */
 export const register = (on, options = {}) => {
@@ -348,15 +373,14 @@ export const register = (on, options = {}) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e?.props?.hasSurvey) return next(e);
-    const text = await renderStatusBand($, e, {
+    const { text, tone } = await renderStatusBandView($, e, {
       ...options,
       lastRequestAt: observedRequestAt,
     });
     if (!text) return next(e);
     const { Text } = $.ui.resolve(e);
-    // FR-05.2: a likely expired cache, and FR-05.6: the hand-off warning, draw in the warning color instead of dim.
-    const props = text.startsWith(WARN_MARK) || text.includes('/faber-handoff') ? { color: 'yellow' } : { dimColor: true };
-    return globalThis.h(Text, props, text);
+    // FR-05.7: an expired or broken cache draws red, advice (hand-off, other health signals) yellow, else dim.
+    return globalThis.h(Text, bandProps(tone), text);
   });
 
   // Observe-only: the response of each model request carries its usage. `turn.step` streams, so the
