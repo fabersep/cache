@@ -141,9 +141,9 @@ claude plugin marketplace update fabersep-cache
 claude plugin update faber-cache-desktop@fabersep-cache
 ```
 
-Then restart the Claude desktop app (and any open terminal sessions), and start a new base with `/faber-cache-base`. `faber-cache --version` shows the CLI version; the plugin carries the same version number from 0.7.1 on. Your records, config and stats in `~/.faber/cache` stay as they are.
+Then restart the Claude desktop app (and any open terminal sessions), and start a new base with `/faber-cache-base`. The plugin carries the same version number as the CLI (`faber-cache --version`). Your records, config and stats in `~/.faber/cache` stay as they are.
 
-If the plugin still behaves like an older release (for example, the status band of a fork shows `start: not recorded yet` until its first turn ends), reinstall it:
+If the plugin still behaves like an older release after the update, reinstall it:
 
 ```bash
 claude plugin uninstall faber-cache-desktop@fabersep-cache
