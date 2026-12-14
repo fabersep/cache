@@ -129,7 +129,7 @@ Every request sends the whole conversation again, so a session gets dearer as it
 
 - **One or two sessions a day** with keep-warm on all day.
 - **A tiny project context:** a few hundred tokens leave little to save.
-- **Antigravity (`agy`):** runs work but save nothing; it cannot fork a session. Codex is planned.
+- **Antigravity (`agy`):** not supported for cache savings — forked sessions start cold ([details](docs/research/2026-12-14-antigravity-fork-cache.md)). Codex is planned.
 
 ## Updating
 
@@ -160,6 +160,10 @@ claude plugin install faber-cache-desktop@fabersep-cache
 - **[How it is built](docs/architecture.md)**, **[product and specs](docs/master-prd.md)**, **[measurements](docs/research/README.md)**, **[changelog](CHANGELOG.md)**.
 
 Free and open source, runs on your computer. Part of [FaberSEP](https://github.com/fabersep).
+
+## Antigravity
+
+FaberSEP Cache does not support Antigravity (CLI or desktop app) for cache savings. Although Antigravity can fork a conversation, a forked session starts cold (`0%` cache read on its first request) and re-processes the entire inherited context from scratch, so branching a warm base into multiple tasks does not save tokens. See [the Antigravity fork cache measurement](docs/research/2026-12-14-antigravity-fork-cache.md) for the test details and numbers.
 
 ## License
 
