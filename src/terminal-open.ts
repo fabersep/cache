@@ -17,6 +17,7 @@ import {
   buildTerminalBase,
   claudeSessionExists,
   decideOpen,
+  effortMaySplitCache,
   forkArgs,
   KeepWarmChoice,
   openLine,
@@ -34,7 +35,20 @@ import {
   TerminalPrepared,
   TerminalStore,
   NEW_BASE_PLACEHOLDER,
+  validateForkArgs,
 } from './terminal-base.js';
+import {
+  FORK_ID_ENV,
+  LiveCheckFn,
+  isLiveForkAlive,
+  newForkId,
+  processStartTime,
+  readLiveFork,
+  removeLiveFork,
+  sweepDeadLiveForks,
+  updateLiveFork,
+  writeLiveFork,
+} from './terminal-live.js';
 import { terminalLockFile } from './terminal-watcher.js';
 import { developerExportsTelemetry, startTelemetryReceiver, TelemetryReceiver } from './telemetry.js';
 
@@ -44,6 +58,10 @@ export interface OpenTerminalRequest {
   profile?: string;
   route?: string;
   engine?: string;
+  /** Optional reasoning effort passed to the fork session only (FR-01.4). */
+  effort?: string;
+  /** Extra Claude Code arguments passed after `--` to the fork session only (FR-01.4). */
+  extraArgs?: string[];
   /** The MCP path: the read-only profile on the build and the fork (FR-01.10). */
   forceReadOnly?: boolean;
 }
@@ -68,6 +86,10 @@ export interface OpenTerminalDeps {
   /** Start the interactive fork; resolves with its exit code. */
   launch: (bin: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) => Promise<number>;
   platform: NodeJS.Platform;
+  /** Environment snapshot for split-cache detection and child env; defaults to `process.env`. */
+  env?: NodeJS.ProcessEnv;
+  /** Process liveness check for sweeping dead live fork entries; injectable for tests. */
+  checkAlive?: LiveCheckFn;
 }
 
 export function defaultOpenDeps(base: Pick<OpenTerminalDeps, 'home' | 'config' | 'now' | 'runner'> & Partial<OpenTerminalDeps>): OpenTerminalDeps {
@@ -141,9 +163,18 @@ function packetFileFor(home: string, packet: Packet): string {
   return file;
 }
 
+export const PRINT_STATUSLINE_NOTE =
+  'note: printed commands run without the live fork tracker, so the status band falls back to base-only before the first message';
+
 /** The commands an `open` would run: the build when one is needed, then the fork (FR-01.9, FR-01.10). */
-export function openCommands(home: string, config: Config, req: OpenTerminalRequest, nowMs: number): { commands: string[]; prepared: TerminalPrepared; decision: OpenDecision } {
+export function openCommands(
+  home: string,
+  config: Config,
+  req: OpenTerminalRequest,
+  nowMs: number,
+): { commands: string[]; prepared: TerminalPrepared; decision: OpenDecision; warnings: string[]; note: string } {
   refuseOpenRoute(req.route, req.engine);
+  const { warnings } = validateForkArgs(req.extraArgs ?? []);
   // Feature 08 FR-01.4: old hand-off files go inside commands that already run.
   cleanupHandoffs(home, nowMs);
   const t = prepareTerminal(config, req);
@@ -162,8 +193,8 @@ export function openCommands(home: string, config: Config, req: OpenTerminalRequ
     const build = ['-p', '--output-format', 'stream-json', '--verbose', ...shared];
     commands.push(`${cd}echo ${shellQuote(TERMINAL_BUILD_MESSAGE)} | ${[bin, ...build].map(shellQuote).join(' ')}`);
   }
-  commands.push(`${cd}${[bin, ...forkArgs(shared, session)].map(shellQuote).join(' ')}`);
-  return { commands, prepared: t, decision: d };
+  commands.push(`${cd}${[bin, ...forkArgs(shared, session, { effort: req.effort, extraArgs: req.extraArgs })].map(shellQuote).join(' ')}`);
+  return { commands, prepared: t, decision: d, warnings, note: PRINT_STATUSLINE_NOTE };
 }
 
 type Answer = 'rebuild' | 'keep' | 'cancel';
@@ -191,10 +222,20 @@ export interface OpenTerminalResult {
 /** `faber-cache open` (feature 11). */
 export async function openTerminal(req: OpenTerminalRequest, opts: OpenTerminalOptions, deps: OpenTerminalDeps): Promise<OpenTerminalResult> {
   refuseOpenRoute(req.route, req.engine);
-  // Feature 08 FR-01.4: old hand-off files go inside commands that already run.
+  const { warnings } = validateForkArgs(req.extraArgs ?? []);
+  // Feature 08 FR-01.4 & feature 11 FR-01.8: clean up stale handoffs and dead live fork entries.
   cleanupHandoffs(deps.home, deps.now());
+  sweepDeadLiveForks(deps.home, deps.checkAlive ?? isLiveForkAlive);
   const choice: KeepWarmChoice = parseKeepWarm(opts.keepWarm, deps.now());
   const t = prepareTerminal(deps.config, req);
+  const hostEnv = deps.env ?? process.env;
+  const effortSplit = Boolean(req.effort) && effortMaySplitCache(t.model, hostEnv);
+  for (const w of warnings) deps.say(w);
+  if (effortSplit) {
+    deps.say(
+      `warning: --effort ${req.effort} may split the prompt cache on this model/provider; this fork will not refresh or health-check the shared base`,
+    );
+  }
   const store = new TerminalStore(deps.home);
   const bases = store.load().bases;
   const d = decideOpen(deps.config, bases, t, deps.now());
@@ -221,6 +262,8 @@ export async function openTerminal(req: OpenTerminalRequest, opts: OpenTerminalO
   let receiver: TelemetryReceiver | null = null;
   let base: TerminalBase;
   const launchAt = deps.now();
+  const forkId = newForkId();
+  let liveWritten = false;
   try {
     if (keep) {
       base = keep;
@@ -302,17 +345,52 @@ export async function openTerminal(req: OpenTerminalRequest, opts: OpenTerminalO
     const forked = base;
     if (!developerExportsTelemetry(t.projectDir)) {
       try {
-        receiver = await startTelemetryReceiver(deps.now, (usage: Usage, _session, index) => {
-          if (index === 1) recordForkFirstRequest(deps.home, forked.session, usage, deps.now());
+        receiver = await startTelemetryReceiver(deps.now, (usage: Usage, sessionId, index) => {
+          const atMs = deps.now();
+          updateLiveFork(deps.home, forkId, (live) => {
+            if (sessionId && !live.sessionId) live.sessionId = sessionId;
+            if (index === 1 && !live.first) {
+              live.first = usage;
+              live.firstSource = 'telemetry';
+            }
+            live.lastRequestAt = new Date(atMs).toISOString();
+          });
+          // FR-02.1 / FR-07.3: on split-cache setups, an explicit --effort fork never refreshes or health-checks the base.
+          if (index === 1 && !effortSplit) recordForkFirstRequest(deps.home, forked.session, usage, atMs);
         });
       } catch {
         receiver = null;
       }
     }
-    const env = receiver ? { ...process.env, ...receiver.env } : process.env;
+    // FR-07.2: always overwrite FABER_CACHE_FORK_ID so nested `open` never inherits a parent's live ID.
+    const env: NodeJS.ProcessEnv = { ...hostEnv, ...(receiver ? receiver.env : {}), [FORK_ID_ENV]: forkId };
     // A kept base of an older packet excludes its own packet's files, not the new packet's (FR-03.4).
     const packet = { ...t.packet, excludePaths: base.excludePaths ?? t.packet.excludePaths };
-    const args = forkArgs(sharedArgs({ ...t, packet, model: base.model, key: base.key }, base.packetFile), base.session);
+    const args = forkArgs(
+      sharedArgs({ ...t, packet, model: base.model, key: base.key }, base.packetFile),
+      base.session,
+      { effort: req.effort, extraArgs: req.extraArgs },
+    );
+    writeLiveFork(deps.home, {
+      forkId,
+      pid: process.pid,
+      pidStart: processStartTime(process.pid),
+      launchAt: new Date(launchAt).toISOString(),
+      project: t.projectDir,
+      profile: t.profileName,
+      engine: 'claude',
+      model: base.model,
+      key: base.key,
+      baseSession: base.session,
+      baseBuiltAt: base.builtAt,
+      ...(req.effort ? { effort: req.effort } : {}),
+      ...(effortSplit ? { effortSplit: true } : {}),
+      sessionId: null,
+      first: null,
+      firstSource: null,
+      lastRequestAt: null,
+    });
+    liveWritten = true;
     store.updateBase(base.session, (b) => {
       b.forks += 1;
     });
@@ -321,22 +399,30 @@ export async function openTerminal(req: OpenTerminalRequest, opts: OpenTerminalO
     // The lock is released once the fork has started, not when it ends (FR-01.5).
     if (held) unlock(lockFile);
   }
-  const code = await launched;
-  const snap = receiver ? receiver.snapshot() : null;
-  if (receiver) await receiver.close();
-  terminalRecord(
-    deps.home,
-    { ...t, packetHash: base.packetHash, key: base.key },
-    {
-      at: new Date(launchAt).toISOString(),
-      kind: 'open',
-      fromSession: base.session,
-      session: snap?.sessionId ?? null,
-      first: snap?.first ?? null,
-      total: snap?.total ?? null,
-      outcome: code === 0 ? 'ok' : 'error',
-    },
-    launchAt,
-  );
+  let code = 1;
+  try {
+    code = await launched;
+  } finally {
+    const snap = receiver ? receiver.snapshot() : null;
+    if (receiver) await receiver.close();
+    const liveSnap = liveWritten ? readLiveFork(deps.home, forkId) : null;
+    // FR-01.8: every launched fork records as an open regardless of exit status (e.g. Ctrl-C); write record before unlinking live entry.
+    terminalRecord(
+      deps.home,
+      { ...t, packetHash: base.packetHash, key: base.key },
+      {
+        at: new Date(launchAt).toISOString(),
+        kind: 'open',
+        forkId,
+        fromSession: base.session,
+        session: snap?.sessionId ?? liveSnap?.sessionId ?? null,
+        first: snap?.first ?? liveSnap?.first ?? null,
+        total: snap?.total ?? null,
+        outcome: 'ok',
+      },
+      launchAt,
+    );
+    if (liveWritten) removeLiveFork(deps.home, forkId);
+  }
   return { code, base, prepared: t };
 }

@@ -2,8 +2,8 @@
 id: feature.usage-stats-card.acceptance_criteria
 type: acceptance_criteria
 feature: usage-stats-card
-status: in_review
-last_updated: 2026-12-12
+status: verified
+last_updated: 2026-12-14
 ---
 
 # Usage Stats and Share Card — Acceptance Criteria (BDD)
@@ -55,6 +55,10 @@ last_updated: 2026-12-12
 | `AC-37` | `FR-04.8` | Edge Case | Unknown fork or base opening cost in the start saving | `Passing` |
 | `AC-38` | `FR-04.9`, `FR-04.5` | Happy Path | The floor shown under the start saving | `Passing` |
 | `AC-39` | `FR-06.2`, `FR-07.2` | Happy Path | Card format 2 carries the start fields | `Passing` |
+| `AC-40` | `FR-01.2`, `FR-01.3`, `FR-01.5`, `FR-01.6` | Happy Path | Active terminal `open` forks appear in `stats` (plain, period, and `--json`) immediately and respect period filters | `Passing` |
+| `AC-41` | `FR-01.2` | Edge Case | A fork with both a live entry and a final record is counted once, and dead or PID-reused live entries with no record are dropped (drop clause depends on `OQ-06`) | `Passing` |
+| `AC-42` | `FR-01.2`, `FR-06.2` | Edge Case | Legacy `system-prompt` `open` records count in opens and first-request totals, and are excluded from paid cost | `Passing` |
+| `AC-43` | `FR-06.1` | Edge Case | `stats --card` excludes still-running `open` sessions (depends on `OQ-05`) | `Passing` |
 
 ---
 
@@ -274,3 +278,25 @@ last_updated: 2026-12-12
 - **GIVEN:** desktop activity within the last seven days
 - **WHEN:** the developer runs `faber-cache stats --card`
 - **THEN:** the JSON line has card format version 2 and holds the starts' cost with the base, as fresh sessions, and the start saving's share
+
+### Group G: Active and legacy terminal `open` sessions (FR-01.2, FR-06.1)
+
+#### Scenario AC-40: Active terminal `open` forks appear in `stats` immediately
+- **GIVEN:** one completed terminal `open` fork launched today and one still-running terminal `open` fork launched today (plus one launched yesterday)
+- **WHEN:** the developer runs `faber-cache stats --today` (and also `faber-cache stats --today --json` and plain `faber-cache stats`)
+- **THEN:** the total block and terminal-base row count both forks launched today with 1 active shown (and the JSON output includes the active-opens count), and `--today` excludes the fork launched yesterday
+
+#### Scenario AC-41: Deduplication on exit, dead live entries and PID reuse *(drop clause depends on `OQ-06`)*
+- **GIVEN:** a live fork entry whose fork identifier already appears in the closed records, a dead live entry whose process is gone and has no closed record, and a stale live entry whose PID is now reused by an unrelated process with a different start time
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** the closed fork is counted once (not twice) and both the dead entry and the PID-reused entry are dropped
+
+#### Scenario AC-42: Legacy `system-prompt` `open` records excluded from paid cost
+- **GIVEN:** a closed `system-prompt` `open` record with first-request cache read 30,000, cache write 5,000, and interactive session total 200,000 tokens
+- **WHEN:** the developer runs `faber-cache stats`
+- **THEN:** the `system-prompt` row counts the open, includes its 30,000 read and 5,000 write in first-request totals, and does not add its 200,000 session total to paid cost
+
+#### Scenario AC-43: Share card excludes still-running `open` sessions *(depends on `OQ-05`)*
+- **GIVEN:** one completed terminal `open` fork and one still-running terminal `open` fork in the last seven days
+- **WHEN:** the developer runs `faber-cache stats --card`
+- **THEN:** the share card counts only the completed session and excludes the still-running fork

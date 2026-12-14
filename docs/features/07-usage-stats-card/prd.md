@@ -2,8 +2,8 @@
 id: feature.usage-stats-card.prd
 type: prd
 feature: usage-stats-card
-status: in_review
-last_updated: 2026-12-12
+status: verified
+last_updated: 2026-12-14
 ---
 
 # Usage Stats and Share Card — Product Requirements Document (PRD)
@@ -23,6 +23,7 @@ last_updated: 2026-12-12
 | **Anonymous share card** (`faber-cache stats --card`) | `v0.6` | `P1 (Should Have)` | Developer who shares results; maintainer who publishes them | `Built` (2026-12-12) |
 | **Share card in the README** (how to make a card) | `v0.6` | `P2 (Nice to Have)` | Developer | `Built` (2026-12-12) |
 | **Start saving against fresh sessions** (the headline desktop saving, `FR-04.7` to `FR-04.10`; card format 2) | `v0.7` | `P0 (Must Have)` | Developer, maintainer | `Built` (2026-12-12) |
+| **Active and legacy terminal `open` sessions in `stats`** | `v0.9` | `P1 (Should Have)` | Developer in the terminal | `Built` (2026-12-14) |
 
 ---
 
@@ -59,12 +60,12 @@ last_updated: 2026-12-12
 1. `faber-cache stats --today` covers the current local calendar day; `faber-cache stats --week` covers the last seven local calendar days including today. The existing `--since YYYY-MM-DD` and `--project <dir>` keep working; `--today`, `--week` and `--since` exclude each other.
 2. The summary starts with one total block for the period across all projects and routes:
    - desktop: bases started, forks made, pings sent, forks whose usage is known, and the mean share of a fork's first request read from cache;
-   - terminal and runners: runs, runs that started from a base or packet, builds and warm-ups;
-   - cost: what the period paid and the saving, as input-token equivalents and as dollars at list price (`FR-05`): for the desktop route the start saving first (`FR-04.7`: what the starts cost with the base against fresh sessions, and the share saved), then the floor (`FR-04.2`); for the terminal route the saving of feature 01 `FR-09.6`.
-3. Under the total, one block per project in the same plain words as today's `stats` output; desktop activity appears as its own route in that project's block.
+   - terminal and runners: runs, runs that started from a base or packet, builds, warm-ups, and interactive `open` sessions (including currently active terminal `open` forks alongside completed ones with an active count shown when greater than zero, deduplicated by fork identifier so a closing fork is never counted twice, and filtered by launch time under `--today`, `--week` and `--since`; dead live entries with no final record are dropped, subject to `OQ-06`);
+   - cost: what the period paid and the saving, as input-token equivalents and as dollars at list price (`FR-05`): for the desktop route the start saving first (`FR-04.7`: what the starts cost with the base against fresh sessions, and the share saved), then the floor (`FR-04.2`); for the terminal route the saving of feature 01 `FR-09.6`. Interactive `open` session totals are excluded from paid cache overhead in every route (including legacy `system-prompt` `open` records, which are counted in `opens` and in first-request cache read and write totals).
+3. Under the total, one block per project in the same plain words as today's `stats` output; desktop activity appears as its own route in that project's block, and a terminal-base row shows its active open count when at least one fork is running.
 4. With no activity in the period, the command says so in one line and exits with status 0.
-5. `--json` prints the same summary as one JSON object (period, totals, per-project rows, unknown counts).
-6. `faber-cache stats` with no period flag keeps its current behavior and adds the desktop route to each project's block.
+5. `--json` prints the same summary as one JSON object (period, totals, per-project rows including an active-opens count, unknown counts).
+6. `faber-cache stats` with no period flag keeps its current behavior, adds the desktop route to each project's block, and includes currently active terminal `open` forks alongside completed records.
 
 ### FR-02: Desktop activity history
 1. These desktop events each append one line to the host-local records (the same monthly files as feature 01 `FR-09.1`): a base recorded (`faber-cache desktop-base`), a ping attempt, a fork's first prompt, a keep-warm stop (end time, fork stop, error), a base replaced, and a base turn end (written by the `Stop` hook at the end of each turn of a base, so a ping's wake has an end).
@@ -105,8 +106,8 @@ last_updated: 2026-12-12
 4. Terminal and runner rows keep dollars from the engine's own reported cost where feature 01 already has them; the total block uses list price for every route so the routes add up.
 
 ### FR-06: Anonymous share card
-1. `faber-cache stats --card` prints a card for the chosen period (`--today`, `--week` or `--since`; default `--week`): a few plain lines for a person, then one line of JSON for collecting.
-2. The card holds only: card format version (2 from `FR-04.7`; format 1 had no start fields), `faber-cache` version, Claude Code version (major and minor), model family or families, number of days in the period and days with activity, number of projects, desktop bases, forks, pings, forks with known usage, mean fork cache-read share, packet size rounded to the nearest thousand tokens (range when several), terminal and runner runs, paid and saved input-token equivalents rounded to the nearest thousand, saved share, the starts' cost with the base and as fresh sessions rounded to the nearest thousand and the start saving's share, and dollars at list price with the table's date.
+1. `faber-cache stats --card` prints a card for the chosen period (`--today`, `--week` or `--since`; default `--week`): a few plain lines for a person, then one line of JSON for collecting. The share card counts completed sessions only and excludes still-running interactive `open` sessions (subject to `OQ-05`).
+2. The card holds only: card format version (2 from `FR-04.7`; format 1 had no start fields; excluding legacy `system-prompt` `open` totals from `paid` under `FR-01.2` is a bug correction within format 2 with no field or type change), `faber-cache` version, Claude Code version (major and minor), model family or families, number of days in the period and days with activity, number of projects, desktop bases, forks, pings, forks with known usage, mean fork cache-read share, packet size rounded to the nearest thousand tokens (range when several), terminal and runner runs, paid and saved input-token equivalents rounded to the nearest thousand, saved share, the starts' cost with the base and as fresh sessions rounded to the nearest thousand and the start saving's share, and dollars at list price with the table's date.
 3. The card holds no project name, path, session or base ID, host or user name, e-mail address, exact time or calendar date.
 4. Before printing, the card text is scanned with the same secret and machine-path rules as the packet hygiene scan; a finding blocks the card and names the field.
 5. The card ends with one line saying nothing was sent and that the user may copy the card and share it anywhere they choose.
@@ -153,6 +154,9 @@ flowchart TD
 | **Card scan finds a path or secret** | Card refused, field named (`FR-06.4`) |
 | **Record append fails** (disk full, permissions) | Desktop command still succeeds; warning on standard error (`FR-02.3`) |
 | **Period crosses a month** | Both monthly record files are read |
+| **Terminal `open` fork still running when `stats` runs** | Counted in `stats` as an active open (filtered by launch time); excluded from `--card`; deduplicated by fork identifier once the final record is written (`FR-01.2`, `FR-06.1`) |
+| **Live terminal fork entry whose process died without a final record** | Dropped from `stats` (no fabricated record) and swept on a later `open` (`FR-01.2`) |
+| **Legacy `system-prompt` `open` records from before v0.8** | Included in `opens` and first-request cache read/write totals, and excluded from `paid` (`FR-01.2`) |
 
 ---
 
@@ -166,6 +170,8 @@ flowchart TD
 | **GAP-01** | Session files were seen to repeat one request across several lines and to copy the parent's history into a fork's file (checked on one machine, 2026-12-12); recheck on each Claude Code version | `FR-03.2`, `FR-03.3` | `Open`: owner handles it in a separate session |
 | **GAP-02** | Where the desktop app keeps session files on Windows is unverified | `FR-03.1` | `Answered` 2026-12-12 (owner): no Windows machine (only a Linux runner); Windows is out of scope for this version (`NG-07`) |
 | **OQ-04** | Which repository issue (or form) collects cards, and how a user gives consent to publish | `FR-07.1` | `Answered` 2026-12-12 (owner): none; no collection or publishing step (`NG-02`) |
+| **OQ-05** | Should `stats --card` include still-running `open` sessions or only completed ones? Proposed default: completed ones only | `FR-06.1`, `AC-43` | `Closed` (owner, 2026-12-14): completed sessions only |
+| **OQ-06** | When a live terminal fork's process dies without writing a final record (e.g. terminal window closed), should `stats` drop it (proposed default) or show it as "ended, usage unknown"? | `FR-01.2`, `AC-41` | `Closed` (owner, 2026-12-14): drop it and sweep on a later `open` |
 
 ---
 
@@ -179,3 +185,5 @@ flowchart TD
 | 2026-12-12 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
 | 2026-12-12 | approval | whole spec (`FR-01` to `FR-07`, `AC-01` to `AC-35`) | — | — | approved by the owner | private |
 | 2026-12-12 | approval | `FR-04.7` to `FR-04.10`, `FR-01.2`, `FR-06.2`, `NG-05`, `OQ-03`, `AC-36` to `AC-39` (start saving against fresh sessions; card format 2) | — | — | approved by the owner after the first working-day measurement | private |
+| 2026-12-14 | discussion | FR-01.2, FR-01.3, FR-01.5, FR-01.6, FR-06.1, FR-06.2, §1, §6, §7 (OQ-05, OQ-06), AC-40 to AC-43 | gemini-4-neon-medium | claude-opus (medium) | done | private |
+| 2026-12-14 | approval | FR-01.2, FR-01.3, FR-01.5, FR-01.6, FR-06.1, FR-06.2, §1, §6, §7 (OQ-05, OQ-06), AC-40 to AC-43 | — | — | approved by the owner with all proposed defaults | private |

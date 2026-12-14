@@ -2,7 +2,7 @@
 id: feature.terminal-base-route.acceptance_criteria
 type: acceptance_criteria
 feature: terminal-base-route
-status: approved
+status: verified
 last_updated: 2026-12-14
 ---
 
@@ -60,7 +60,7 @@ last_updated: 2026-12-14
 | `AC-42` | `FR-06.2` | Happy Path | `--no-keep-awake` runs the watcher without a sleep hold | `Passed` (automated, `test/terminal-base.test.ts`) |
 | `AC-43` | `FR-06.3` | Edge Case | With no keep-awake mechanism `status` says so | `Passed` (automated, `test/terminal-base.test.ts`) |
 | `AC-44` | `FR-07.1` | Happy Path | `status` shows the terminal base and its watcher apart from desktop bases | `Passed` (automated, `test/terminal-base.test.ts`) |
-| `AC-45` | `FR-07.2` | Happy Path | The status band shows the base and watcher end time | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-45` | `FR-07.2` | Happy Path | Before the first message, the status band shows the exact base and its likely-warm clock time (plus remaining minutes only if idle redraws are confirmed) | `Passed` (automated, `test/terminal-base.test.ts`) |
 | `AC-46` | `FR-07.3` | Error Handling | A fork reading far below the reference marks the base broken and the next open rebuilds it | `Passed` (automated, `test/terminal-base.test.ts`) |
 | `AC-47` | `FR-01.1` | Error Handling | `open --route fork` is refused | `Passed` (automated, `test/terminal-base.test.ts`) |
 | `AC-48` | `FR-01.7` | Error Handling | With `--confirm`, a cancel during recovery from a missing base starts nothing | `Passed` (automated, `test/terminal-base.test.ts`) |
@@ -87,6 +87,22 @@ last_updated: 2026-12-14
 | `AC-69` | `FR-03.5` | Edge Case | `confirmRebuild` with no terminal takes the default | `Passed` (automated, `test/terminal-base.test.ts`) |
 | `AC-70` | `FR-03.3`, `FR-03.4` | Happy Path | `confirmRebuild` in a terminal offers rebuild, keep or cancel on a packet change | `Passed` (automated, `test/terminal-base.test.ts`) |
 | `AC-71` | `FR-01.10` | Edge Case | With no MCP-profile base, both returned commands carry the read-only profile | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-72` | `FR-01.4` | Happy Path | `--effort` and extra `--` arguments go to the fork only, never the base build or pings | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-73` | `FR-01.4` | Error Handling | Refused flags after `--` (including `--model`) fail before anything starts | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-74` | `FR-01.4` | Edge Case | Prefix-affecting flags after `--` warn before launch and pass through to the fork | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-75` | `FR-01.9` | Happy Path | `open --print` puts `--effort` and `--` arguments on the fork command only and notes status-band fallback | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-76` | `FR-01.10` | Error Handling | MCP open-command tool accepts `effort` only and rejects free pass-through arguments | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-77` | `FR-01.2`, `FR-01.4`, `FR-02.1`, `FR-07.3` | Edge Case | On a split-cache setup, explicit `--effort` warns and does not refresh the base, reset pings, set reference read, or mark the base broken (depends on `OQ-05`) | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-78` | `FR-07.2` | Happy Path | After the first message, the status band shows the first-request cache outcome, the fork's own cache expiry clock time (plus remaining minutes only if idle redraws are confirmed), and context size (no base times or watcher schedule) | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-79` | `FR-07.2` | Edge Case | Before the first message, a fork shows its own recorded base even after another `open` rebuilds the key's base | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-80` | `FR-07.2` | Edge Case | After the first message, a broken base or watcher error shows a short alarm tag with no base times (depends on `OQ-04`) | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-81` | `FR-07.2` | Edge Case | Without telemetry, status-line redraws do not advance cache expiry, backfill is display-only, and first-request usage is captured only at request count 1 | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-82` | `FR-07.2` | Edge Case | A nested `open` inside a fork gets its own fork identifier and does not overwrite the parent fork's live entry | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-83` | `FR-01.8` | Edge Case | An interactive fork exiting with a non-zero status (e.g. Ctrl-C) is still recorded as a launched open | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-84` | `FR-01.8` | Edge Case | A live fork entry is removed only after its final record is written, and dead or PID-reused live entries are swept on later `open` launches | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-85` | `FR-07.2` | Happy Path | On the first status-line call with the fork identifier set, the session ID is stored in the live entry | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-86` | `FR-07.2` | Edge Case | Without the fork-identifier environment variable and without telemetry, the band falls back to base-only before the first message and `unknown` first-request outcome after | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-87` | `FR-07.2` | Edge Case | After a cold first request (zero cache read), the status band shows `cold` with written tokens | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
 
 ---
 
@@ -334,10 +350,10 @@ last_updated: 2026-12-14
 - **WHEN:** the developer runs `faber-cache status --project .`
 - **THEN:** the terminal base is shown in its own section with its last read and what read it, likely-warm time marked not confirmed, forks launched, and the watcher's state, end time, ping count, keep-awake and ping cost against one rebuild, apart from the desktop base
 
-#### Scenario AC-45: The band shows the base and the watcher
-- **GIVEN:** an `open` session that is a fork of a terminal base with a running watcher
+#### Scenario AC-45: Before the first message, the band shows the base and likely-warm time
+- **GIVEN:** an `open` session that is a fork of a terminal base built at 14:00, likely warm until 15:00, and the fork has not sent its first message yet at 14:12
 - **WHEN:** the terminal status band is drawn
-- **THEN:** it shows that the session is a fork of the terminal base, the base's likely-warm time, and the watcher's end time and ping count
+- **THEN:** it shows that the session is a fork of the 14:00 base, waiting for the first message, and that the base is likely warm until 15:00 (plus 48 minutes remaining only if `R-04` confirms idle timer redraws)
 
 #### Scenario AC-46: A broken base is rebuilt
 - **GIVEN:** a base with a reference read, and a later fork whose reported first-request cache read is below the reference by exactly half the packet's tokens
@@ -470,3 +486,85 @@ last_updated: 2026-12-14
 - **GIVEN:** a current base of the developer's own `open` and no base for the MCP read-only profile
 - **WHEN:** an agent calls the MCP open-command tool for the project
 - **THEN:** it returns a build command and a fork command, both carrying the read-only profile's tools and permission mode
+
+### Group I: Per-fork arguments, fork-centric status band and live lifecycle
+
+#### Scenario AC-72: `--effort` and extra `--` arguments apply to the fork only
+- **GIVEN:** a cold key for a project on a measured non-splitting setup
+- **WHEN:** the developer runs `faber-cache open --effort high -- --verbose`
+- **THEN:** the headless base build and keep-warm pings receive neither `--effort high` nor `--verbose`, and the interactive fork receives both
+
+#### Scenario AC-73: Refused flags after `--` fail before anything starts
+- **GIVEN:** a project with a valid packet
+- **WHEN:** the developer runs `faber-cache open -- --model sonnet` or `faber-cache open -- --model=sonnet` (or passes `-m`, `-r`, `--resume`, `-c`, `--continue`, `--fork-session`, `--session-id`, `-p`, `--print`, `--output-format`, `--input-format`, `--settings`, `--setting-sources`, `--system-prompt`, `--system-prompt-file`, `--append-system-prompt`, `--append-system-prompt-file`, in either `--flag value` or `--flag=value` form)
+- **THEN:** the command exits with a non-zero status before building or launching anything, and for `-m`/`--model` tells the developer to use `faber-cache open --model <name>`
+
+#### Scenario AC-74: Prefix-affecting flags after `--` warn and pass through
+- **GIVEN:** a key with a current base
+- **WHEN:** the developer runs `faber-cache open -- --permission-mode plan`
+- **THEN:** a warning states that the flag may change the cached prefix, and the interactive fork still starts with `--permission-mode plan`
+
+#### Scenario AC-75: `open --print` scopes per-fork flags and notes status-band fallback
+- **GIVEN:** a cold key for a project
+- **WHEN:** the developer runs `faber-cache open --print --effort high -- --verbose`
+- **THEN:** the printed build command omits `--effort high` and `--verbose`, the printed fork command includes both, a note states that printed commands fall back to the base-only status band before the first message, and nothing is built or started
+
+#### Scenario AC-76: MCP open-command tool accepts `effort` only
+- **GIVEN:** a key with a current base
+- **WHEN:** an agent calls the MCP open-command tool with `effort: "high"`
+- **THEN:** the returned fork command includes `--effort high` (and the build command if any omits it), and the tool provides no parameter for free pass-through arguments
+
+#### Scenario AC-77: Explicit `--effort` on a split-cache setup does not touch base state *(depends on `OQ-05`)*
+- **GIVEN:** a current base built at 09:00 on a setup where effort may split the cache (for example Bedrock or a non-measured model)
+- **WHEN:** a fork is launched at 09:30 with an explicit `--effort high` and reports a first-request cache read of 0
+- **THEN:** a warning was printed before launch, the fork's own usage is recorded, the base's last read remains 09:00, the watcher's next ping stays due at 09:50, and the base is not marked broken
+
+#### Scenario AC-78: After the first message, the band shows the fork's own cache and first request
+- **GIVEN:** a fork of a 14:00 base whose first request had 48,200 cache read, 4,500 cache write and 300 uncached input tokens (read share `48200 / 53000 = 91%`), whose own cache expires at 15:12, and whose current context is 62,000 tokens at 14:22
+- **WHEN:** the terminal status band is drawn
+- **THEN:** it shows the first-request cache outcome (48.2K read, 91%, 4.5K write), the fork's own expiry clock time 15:12 (plus 50 minutes remaining only if `R-04` confirms idle timer redraws), and context ~62K, and omits the base's likely-warm time and watcher schedule
+
+#### Scenario AC-79: Pre-first-message band tracks the exact base session
+- **GIVEN:** a fork launched from base A (built 14:00) before its first message, and another `open` then rebuilds the key as base B (built 14:10)
+- **WHEN:** the older fork's terminal status band is drawn before its first message
+- **THEN:** it still shows base A (14:00) and base A's likely-warm time, not base B
+
+#### Scenario AC-80: Broken base or watcher error alarm after the first message *(depends on `OQ-04`)*
+- **GIVEN:** an active fork past its first message whose base is marked broken (or whose watcher is in error)
+- **WHEN:** the terminal status band is drawn
+- **THEN:** it includes a short alarm tag (`base broken` or `keep-warm error`) alongside the fork's own cache time, with no base expiry or watcher schedule
+
+#### Scenario AC-81: Status-line fallback without telemetry is display-only and does not extend cache expiry on redraws
+- **GIVEN:** an active fork of a base last read at 09:00 where the developer exports their own telemetry (no local receiver), and the status-line command is invoked repeatedly between messages
+- **WHEN:** the engine reports request count 1 at 09:10 and the same usage on a later redraw at 09:20
+- **THEN:** first-request usage is captured only at request count 1, the 09:20 redraw does not move the fork's expiry time forward, and the base's last read remains 09:00 with no health check triggered
+
+#### Scenario AC-82: Nested `open` inside a fork isolates its live entry
+- **GIVEN:** an active fork with its own live fork identifier in the environment
+- **WHEN:** `faber-cache open` is run inside that fork
+- **THEN:** the inner fork receives a fresh fork identifier and does not overwrite or remove the outer fork's live entry
+
+#### Scenario AC-83: Non-zero interactive exit still records an open
+- **GIVEN:** a key with a current base
+- **WHEN:** a launched interactive fork exits with a non-zero status (for example Ctrl-C)
+- **THEN:** the session is still recorded as a launched open (not a launch error)
+
+#### Scenario AC-84: Live entry lifecycle, PID reuse and dead-entry cleanup
+- **GIVEN:** a launched fork whose live entry exists on disk, an older dead live entry whose process is gone, and a stale live entry whose PID is now reused by an unrelated process with a different start time
+- **WHEN:** the active fork exits cleanly and a subsequent `open` runs
+- **THEN:** the active fork's final record is written before its live entry is removed, and both the dead entry and the PID-reused entry are treated as dead and swept on the next `open`
+
+#### Scenario AC-85: Session ID stored on the first status-line call
+- **GIVEN:** an active fork whose live entry has no session ID yet and whose fork-identifier environment variable is set
+- **WHEN:** the status-line command is invoked with a session ID in its input
+- **THEN:** that session ID is stored in the fork's live entry
+
+#### Scenario AC-86: Fallback when neither fork-identifier environment variable nor telemetry is available
+- **GIVEN:** an interactive fork where the status-line command does not receive the fork-identifier environment variable and telemetry is unavailable
+- **WHEN:** the terminal status band is drawn before the first message and again after the second message
+- **THEN:** before the first message it falls back to the base-only band without guessing across live files, and after the second message it shows the first-request outcome as unknown alongside the status-line input's own cache expiry and context size
+
+#### Scenario AC-87: Cold first-request outcome on the status band
+- **GIVEN:** a fork whose first request had 0 cache read, 42,000 cache write and 100 uncached input tokens
+- **WHEN:** the terminal status band is drawn after the first message
+- **THEN:** it shows the first-request outcome as `cold` with 42K written tokens and 0 read alongside the fork's own cache expiry and context size

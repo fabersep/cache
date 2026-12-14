@@ -1,5 +1,6 @@
 import { readDesktopRecords, readRecords } from './records.js';
 import { computeStats, StatsRow } from './stats.js';
+import { isLiveForkAlive, listActiveLiveForks, LiveCheckFn } from './terminal-live.js';
 import { backfillDesktopRecords, computeDesktopRoutes, DesktopRoute, SessionUsageCache } from './desktop-usage.js';
 import { loadPriceTable, modelFamilyName, usdPerEquivalentAtList } from './prices.js';
 import { scanHygiene } from './hygiene.js';
@@ -86,7 +87,7 @@ export interface SummaryTotals {
       savedUsd: number | null;
     };
   };
-  terminal: { runs: number; runsFromBaseOrPacket: number; builds: number; warmups: number };
+  terminal: { runs: number; runsFromBaseOrPacket: number; builds: number; warmups: number; opens: number; activeOpens: number };
   paidEquivalents: number;
   savedEquivalents: number;
   /** saved / (paid + saved): the saving's share of what the period would have cost without this tool. */
@@ -114,12 +115,22 @@ export interface Summary {
   empty: boolean;
 }
 
-export function computeSummary(home: string, period: Period, opts: { project?: string; env?: NodeJS.ProcessEnv } = {}): Summary {
+export function computeSummary(
+  home: string,
+  period: Period,
+  opts: { project?: string; env?: NodeJS.ProcessEnv; includeActive?: boolean; checkAlive?: LiveCheckFn } = {},
+): Summary {
   backfillDesktopRecords(home);
   const cache = new SessionUsageCache(home, opts.env);
   const range = { from: period.from, to: period.to };
-  const terminal = computeStats(home, { project: opts.project, ...range });
-  const byModel = computeStats(home, { project: opts.project, ...range, byModel: true });
+  const terminal = computeStats(home, { project: opts.project, ...range, includeActive: opts.includeActive, checkAlive: opts.checkAlive });
+  const byModel = computeStats(home, {
+    project: opts.project,
+    ...range,
+    byModel: true,
+    includeActive: opts.includeActive,
+    checkAlive: opts.checkAlive,
+  });
   const desktop = computeDesktopRoutes(home, { ...range, project: opts.project }, cache);
   cache.save();
 
@@ -220,6 +231,8 @@ export function computeSummary(home: string, period: Period, opts: { project?: s
       runsFromBaseOrPacket: sum(terminal, (r) => (sp(r) ? r.runs : r.runsWithBase)),
       builds: sum(terminal, (r) => r.builds),
       warmups: sum(terminal, (r) => r.warmups),
+      opens: sum(terminal, (r) => r.opens ?? 0),
+      activeOpens: sum(terminal, (r) => r.activeOpens ?? 0),
     },
     paidEquivalents: Math.round(paid),
     savedEquivalents: Math.round(saved),
@@ -249,6 +262,13 @@ export function computeSummary(home: string, period: Period, opts: { project?: s
     if (!mine(r.project) || !inPeriod(r.at)) continue;
     days.add(localDay(Date.parse(r.at)));
     if (r.model) models.add(r.model);
+  }
+  if (opts.includeActive !== false) {
+    for (const live of listActiveLiveForks(home, opts.checkAlive ?? isLiveForkAlive)) {
+      if (!mine(live.project) || !inPeriod(live.launchAt)) continue;
+      days.add(localDay(Date.parse(live.launchAt)));
+      if (live.model) models.add(live.model);
+    }
   }
 
   const unknown = {
@@ -327,9 +347,12 @@ export function formatTotals(s: Summary): string {
     `  desktop:  ${plural(d.bases, 'base')}${sub}, ${plural(d.forks, 'fork')}, ${plural(d.pings, 'ping')}${kept}` +
       (d.forksKnown ? `; ${plural(d.forksKnown, 'fork')} with known usage read on average ${pct(d.meanForkReadShare)} of their start from cache` : ''),
   );
+  const openPart = t.terminal.opens
+    ? `, ${plural(t.terminal.opens, 'open')}${t.terminal.activeOpens ? ` (${t.terminal.activeOpens} active)` : ''}`
+    : '';
   lines.push(
     `  terminal: ${plural(t.terminal.runs, 'terminal run')}, ${t.terminal.runsFromBaseOrPacket} started from a base or packet; ` +
-      `${plural(t.terminal.builds, 'base build')}, ${plural(t.terminal.warmups, 'warm-up')}`,
+      `${plural(t.terminal.builds, 'base build')}, ${plural(t.terminal.warmups, 'warm-up')}${openPart}`,
   );
   const est = t.estimated ? ' (estimated)' : '';
   const paidUsd = t.paidUsd !== null ? `, ${usd(t.paidUsd, date)}` : '';
