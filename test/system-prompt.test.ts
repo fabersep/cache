@@ -6,6 +6,7 @@ import { buildPacket, renderPacket } from '../src/packet.js';
 import { runTask, status, warm } from '../src/core.js';
 import { doctor } from '../src/doctor.js';
 import { McpServer } from '../src/mcp.js';
+import { appendRecord, removeLiveOpen, writeLiveOpen } from '../src/records.js';
 import { Registry } from '../src/registry.js';
 import { engineCalls, setup } from './helpers.js';
 
@@ -417,4 +418,121 @@ test('05 AC-49: Antigravity runs are unchanged', async () => {
   assert.equal(runRec?.mode, 'prefix');
   assert.equal(runRec?.base, 'prefix');
   assert.equal(e.agyCalls().length, 1);
+});
+
+// Group K: Effort, passthrough args, and open sessions in stats
+
+test('open, run and warm forward --effort and extra Claude args after --', () => {
+  const e = setup();
+  const openRes = e.cli([
+    'open',
+    '--project',
+    e.project,
+    '--model',
+    'haiku',
+    '--effort',
+    'low',
+    '--print',
+    '--',
+    '--permission-mode',
+    'plan',
+  ]);
+  assert.equal(openRes.code, 0, openRes.stderr);
+  assert.match(openRes.stdout, /--model haiku/);
+  assert.match(openRes.stdout, /--effort low/);
+  assert.match(openRes.stdout, /--permission-mode plan/);
+
+  const runRes = e.cli([
+    'run',
+    '--project',
+    e.project,
+    '--model',
+    'haiku',
+    '--effort',
+    'low',
+    'check repo',
+    '--',
+    '--max-budget-usd',
+    '1',
+  ]);
+  assert.equal(runRes.code, 0, runRes.stderr);
+  const runCall = e.calls().at(-1)!;
+  assert.ok(runCall.args.includes('--effort'));
+  assert.equal(runCall.args[runCall.args.indexOf('--effort') + 1], 'low');
+  assert.ok(runCall.args.includes('--max-budget-usd'));
+  assert.equal(runCall.args[runCall.args.indexOf('--max-budget-usd') + 1], '1');
+
+  const badEffort = e.cli(['open', '--project', e.project, '--effort', 'low;rm', '--print']);
+  assert.notEqual(badEffort.code, 0);
+  assert.match(badEffort.stderr, /valid effort level/i);
+});
+
+test('stats include completed and active interactive open sessions on the system-prompt route', () => {
+  const e = setup();
+  const now = new Date().toISOString();
+  appendRecord(e.home, {
+    at: now,
+    kind: 'open',
+    project: e.project,
+    profile: 'interactive',
+    mode: 'system-prompt',
+    route: 'system-prompt',
+    engine: 'claude',
+    engineVersion: '2.1.345',
+    model: 'sonnet',
+    tools: 'all',
+    key: 'sp-key-1',
+    packetHash: 'abc123',
+    fromSession: null,
+    session: 'sess-closed-1',
+    base: 'system-prompt',
+    first: { input: 2, cacheWrite: 30000, cacheRead: 0, output: 10 },
+    total: { input: 10, cacheWrite: 31000, cacheRead: 25000, output: 100 },
+    refPrefix: null,
+    readShare: null,
+    ownTokens: null,
+    cacheMiss: false,
+    outcome: 'ok',
+  });
+
+  writeLiveOpen(e.home, {
+    openId: 'live-test-1',
+    pid: process.pid,
+    project: e.project,
+    profile: 'interactive',
+    engine: 'claude',
+    engineVersion: '2.1.345',
+    model: 'sonnet',
+    mode: 'system-prompt',
+    route: 'system-prompt',
+    key: 'sp-key-1',
+    packetHash: 'abc123',
+    packetTokens: 16500,
+    packetFiles: 2,
+    expectedWarm: true,
+    priorLastRequestAt: now,
+    startedAt: now,
+    lastRequestAt: now,
+    session: 'sess-live-1',
+    first: { input: 2, cacheWrite: 11000, cacheRead: 29000, output: 15 },
+    last: { input: 2, cacheWrite: 11000, cacheRead: 29000, output: 15 },
+    total: { input: 2, cacheWrite: 11000, cacheRead: 29000, output: 15 },
+  });
+
+  try {
+    const jsonRes = e.cli(['stats', '--project', e.project, '--json']);
+    assert.equal(jsonRes.code, 0, jsonRes.stderr);
+    const [row] = JSON.parse(jsonRes.stdout);
+    assert.equal(row.opens, 2);
+    assert.equal(row.activeOpens, 1);
+    assert.equal(row.rawCacheRead, 29000);
+    assert.equal(row.rawCacheWrite, 41000);
+
+    const textRes = e.cli(['stats', '--project', e.project]);
+    assert.equal(textRes.code, 0, textRes.stderr);
+    assert.match(textRes.stdout, /2 open \(1 active\)/);
+    assert.match(textRes.stdout, /29000 read, 41000 written/);
+  } finally {
+    removeLiveOpen(e.home, 'live-test-1');
+  }
 });

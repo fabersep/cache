@@ -1,4 +1,4 @@
-import { ChurnWarning, computeAllPacketChurn, readRecords, RunRecord } from './records.js';
+import { ChurnWarning, computeAllPacketChurn, LiveOpenRecord, readLiveOpens, readRecords, RunRecord } from './records.js';
 import { resolveProject } from './config.js';
 import { forkSaving, inputEquivalents, usdPerEquivalent } from './cost.js';
 
@@ -8,6 +8,12 @@ export interface StatsRow {
   engine: string;
   mode: string;
   runs: number;
+  /** Interactive `faber-cache open` sessions (completed + active). */
+  opens?: number;
+  /** Interactive `faber-cache open` sessions currently running. */
+  activeOpens?: number;
+  /** Interactive `open` sessions with no first-request usage captured yet. */
+  opensWithoutUsage?: number;
   runsWithBase: number;
   meanReadShare: number | null;
   underBar: number;
@@ -33,6 +39,33 @@ export interface StatsRow {
   churnWarning?: ChurnWarning;
 }
 
+function liveToRecord(live: LiveOpenRecord): RunRecord {
+  return {
+    at: live.lastRequestAt ?? live.startedAt,
+    kind: 'open',
+    project: live.project,
+    profile: live.profile,
+    mode: live.mode,
+    engine: live.engine,
+    engineVersion: live.engineVersion,
+    model: live.model,
+    tools: 'all',
+    key: live.key,
+    route: live.route,
+    packetHash: live.packetHash,
+    fromSession: null,
+    session: live.session,
+    base: live.route,
+    first: live.first,
+    total: live.total,
+    refPrefix: null,
+    readShare: null,
+    ownTokens: null,
+    cacheMiss: false,
+    outcome: 'ok',
+  };
+}
+
 export function computeStats(home: string, opts: { project?: string; since?: string; now?: number } = {}): StatsRow[] {
   const project = opts.project ? resolveProject(opts.project) : undefined;
   const since = opts.since ? Date.parse(opts.since) : undefined;
@@ -41,19 +74,27 @@ export function computeStats(home: string, opts: { project?: string; since?: str
     computeAllPacketChurn(home, opts.now ?? Date.now(), project).map((w) => [w.project, w]),
   );
   const groups = new Map<string, RunRecord[]>();
-  for (const r of readRecords(home)) {
-    if (project && r.project !== project) continue;
-    if (since !== undefined && Date.parse(r.at) < since) continue;
+  const activeCountByGroup = new Map<string, number>();
+  const addToGroup = (r: RunRecord, isActive: boolean) => {
+    if (project && r.project !== project) return;
+    if (since !== undefined && Date.parse(r.at) < since) return;
     const g = [r.project, r.profile, r.engine, r.mode].join('\u0000');
     const list = groups.get(g) ?? [];
     list.push(r);
     groups.set(g, list);
-  }
+    if (isActive) activeCountByGroup.set(g, (activeCountByGroup.get(g) ?? 0) + 1);
+  };
+  for (const r of readRecords(home)) addToGroup(r, false);
+  for (const live of readLiveOpens(home)) addToGroup(liveToRecord(live), true);
   const rows: StatsRow[] = [];
-  for (const list of groups.values()) {
+  for (const [g, list] of groups.entries()) {
     const runs = list.filter((r) => r.kind === 'run');
+    const opens = list.filter((r) => r.kind === 'open');
+    const activeOpens = activeCountByGroup.get(g) ?? 0;
+    const opensWithoutUsage = opens.filter((r) => r.first === null).length;
     const head = list[0];
     const isSystemPrompt = head.mode === 'system-prompt' || head.route === 'system-prompt';
+    const spSessions = isSystemPrompt ? [...runs, ...opens] : runs;
     const withBase = isSystemPrompt
       ? []
       : runs.filter((r) => (r.base === 'with-base' || r.base === 'prefix') && r.readShare !== null && r.outcome === 'ok');
@@ -70,6 +111,9 @@ export function computeStats(home: string, opts: { project?: string; since?: str
       engine: head.engine,
       mode: head.mode,
       runs: runs.length,
+      ...(opens.length > 0 ? { opens: opens.length } : {}),
+      ...(activeOpens > 0 ? { activeOpens } : {}),
+      ...(opensWithoutUsage > 0 ? { opensWithoutUsage } : {}),
       runsWithBase: withBase.length,
       meanReadShare: withBase.length ? round3(withBase.reduce((n, r) => n + (r.readShare ?? 0), 0) / withBase.length) : null,
       underBar: isSystemPrompt ? 0 : runs.filter((r) => r.cacheMiss).length,
@@ -85,8 +129,8 @@ export function computeStats(home: string, opts: { project?: string; since?: str
       savedUsd: rate === null || !forks.length ? null : round4(saved * rate),
       ...(isSystemPrompt
         ? {
-            rawCacheRead: runs.reduce((n, r) => n + (r.first?.cacheRead ?? 0), 0),
-            rawCacheWrite: runs.reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
+            rawCacheRead: spSessions.reduce((n, r) => n + (r.first?.cacheRead ?? 0), 0),
+            rawCacheWrite: spSessions.reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
           }
         : {}),
       ...(churnByProject.has(head.project) ? { churnWarning: churnByProject.get(head.project) } : {}),
@@ -119,10 +163,19 @@ function dollars(n: number): string {
 export function formatStatsRow(r: StatsRow): string {
   if (r.mode === 'system-prompt') {
     const paid = r.paidUsd === null ? `${short(r.paidEquivalents)} input-token equivalents` : dollars(r.paidUsd);
+    const activePart = r.activeOpens && r.activeOpens > 0 ? ` (${r.activeOpens} active)` : '';
+    const runsPart =
+      r.opens && r.opens > 0
+        ? `${r.runs} headless, ${r.opens} open${activePart}`
+        : `${r.runs}`;
+    const noUsagePart =
+      r.opensWithoutUsage && r.opensWithoutUsage > 0
+        ? ` (${r.opensWithoutUsage} without usage yet)`
+        : '';
     const lines = [
       `${r.project}  (${r.engine}, system-prompt route, ${r.profile} profile)`,
-      `  runs:   ${r.runs}; ${plural(r.warmups, 'warm-up')}`,
-      `  cache:  first-request totals ${r.rawCacheRead ?? 0} read, ${r.rawCacheWrite ?? 0} written`,
+      `  runs:   ${runsPart}; ${plural(r.warmups, 'warm-up')}`,
+      `  cache:  first-request totals ${r.rawCacheRead ?? 0} read, ${r.rawCacheWrite ?? 0} written${noUsagePart}`,
       `  cost:   paid ${paid}`,
     ];
     if (r.churnWarning) lines.push(`  warning: ${r.churnWarning.message}`);

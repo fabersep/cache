@@ -128,11 +128,102 @@ export function formatStatusBand({
   return `faber-cache: ${parts.join(' | ')}`;
 }
 
+function shortTokens(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '0';
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+  return String(Math.round(n));
+}
+
+function formatLocalHHMM(ms) {
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function formatExpiryPart(lastActivityMs, nowMs, lifetimeMs) {
+  if (!lastActivityMs || lastActivityMs <= 0) return null;
+  const expiresAtMs = lastActivityMs + lifetimeMs;
+  if (nowMs >= expiresAtMs) return 'expired (next msg rewrites)';
+  const remMin = Math.max(1, Math.ceil((expiresAtMs - nowMs) / 60_000));
+  return `warm ~${formatLocalHHMM(expiresAtMs)} (${remMin}m)`;
+}
+
+function formatContextPrefix(usage) {
+  if (!usage || typeof usage !== 'object') return null;
+  const read = numOrNull(usage.cacheRead ?? usage.read) ?? 0;
+  const write = numOrNull(usage.cacheWrite ?? usage.write) ?? 0;
+  const input = numOrNull(usage.input) ?? 0;
+  const total = read + write + input;
+  if (total <= 0) return null;
+  const pct = Math.round((read / total) * 100);
+  return `ctx ${shortTokens(total)} (read ${shortTokens(read)}, ${pct}%)`;
+}
+
 /**
- * The absolute records path: `$.fs.read` takes a path relative to the working directory or absolute,
- * and does not expand `~`, so the cache home comes from `FABER_CACHE_HOME` or `HOME`.
+ * Pure formatter for a CLI `faber-cache open` session (system-prompt route).
+ * Prefixes with compact current context + cache read, then FaberSEP Cache's first-request packet state and expiry time.
  */
-export async function resolveRecordsPath($, options = {}) {
+export function formatCliOpenBand({
+  live,
+  firstUsage = null,
+  lastUsage = null,
+  lastRequestAt = null,
+  nowMs = Date.now(),
+  lifetimeMs = DEFAULT_LIFETIME_MS,
+  recordsUnreadable = false,
+}) {
+  const currentUsage = lastUsage ?? live?.last ?? live?.first ?? firstUsage ?? null;
+  const ctxPrefix = formatContextPrefix(currentUsage);
+
+  const lastReqMs = Math.max(
+    tsOrZero(live?.lastRequestAt),
+    typeof lastRequestAt === 'number' ? lastRequestAt : tsOrZero(lastRequestAt),
+  );
+  const priorReqMs = tsOrZero(live?.priorLastRequestAt);
+  const expiryPart = formatExpiryPart(lastReqMs > 0 ? lastReqMs : priorReqMs, nowMs, lifetimeMs);
+
+  const withPrefix = (faberLine) => (ctxPrefix ? `${ctxPrefix} | ${faberLine}` : faberLine);
+
+  if (recordsUnreadable || !live) {
+    if (!firstUsage) return withPrefix('faber-cache: live status not available');
+    const read = firstUsage.read ?? firstUsage.cacheRead ?? 0;
+    const write = firstUsage.write ?? firstUsage.cacheWrite ?? 0;
+    const exp = expiryPart ? ` · ${expiryPart}` : '';
+    return withPrefix(`faber-cache: 1st req ${shortTokens(read)} read, ${shortTokens(write)} write${exp}`);
+  }
+
+  const packetTokens = typeof live.packetTokens === 'number' && live.packetTokens > 0 ? live.packetTokens : 0;
+  const pkt = packetTokens > 0 ? `~${shortTokens(packetTokens)}` : '0';
+  const filesPart = typeof live.packetFiles === 'number' && live.packetFiles > 0 ? ` (${live.packetFiles} files)` : '';
+
+  const u = live.first ?? firstUsage;
+  if (!u) {
+    const state = live.expectedWarm
+      ? expiryPart
+        ? `likely ${expiryPart}`
+        : 'likely warm'
+      : 'cold — will write once';
+    return withPrefix(`faber-cache: packet ${pkt}${filesPart} · waiting for 1st msg (${state})`);
+  }
+
+  const read = numOrNull(u.cacheRead ?? u.read) ?? 0;
+  const write = numOrNull(u.cacheWrite ?? u.write) ?? 0;
+  const exp = expiryPart ? ` · ${expiryPart}` : '';
+
+  if (read === 0) {
+    return withPrefix(`faber-cache: packet ${pkt} · cold (written fresh: ${shortTokens(write)} write, 0 read)${exp}`);
+  }
+  if (packetTokens > 0 && read >= packetTokens * 0.9 && write < packetTokens) {
+    return withPrefix(`faber-cache: packet ${pkt} · from cache (1st: ${shortTokens(read)} read, ${shortTokens(write)} write)${exp}`);
+  }
+  if (packetTokens > 0 && write >= packetTokens) {
+    return withPrefix(`faber-cache: packet ${pkt} · written fresh (cold packet: ${shortTokens(write)} write, ${shortTokens(read)} shared read)${exp}`);
+  }
+  return withPrefix(`faber-cache: packet ${pkt} · 1st: ${shortTokens(read)} read, ${shortTokens(write)} write${exp}`);
+}
+
+/** Resolve the cache home directory for reading live CLI open state or desktop bases. */
+export async function resolveCacheHome($) {
   let home = null;
   let cacheHome = null;
   try {
@@ -141,14 +232,30 @@ export async function resolveRecordsPath($, options = {}) {
     home = null;
   }
   const expand = (p) => (p.startsWith('~/') && home ? `${home}/${p.slice(2)}` : p);
-  if (options.recordsPath) return expand(options.recordsPath);
   try {
     cacheHome = (await $.env.get('FABER_CACHE_HOME')) || null;
   } catch {
     cacheHome = null;
   }
-  if (cacheHome) return `${expand(cacheHome).replace(/\/+$/, '')}/desktop-bases.json`;
-  return expand(DEFAULT_RECORDS_PATH);
+  if (cacheHome) return expand(cacheHome).replace(/\/+$/, '');
+  return expand('~/.faber/cache');
+}
+
+/**
+ * The absolute records path: `$.fs.read` takes a path relative to the working directory or absolute,
+ * and does not expand `~`, so the cache home comes from `FABER_CACHE_HOME` or `HOME`.
+ */
+export async function resolveRecordsPath($, options = {}) {
+  let home = null;
+  try {
+    home = (await $.env.get('HOME')) || null;
+  } catch {
+    home = null;
+  }
+  const expand = (p) => (p.startsWith('~/') && home ? `${home}/${p.slice(2)}` : p);
+  if (options.recordsPath) return expand(options.recordsPath);
+  const baseDir = await resolveCacheHome($);
+  return `${baseDir}/desktop-bases.json`;
 }
 
 /** This session's ID and folder from the host (`$.session`), else from the event. */
@@ -171,8 +278,40 @@ async function sessionContext($, e) {
   };
 }
 
-/** Read desktop-bases.json through the mod host's `$.fs.read` and format the AbovePrompt band. */
+/** Read live CLI open state (when launched via `faber-cache open`) or desktop-bases.json and format the AbovePrompt band. */
 export async function renderStatusBand($, e, options = {}) {
+  let openId = options.openId || null;
+  if (!openId) {
+    try {
+      openId = (await $.env.get('FABER_CACHE_OPEN_ID')) || null;
+    } catch {
+      openId = null;
+    }
+  }
+
+  if (openId && /^[A-Za-z0-9_-]+$/.test(openId)) {
+    const livePath = options.livePath || `${await resolveCacheHome($)}/live/${openId}.json`;
+    let live = null;
+    let recordsUnreadable = false;
+    try {
+      const raw = await $.fs.read(livePath);
+      const parsed = JSON.parse(typeof raw === 'string' ? raw : String(raw ?? ''));
+      if (parsed && typeof parsed === 'object') live = parsed;
+      else recordsUnreadable = true;
+    } catch {
+      recordsUnreadable = true;
+    }
+    return formatCliOpenBand({
+      live,
+      firstUsage: options.firstUsage || null,
+      lastUsage: options.lastUsage || null,
+      lastRequestAt: options.lastRequestAt ?? e?.lastRequestAt ?? e?.session?.lastRequestAt ?? null,
+      nowMs: typeof options.now === 'function' ? options.now() : Date.now(),
+      lifetimeMs: options.lifetimeMs || DEFAULT_LIFETIME_MS,
+      recordsUnreadable,
+    });
+  }
+
   const recordsPath = await resolveRecordsPath($, options);
   const nowMs = typeof options.now === 'function' ? options.now() : Date.now();
   const lifetimeMs = options.lifetimeMs || DEFAULT_LIFETIME_MS;
@@ -209,6 +348,7 @@ export async function renderStatusBand($, e, options = {}) {
  */
 export const register = (on, options = {}) => {
   let observedUsage = null;
+  let observedFirstUsage = null;
   let observedRequestAt = null;
 
   // FR-05.2 / AC-45: redraw the band once a minute so the minutes left stay current.
@@ -222,6 +362,7 @@ export const register = (on, options = {}) => {
     const text = await renderStatusBand($, e, {
       ...options,
       lastUsage: observedUsage,
+      firstUsage: observedFirstUsage,
       lastRequestAt: observedRequestAt,
     });
     if (!text) return next(e);
@@ -235,6 +376,7 @@ export const register = (on, options = {}) => {
     const result = yield* next(e);
     const u = extractSessionUsage(result);
     if (u) {
+      if (!observedFirstUsage) observedFirstUsage = u;
       observedUsage = u;
       observedRequestAt = typeof options.now === 'function' ? options.now() : Date.now();
     }

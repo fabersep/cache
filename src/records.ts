@@ -245,3 +245,98 @@ export function computeAllPacketChurn(home: string, now = Date.now(), project?: 
   }
   return warnings;
 }
+
+const LIVE_ID_RE = /^[A-Za-z0-9_-]+$/;
+
+/** Live state for an in-progress interactive `faber-cache open` session. */
+export interface LiveOpenRecord {
+  openId: string;
+  pid: number;
+  project: string;
+  profile: string;
+  engine: string;
+  engineVersion: string;
+  model: string;
+  mode: string;
+  route: string;
+  key: string;
+  packetHash: string;
+  packetTokens: number;
+  packetFiles: number;
+  expectedWarm: boolean;
+  /** Timestamp of the most recent recorded request for the same key before this session started, if any. */
+  priorLastRequestAt: string | null;
+  startedAt: string;
+  lastRequestAt: string | null;
+  session: string | null;
+  first: Usage | null;
+  last: Usage | null;
+  total: Usage | null;
+}
+
+export function liveDir(home: string): string {
+  return path.join(home, 'live');
+}
+
+export function liveOpenFile(home: string, openId: string): string {
+  if (!LIVE_ID_RE.test(openId)) throw new Error(`invalid live open id: ${openId}`);
+  return path.join(liveDir(home), `${openId}.json`);
+}
+
+export function writeLiveOpen(home: string, rec: LiveOpenRecord): void {
+  const file = liveOpenFile(home, rec.openId);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(rec, null, 2) + '\n');
+  fs.renameSync(tmp, file);
+}
+
+export function removeLiveOpen(home: string, openId: string): void {
+  try {
+    fs.rmSync(liveOpenFile(home, openId), { force: true });
+  } catch {
+    // Ignore cleanup errors for an already-removed live file.
+  }
+}
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err: unknown) {
+    const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+    return code === 'EPERM';
+  }
+}
+
+/** Read currently active `faber-cache open` live records, ignoring stale files whose PID has exited. */
+export function readLiveOpens(home: string): LiveOpenRecord[] {
+  const dir = liveDir(home);
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
+  } catch {
+    return [];
+  }
+  const out: LiveOpenRecord[] = [];
+  for (const n of names) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')) as Partial<LiveOpenRecord>;
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        typeof parsed.openId !== 'string' ||
+        typeof parsed.pid !== 'number' ||
+        typeof parsed.project !== 'string'
+      ) {
+        continue;
+      }
+      if (!isPidAlive(parsed.pid)) continue;
+      out.push(parsed as LiveOpenRecord);
+    } catch {
+      // Skip malformed or concurrently removed live files.
+    }
+  }
+  return out;
+}

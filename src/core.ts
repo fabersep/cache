@@ -1,3 +1,4 @@
+import * as crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { Config, Profile, READ_ONLY, cacheHome, loadConfig, projectConfig, resolveProfile, resolveProject } from './config.js';
 import { inputEquivalents, WEIGHTS } from './cost.js';
@@ -30,7 +31,19 @@ import {
 import { acquire, unlock } from './lock.js';
 import { isModeVerified, modePolicy } from './measured.js';
 import { Packet, baseMessage, buildPacket, packetInFront, renderPacket } from './packet.js';
-import { appendRecord, ChurnWarning, computePacketChurn, readPacketRecords, readRecords, RecordKind, RunRecord, Usage } from './records.js';
+import {
+  appendRecord,
+  ChurnWarning,
+  computePacketChurn,
+  LiveOpenRecord,
+  readPacketRecords,
+  readRecords,
+  RecordKind,
+  removeLiveOpen,
+  RunRecord,
+  Usage,
+  writeLiveOpen,
+} from './records.js';
 import { BaseEntry, Registry } from './registry.js';
 import {
   defaultKeepWarm,
@@ -87,6 +100,10 @@ export interface TaskRequest {
   mode?: Mode;
   engine?: string;
   model?: string;
+  /** Optional Claude Code reasoning effort level (`--effort <level>`). */
+  effort?: string;
+  /** Extra CLI arguments forwarded verbatim to `claude` (passed after `--`). */
+  extraArgs?: string[];
   /** Expected uses of the base (FR-04.3); omitted means "unknown" (FR-04.4). */
   uses?: number;
   /** The MCP path: always the read-only profile (FR-08.4). */
@@ -301,7 +318,17 @@ async function ensureBase(ctx: Context, p: Prepared, req: TaskRequest, force = f
   try {
     const existing = reg.get(p.key);
     if (!force && isFresh(ctx, existing)) return { entry: existing };
-    const common = { engine: p.engine, mode: p.mode, profile: p.profile, model: p.model, cwd: p.projectDir, signal: req.signal, onSpawn: req.onSpawn };
+    const common = {
+      engine: p.engine,
+      mode: p.mode,
+      profile: p.profile,
+      model: p.model,
+      effort: req.effort,
+      extraArgs: req.extraArgs,
+      cwd: p.projectDir,
+      signal: req.signal,
+      onSpawn: req.onSpawn,
+    };
     const built = await ctx.runner({ ...common, stdin: baseMessage(p.packet) });
     record(ctx, p, {
       kind: 'build',
@@ -374,6 +401,8 @@ async function runNoBase(ctx: Context, p: Prepared, req: TaskRequest, task: stri
     mode: p.mode,
     profile: p.profile,
     model: p.model,
+    effort: req.effort,
+    extraArgs: req.extraArgs,
     cwd: p.projectDir,
     stdin: packetInFront(p.packet, task),
     maxTurns: req.maxTurns,
@@ -442,6 +471,8 @@ async function runFork(ctx: Context, p: Prepared, req: TaskRequest, task: string
     mode: p.mode,
     profile: p.profile,
     model: p.model,
+    effort: req.effort,
+    extraArgs: req.extraArgs,
     cwd: p.projectDir,
     stdin: task,
     resume: from,
@@ -505,6 +536,8 @@ async function warmupSystemPrompt(
         mode: 'system-prompt',
         profile: p.profile,
         model: p.model,
+        effort: req.effort,
+        extraArgs: req.extraArgs,
         cwd: p.projectDir,
         stdin: WARMUP_MESSAGE,
         appendSystemPromptFile: packetFile,
@@ -552,6 +585,8 @@ async function runSystemPrompt(
     mode: 'system-prompt',
     profile: p.profile,
     model: p.model,
+    effort: req.effort,
+    extraArgs: req.extraArgs,
     cwd: p.projectDir,
     stdin: task,
     appendSystemPromptFile: packetFile,
@@ -732,7 +767,7 @@ export async function planOpen(ctx: Context, req: TaskRequest, opts: { print?: b
   const bin = claudeBin();
   if (p.route === 'system-prompt') {
     const packetFile = renderPacket(ctx.home, p.packet, { now: ctx.now() });
-    const args = systemPromptOpenArgs(p.profile, p.model, packetFile, p.packet.excludePaths);
+    const args = systemPromptOpenArgs(p.profile, p.model, packetFile, p.packet.excludePaths, req.effort, req.extraArgs);
     const command = `cd ${shellQuote(p.projectDir)} && ${[bin, ...args].map(shellQuote).join(' ')}`;
     if (opts.print) {
       new Registry(ctx.home).recordPrinted(p.projectDir, { packetHash: p.packet.hash, packetFile, at: ctx.now() });
@@ -742,9 +777,26 @@ export async function planOpen(ctx: Context, req: TaskRequest, opts: { print?: b
   const got = await ensureBase(ctx, p, req);
   if ('fallback' in got) throw new CacheError(`no base to open: ${got.fallback}`);
   const session = got.entry.warmSession ?? got.entry.baseSession;
-  const args = openArgs(p.mode, p.profile, p.model, session);
+  const args = openArgs(p.mode, p.profile, p.model, session, req.effort, req.extraArgs);
   const command = `cd ${shellQuote(p.projectDir)} && ${[bin, ...args].map(shellQuote).join(' ')}`;
   return { route: 'fork', cwd: p.projectDir, bin, args, command, entry: got.entry, prepared: p };
+}
+
+/** Most recent recorded request timestamp (ms) for the same system-prompt key within the cache lifetime, or null. */
+function latestWarmKeyRequestMs(ctx: Context, projectDir: string, key: string): number | null {
+  const lifetimeMs = ctx.config.lifetimeMin * 60_000;
+  const now = ctx.now();
+  let latest: number | null = null;
+  for (const r of readRecords(ctx.home)) {
+    if (r.project !== projectDir || r.key !== key) continue;
+    if (r.route !== 'system-prompt' && r.mode !== 'system-prompt') continue;
+    if (!r.first) continue;
+    const ts = Date.parse(r.at);
+    if (!Number.isNaN(ts) && now - ts <= lifetimeMs && (latest === null || ts > latest)) {
+      latest = ts;
+    }
+  }
+  return latest;
 }
 
 /** Launch the planned interactive session in this terminal. */
@@ -767,22 +819,69 @@ export async function launchOpen(ctx: Context, plan: OpenPlan): Promise<number> 
     });
   }
 
+  const openId = crypto.randomUUID().slice(0, 12);
+  const priorWarmMs = latestWarmKeyRequestMs(ctx, plan.prepared.projectDir, plan.prepared.key);
+  const liveRec: LiveOpenRecord = {
+    openId,
+    pid: process.pid,
+    project: plan.prepared.projectDir,
+    profile: plan.prepared.profileName,
+    engine: plan.prepared.engine,
+    engineVersion: plan.prepared.engineVersion,
+    model: plan.prepared.model,
+    mode: plan.prepared.mode,
+    route: 'system-prompt',
+    key: plan.prepared.key,
+    packetHash: plan.prepared.packet.hash,
+    packetTokens: Math.ceil(plan.prepared.packet.bytes / 4),
+    packetFiles: plan.prepared.packet.files.length,
+    expectedWarm: priorWarmMs !== null,
+    priorLastRequestAt: priorWarmMs !== null ? new Date(priorWarmMs).toISOString() : null,
+    startedAt: new Date(ctx.now()).toISOString(),
+    lastRequestAt: null,
+    session: null,
+    first: null,
+    last: null,
+    total: null,
+  };
+  writeLiveOpen(ctx.home, liveRec);
+
   // FR-02.5 / R-07: capture interactive first-request usage from claude_code.api_request on a local
   // receiver set only on the launched process, unless the developer already exports telemetry.
   let receiver: TelemetryReceiver | null = null;
   if (!developerExportsTelemetry(plan.cwd)) {
     try {
-      receiver = await startTelemetryReceiver(ctx.now);
+      receiver = await startTelemetryReceiver(ctx.now, (snap) => {
+        liveRec.first = snap.first;
+        liveRec.last = snap.last;
+        liveRec.total = snap.total;
+        liveRec.session = snap.sessionId;
+        liveRec.lastRequestAt = snap.lastRequestAt ? new Date(snap.lastRequestAt).toISOString() : null;
+        try {
+          writeLiveOpen(ctx.home, liveRec);
+        } catch {
+          // Best-effort live status update; never interrupt telemetry.
+        }
+      });
     } catch {
       receiver = null;
     }
   }
-  const childEnv = receiver ? { ...process.env, ...receiver.env } : process.env;
-  const code = await new Promise<number>((resolve) => {
-    const child = spawn(plan.bin, plan.args, { cwd: plan.cwd, stdio: 'inherit', env: childEnv });
-    child.on('error', () => resolve(1));
-    child.on('close', (c) => resolve(c ?? 0));
-  });
+  const childEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...(receiver ? receiver.env : {}),
+    FABER_CACHE_OPEN_ID: openId,
+  };
+  let code = 1;
+  try {
+    code = await new Promise<number>((resolve) => {
+      const child = spawn(plan.bin, plan.args, { cwd: plan.cwd, stdio: 'inherit', env: childEnv });
+      child.on('error', () => resolve(1));
+      child.on('close', (c) => resolve(c ?? 0));
+    });
+  } finally {
+    removeLiveOpen(ctx.home, openId);
+  }
   const snap = receiver ? receiver.snapshot() : null;
   if (receiver) await receiver.close();
   record(ctx, plan.prepared, {

@@ -65,6 +65,7 @@ export function developerExportsTelemetry(projectDir: string, env: NodeJS.Proces
 
 export interface CapturedTelemetry {
   first: Usage | null;
+  last: Usage | null;
   total: Usage | null;
   sessionId: string | null;
   lastRequestAt: number | null;
@@ -158,12 +159,25 @@ export function extractApiRequestEvents(payload: unknown): Array<{ usage: Usage;
 }
 
 /** Start a loopback OTLP HTTP/JSON receiver bound to 127.0.0.1:0. */
-export async function startTelemetryReceiver(now: () => number = () => Date.now()): Promise<TelemetryReceiver> {
+export async function startTelemetryReceiver(
+  now: () => number = () => Date.now(),
+  onUpdate?: (snap: CapturedTelemetry) => void,
+): Promise<TelemetryReceiver> {
   let first: Usage | null = null;
+  let last: Usage | null = null;
   let total: Usage | null = null;
   let sessionId: string | null = null;
   let lastRequestAt: number | null = null;
   let requests = 0;
+
+  const makeSnapshot = (): CapturedTelemetry => ({
+    first: first ? { ...first } : null,
+    last: last ? { ...last } : null,
+    total: total ? { ...total } : null,
+    sessionId,
+    lastRequestAt,
+    requests,
+  });
 
   const server = http.createServer((req, res) => {
     if (req.method !== 'POST') {
@@ -180,10 +194,12 @@ export async function startTelemetryReceiver(now: () => number = () => Date.now(
       if (bytes <= MAX_BODY_BYTES) {
         try {
           const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-          for (const ev of extractApiRequestEvents(parsed)) {
+          const events = extractApiRequestEvents(parsed);
+          for (const ev of events) {
             requests += 1;
             lastRequestAt = now();
             if (!first) first = { ...ev.usage };
+            last = { ...ev.usage };
             if (!total) total = { ...ev.usage };
             else {
               total.input += ev.usage.input;
@@ -192,6 +208,13 @@ export async function startTelemetryReceiver(now: () => number = () => Date.now(
               total.output += ev.usage.output;
             }
             if (ev.sessionId) sessionId = ev.sessionId;
+          }
+          if (events.length > 0 && onUpdate) {
+            try {
+              onUpdate(makeSnapshot());
+            } catch {
+              // Never fail the telemetry response if a listener throws.
+            }
           }
         } catch {
           // Ignore malformed telemetry payload.
@@ -221,13 +244,7 @@ export async function startTelemetryReceiver(now: () => number = () => Date.now(
 
   return {
     env,
-    snapshot: () => ({
-      first: first ? { ...first } : null,
-      total: total ? { ...total } : null,
-      sessionId,
-      lastRequestAt,
-      requests,
-    }),
+    snapshot: makeSnapshot,
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());

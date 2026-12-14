@@ -49,13 +49,19 @@ faber-cache open
 
 What it saves: a session that would otherwise load 34K tokens of project files pays for them at a twentieth of the price (a cache read at 0.1x instead of a cache write at 2x). The first `open` in an hour pays for the base. Every later one that hour is cheap.
 
-### Choosing the model
+As long as you keep messaging in any `faber-cache open` session (at least once an hour), every turn refreshes the 1-hour cache lifetime — so both your current session and any new `faber-cache open` session stay warm with no separate keep-warm needed.
+
+### Choosing the model, effort, and Claude flags
 
 `open` starts the session on **Sonnet** unless you say otherwise. The model is picked in this order: the `--model` flag, then the project's `model` in `config.json`, then the global `model` in `config.json` (default `sonnet`).
 
 ```bash
-faber-cache open --model opus     # this session only
+faber-cache open --model opus                   # this session only
+faber-cache open --model haiku --effort low     # set Claude's reasoning effort
+faber-cache open -- --permission-mode plan      # forward any extra Claude CLI flags after --
 ```
+
+`--effort <level>` and extra flags after `--` work on `open`, `run`, and `warm`. Changing effort does not split the prompt cache, whereas changing the model does.
 
 > **Warning: every model has its own cache.** The model is part of the base's key, so a base built for Sonnet is never reused by an Opus session. The first `open` with a new model builds a fresh base (the slow, full-price one); only the later ones that hour are cheap. Switching models inside the session with `/model` does the same: that session no longer reads the base from cache. Pick the model you work with most and make it the default.
 

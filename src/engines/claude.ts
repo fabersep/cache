@@ -36,6 +36,10 @@ export interface RunOptions {
   mode: Mode;
   profile: Profile;
   model: string;
+  /** Optional Claude Code reasoning effort level (`--effort <level>`). */
+  effort?: string;
+  /** Extra CLI arguments forwarded verbatim to `claude` (passed after `--`). */
+  extraArgs?: string[];
   cwd: string;
   stdin: string;
   resume?: string;
@@ -245,51 +249,66 @@ export function systemPromptSessionArgs(
   model: string,
   packetFile: string,
   excludePaths: string[],
+  effort?: string,
+  extraArgs?: string[],
 ): string[] {
   const args: string[] = [];
   if (model && model !== 'default') args.push('--model', model);
+  if (effort) args.push('--effort', effort);
   args.push('--append-system-prompt-file', packetFile);
   if (excludePaths.length > 0) {
     args.push('--settings', JSON.stringify({ claudeMdExcludes: excludePaths }));
   }
   if (profile.tools) args.push('--tools', profile.tools.join(','));
   if (profile.permissionMode) args.push('--permission-mode', profile.permissionMode);
+  if (extraArgs && extraArgs.length > 0) args.push(...extraArgs);
   return args;
 }
 
 /** Arguments shared by headless runs and the interactive open on the fork route, so the prefix stays identical. */
-export function sessionArgs(mode: Mode, profile: Profile, model: string): string[] {
+export function sessionArgs(mode: Mode, profile: Profile, model: string, effort?: string, extraArgs?: string[]): string[] {
   const args: string[] = [];
   if (model && model !== 'default') args.push('--model', model);
+  if (effort) args.push('--effort', effort);
   if (mode === 'fixed') args.push('--system-prompt', FIXED_SYSTEM_PROMPT, '--setting-sources', '', '--strict-mcp-config');
   if (profile.tools) args.push('--tools', profile.tools.join(','));
   if (profile.permissionMode) args.push('--permission-mode', profile.permissionMode);
+  if (extraArgs && extraArgs.length > 0) args.push(...extraArgs);
   return args;
 }
 
-export function headlessArgs(opts: Pick<RunOptions, 'mode' | 'profile' | 'model' | 'resume' | 'appendSystemPromptFile' | 'excludePaths'>): string[] {
+export function headlessArgs(
+  opts: Pick<RunOptions, 'mode' | 'profile' | 'model' | 'effort' | 'extraArgs' | 'resume' | 'appendSystemPromptFile' | 'excludePaths'>,
+): string[] {
   if (opts.mode === 'system-prompt' && opts.appendSystemPromptFile) {
     return [
       '-p',
       '--output-format',
       'stream-json',
       '--verbose',
-      ...systemPromptSessionArgs(opts.profile, opts.model, opts.appendSystemPromptFile, opts.excludePaths ?? []),
+      ...systemPromptSessionArgs(opts.profile, opts.model, opts.appendSystemPromptFile, opts.excludePaths ?? [], opts.effort, opts.extraArgs),
     ];
   }
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', ...sessionArgs(opts.mode, opts.profile, opts.model)];
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', ...sessionArgs(opts.mode, opts.profile, opts.model, opts.effort, opts.extraArgs)];
   if (opts.resume) args.push('--resume', opts.resume, '--fork-session');
   return args;
 }
 
 /** The interactive fork of a warm session (FR-06.1). */
-export function openArgs(mode: Mode, profile: Profile, model: string, session: string): string[] {
-  return [...sessionArgs(mode, profile, model), '--resume', session, '--fork-session'];
+export function openArgs(mode: Mode, profile: Profile, model: string, session: string, effort?: string, extraArgs?: string[]): string[] {
+  return [...sessionArgs(mode, profile, model, effort, extraArgs), '--resume', session, '--fork-session'];
 }
 
 /** The interactive session on the system-prompt route (feature 05 FR-02.1). */
-export function systemPromptOpenArgs(profile: Profile, model: string, packetFile: string, excludePaths: string[]): string[] {
-  return systemPromptSessionArgs(profile, model, packetFile, excludePaths);
+export function systemPromptOpenArgs(
+  profile: Profile,
+  model: string,
+  packetFile: string,
+  excludePaths: string[],
+  effort?: string,
+  extraArgs?: string[],
+): string[] {
+  return systemPromptSessionArgs(profile, model, packetFile, excludePaths, effort, extraArgs);
 }
 
 function usageOf(u: Record<string, unknown> | undefined): Usage | null {

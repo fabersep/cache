@@ -21,10 +21,10 @@ const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a 
 Usage (--project defaults to the current folder):
   faber-cache init [--project <dir>]
   faber-cache status [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--json]
-  faber-cache warm [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default] [--model m]
-  faber-cache run [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
-                  [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
-  faber-cache open [--project <dir>] [--route system-prompt|fork] [--engine e] [--model m] [--print]
+  faber-cache warm [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default] [--model m] [--effort level] [-- <claude-args...>]
+  faber-cache run [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--model m] [--effort level]
+                  [--uses n] [--json] ("<task>" | --task-file f | --tasks f) [-- <claude-args...>]
+  faber-cache open [--project <dir>] [--route system-prompt|fork] [--engine e] [--model m] [--effort level] [--print] [-- <claude-args...>]
   faber-cache desktop-base [--project <dir>] [--model m] [--json]
   faber-cache desktop-keep-warm-plan [--base <id>] --until <HH:MM|ISO|no> [--json]
   faber-cache desktop-watch [--base <id>] [--until <ISO>]
@@ -46,6 +46,7 @@ const OPTIONS = {
   mode: { type: 'string' },
   engine: { type: 'string' },
   model: { type: 'string' },
+  effort: { type: 'string' },
   uses: { type: 'string' },
   tasks: { type: 'string' },
   'task-file': { type: 'string' },
@@ -114,7 +115,13 @@ async function main(argv: string[]): Promise<number> {
     serveStdio();
     return -1;
   }
-  const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
+  const ddIdx = rest.indexOf('--');
+  const ownRest = ddIdx >= 0 ? rest.slice(0, ddIdx) : rest;
+  const extraArgs = ddIdx >= 0 ? rest.slice(ddIdx + 1) : [];
+  const { values, positionals } = parseArgs({ args: ownRest, options: OPTIONS, allowPositionals: true });
+  if (values.effort !== undefined && !/^[A-Za-z0-9_-]+$/.test(values.effort)) {
+    throw new CacheError(`"${values.effort}" is not a valid effort level (letters, digits, - _ only)`);
+  }
   const ctx = defaultContext();
   const req: TaskRequest = {
     project: values.project ?? process.cwd(),
@@ -123,6 +130,8 @@ async function main(argv: string[]): Promise<number> {
     mode: values.mode as Mode | undefined,
     engine: values.engine,
     model: values.model,
+    effort: values.effort,
+    extraArgs: extraArgs.length > 0 ? extraArgs : undefined,
     uses: values.uses !== undefined ? Number(values.uses) : undefined,
   };
   if (req.uses !== undefined && (!Number.isInteger(req.uses) || req.uses < 1)) throw new CacheError('--uses must be a whole number of at least 1');

@@ -249,3 +249,84 @@ test('06 AC-45: the band redraws once a minute', async () => {
   timers[0].fn();
   assert.deepEqual(invalidated, ['ui.render']);
 });
+
+test('CLI open band shows ctx prefix, FaberSEP Cache packet state, and expiry time', async () => {
+  const mod = await loadMod();
+  const now = Date.parse('2026-12-14T10:30:00.000Z');
+  const tenMinAgo = new Date(now - 10 * 60_000).toISOString();
+  const makeCliHost = (liveObj: Record<string, unknown>) => ({
+    fs: { read: async () => JSON.stringify(liveObj) },
+    env: {
+      get: async (name: string) => {
+        if (name === 'HOME') return '/home/dev';
+        if (name === 'FABER_CACHE_OPEN_ID') return 'open-abc123';
+        return undefined;
+      },
+    },
+    session: { id: async () => '', cwd: async () => '' },
+    ui: { resolve: () => ({ Text: 'Text' }) },
+  });
+
+  const baseLive = {
+    openId: 'open-abc123',
+    packetTokens: 16700,
+    packetFiles: 3,
+    expectedWarm: true,
+    priorLastRequestAt: tenMinAgo,
+    lastRequestAt: null,
+    first: null,
+    last: null,
+  };
+
+  // Waiting before first request (likely warm with expiry time)
+  const waitingWarm = await mod.renderStatusBand(makeCliHost(baseLive), {}, { now: () => now });
+  assert.match(waitingWarm, /faber-cache: packet ~16\.7K \(3 files\) · waiting for 1st msg \(likely warm ~\d{2}:\d{2} \(50m\)\)/);
+
+  // Waiting before first request (cold)
+  const waitingCold = await mod.renderStatusBand(
+    makeCliHost({ ...baseLive, expectedWarm: false, priorLastRequestAt: null }),
+    {},
+    { now: () => now },
+  );
+  assert.match(waitingCold, /cold — will write once/);
+
+  // First request read the packet from cache; later turn grew context
+  const fromCache = await mod.renderStatusBand(
+    makeCliHost({
+      ...baseLive,
+      lastRequestAt: tenMinAgo,
+      first: { input: 2, cacheRead: 30500, cacheWrite: 11700, output: 10 },
+      last: { input: 10, cacheRead: 60000, cacheWrite: 2000, output: 50 },
+    }),
+    {},
+    { now: () => now },
+  );
+  assert.match(fromCache, /^ctx 62\.0K \(read 60\.0K, 97%\) \| faber-cache: packet ~16\.7K · from cache \(1st: 30\.5K read, 11\.7K write\) · warm ~\d{2}:\d{2} \(50m\)$/);
+
+  // First request wrote everything cold (0 read)
+  const cold = await mod.renderStatusBand(
+    makeCliHost({
+      ...baseLive,
+      lastRequestAt: tenMinAgo,
+      first: { input: 2, cacheRead: 0, cacheWrite: 31400, output: 10 },
+      last: { input: 2, cacheRead: 0, cacheWrite: 31400, output: 10 },
+    }),
+    {},
+    { now: () => now },
+  );
+  assert.match(cold, /^ctx 31\.4K \(read 0, 0%\) \| faber-cache: packet ~16\.7K · cold \(written fresh: 31\.4K write, 0 read\) · warm ~\d{2}:\d{2} \(50m\)$/);
+
+  // First request read shared head but wrote the packet fresh; expired after 65m
+  const expiredAt = new Date(now - 65 * 60_000).toISOString();
+  const rebuilt = await mod.renderStatusBand(
+    makeCliHost({
+      ...baseLive,
+      lastRequestAt: expiredAt,
+      first: { input: 2, cacheRead: 10900, cacheWrite: 31400, output: 10 },
+      last: { input: 2, cacheRead: 10900, cacheWrite: 31400, output: 10 },
+    }),
+    {},
+    { now: () => now },
+  );
+  assert.match(rebuilt, /^ctx 42\.3K \(read 10\.9K, 26%\) \| faber-cache: packet ~16\.7K · written fresh \(cold packet: 31\.4K write, 10\.9K shared read\) · expired \(next msg rewrites\)$/);
+});
