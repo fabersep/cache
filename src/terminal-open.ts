@@ -212,10 +212,11 @@ export async function openTerminal(req: OpenTerminalRequest, opts: OpenTerminalO
     if (a === 'keep') keep = d.previous;
   }
 
-  const lockFile = terminalLockFile(deps.home, keep?.key ?? t.key);
-  if (!(await acquire(lockFile, deps.config.limits.lockWaitSec * 1000))) {
-    throw new TerminalError('another open or a keep-warm ping of this key held its lock too long; try again');
-  }
+  const lockWaitMs = deps.config.limits.lockWaitSec * 1000;
+  const lockError = () => new TerminalError('another open or a keep-warm ping of this key held its lock too long; try again');
+  let lockFile = terminalLockFile(deps.home, keep?.key ?? t.key);
+  if (!(await acquire(lockFile, lockWaitMs))) throw lockError();
+  let held = true;
   let launched: Promise<number> | null = null;
   let receiver: TelemetryReceiver | null = null;
   let base: TerminalBase;
@@ -251,16 +252,32 @@ export async function openTerminal(req: OpenTerminalRequest, opts: OpenTerminalO
         base = d3.base;
       } else {
         deps.say(`expired: rebuilding base (base session ${missing} is missing)`);
-        if (confirmOn && (await confirmBuild(deps, null)) === 'cancel') {
-          deps.say('cancelled: nothing was built or started');
-          return { code: 0, base: null, prepared: t };
+        // Never wait for an answer while holding a lock, and build only under this key's own lock (a kept
+        // base of an older packet has another key).
+        const ownLock = terminalLockFile(deps.home, t.key);
+        if (confirmOn || ownLock !== lockFile) {
+          unlock(lockFile);
+          held = false;
+          if (confirmOn && (await confirmBuild(deps, null)) === 'cancel') {
+            deps.say('cancelled: nothing was built or started');
+            return { code: 0, base: null, prepared: t };
+          }
+          lockFile = ownLock;
+          if (!(await acquire(lockFile, lockWaitMs))) throw lockError();
+          held = true;
         }
-        const built = await buildTerminalBase(deps.home, t, deps.runner, deps.now);
-        if ('error' in built) {
-          deps.say(`the base could not be rebuilt, nothing started: ${built.error}`);
-          return { code: 1, base: null, prepared: t };
+        // Another open may have rebuilt it while this one waited.
+        const d4 = decideOpen(deps.config, store.load().bases, t, deps.now());
+        if (d4.case === 'warm' && d4.base && deps.sessionExists(d4.base.project, d4.base.session)) {
+          base = d4.base;
+        } else {
+          const built = await buildTerminalBase(deps.home, t, deps.runner, deps.now);
+          if ('error' in built) {
+            deps.say(`the base could not be rebuilt, nothing started: ${built.error}`);
+            return { code: 1, base: null, prepared: t };
+          }
+          base = built.base;
         }
-        base = built.base;
       }
     }
 
@@ -284,14 +301,16 @@ export async function openTerminal(req: OpenTerminalRequest, opts: OpenTerminalO
       }
     }
     const env = receiver ? { ...process.env, ...receiver.env } : process.env;
-    const args = forkArgs(sharedArgs({ ...t, model: base.model, key: base.key }, base.packetFile), base.session);
+    // A kept base of an older packet excludes its own packet's files, not the new packet's (FR-03.4).
+    const packet = { ...t.packet, excludePaths: base.excludePaths ?? t.packet.excludePaths };
+    const args = forkArgs(sharedArgs({ ...t, packet, model: base.model, key: base.key }, base.packetFile), base.session);
     store.updateBase(base.session, (b) => {
       b.forks += 1;
     });
     launched = deps.launch(claudeBin(), args, t.projectDir, env);
   } finally {
     // The lock is released once the fork has started, not when it ends (FR-01.5).
-    unlock(lockFile);
+    if (held) unlock(lockFile);
   }
   const code = await launched;
   const snap = receiver ? receiver.snapshot() : null;

@@ -45,7 +45,7 @@ The same measurement showed a cheaper path: an interactive fork of a base sessio
 
 ## 3. Explicit Non-Goals
 
-- **NG-01:** no change to `faber-cache run`, `warm`, the MCP tools other than the open-command tool (`FR-01.10`), or the library: they stay on feature 05's system-prompt route. A terminal base is never used by a headless task.
+- **NG-01:** no change to `faber-cache run`, `warm`, the MCP tools other than the open-command tool (`FR-01.10`), or the library's run and warm functions: they stay on feature 05's system-prompt route. A terminal base is never used by a headless task. The library's fresh-session open functions (`planOpen`, `launchOpen`, `OpenPlan`) are removed with that route (`FR-01.1`), a breaking change of the library (owner, 2026-12-14).
 - **NG-02:** no use of a terminal base from the desktop app, and no use of a desktop base (feature 06) from the terminal. The two keep separate records, watchers and commands; stopping one never touches the other.
 - **NG-03:** no always-on service. A watcher is started only by `open` or `keep-warm`, has a finite end time, and exits at that time or when stopped; nothing is installed as a login item or system service.
 - **NG-04:** no engine other than Claude Code. `agy` keeps its prefix route (feature 04); Codex is out of scope.
@@ -193,3 +193,4 @@ Measured from real use, through records and `stats`, not as a release gate (owne
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-14 | discussion | whole spec | claude-opus-5-5 | gpt-6.2-astra (high) | done | private |
 | 2026-12-14 | approval | whole spec | — | — | approved by the owner | private |
+| 2026-12-14 | waiver | NG-01 (library open functions removed) | — | — | owner: few users yet, the breaking removal ships as `feat!:` | private |

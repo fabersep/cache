@@ -20,6 +20,9 @@ import { openTerminal, OpenTerminalDeps } from '../src/terminal-open.js';
 import { terminalLockFile, TerminalKeepWarmWatcher } from '../src/terminal-watcher.js';
 import { terminalBandLine } from '../src/terminal-status.js';
 import { acquire, unlock } from '../src/lock.js';
+import { startDesktopBase } from '../src/desktop-base.js';
+import { DesktopKeepWarmWatcher } from '../src/desktop-watcher.js';
+import { buildReport } from '../src/report.js';
 import { Env, setup } from './helpers.js';
 
 const MIN = 60_000;
@@ -616,13 +619,33 @@ test('11 AC-56: a detectable login change stops the watcher before a ping', asyn
 test('11 AC-61: the terminal hold is released apart from a desktop hold', async () => {
   const e = setup();
   const x = await watchFor(e);
-  const desktopHold = { active: true };
+  // A real desktop keep-warm watcher with its own hold, running at the same time.
+  let clock = T0;
+  const desk = startDesktopBase(e.home, e.ctx().config, { project: e.project, model: 'claude-opus-5-5', sessionId: 'sess-desk', hostSessionId: 'local_sess-desk', now: clock });
+  const deskHolds: { active: boolean }[] = [];
+  const d = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: desk.base.id,
+    until: new Date(T0 + 480 * MIN).toISOString(),
+    sessionId: 'sess-desk',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: () => {
+      const hold = { active: true, release: () => (hold.active = false) };
+      deskHolds.push(hold);
+      return hold;
+    },
+  });
+  clock = T0 + 1 * MIN;
+  d.step();
   x.setNow(T0 + 1 * MIN);
   await x.w.step();
+  assert.equal(x.holds[0].active, true);
+  assert.equal(deskHolds.length, 1);
   x.setNow(T0 + 240 * MIN);
   await x.w.step();
-  assert.equal(x.holds[0].active, false);
-  assert.equal(desktopHold.active, true);
+  assert.equal(x.holds[0].active, false, 'the terminal hold ends at its end time');
+  assert.equal(deskHolds[0].active, true, 'the desktop hold is untouched');
 });
 
 test('11 AC-62: a project setting overrides the global span', async () => {
@@ -692,6 +715,15 @@ test('11 AC-49, AC-71: the MCP open-command tool returns read-only build and for
     assert.match(c, /--permission-mode dontAsk/);
   }
   assert.equal(e.calls().length, before);
+  // AC-49: with a current read-only base, the tool returns only its fork command.
+  const ro = await openTerminal({ project: e.project, forceReadOnly: true }, {}, harness(e).deps);
+  const before2 = e.calls().length;
+  const res2 = await new McpServer(e.ctx({ now: () => T0 + MIN })).callTool('cache_open_command', { project: e.project });
+  const out2 = JSON.parse(res2.content[0].text) as { commands: string[] };
+  assert.equal(out2.commands.length, 1);
+  assert.match(out2.commands[0], new RegExp(`--resume ${ro.base!.session} --fork-session`));
+  assert.match(out2.commands[0], /--tools Read,Glob,Grep/);
+  assert.equal(e.calls().length, before2);
 });
 
 test('11 AC-50: an open while another fork sits at its prompt goes ahead at once', async () => {
@@ -724,4 +756,144 @@ test('11 AC-38: an open during a ping waits for it', async () => {
   unlock(lock);
   await opening;
   assert.equal(h.launches.length, 2);
+});
+
+// Review fixes (PR 56)
+
+test('11 FR-01.2: two checkouts with the same packet get separate keys and bases', async () => {
+  const e = setup();
+  const other = path.join(path.dirname(e.project), 'project-worktree');
+  fs.cpSync(e.project, other, { recursive: true });
+  const h = harness(e);
+  const a = await openTerminal({ project: e.project }, {}, h.deps);
+  const b = await openTerminal({ project: other }, {}, h.deps);
+  assert.notEqual(a.prepared.key, b.prepared.key);
+  assert.notEqual(a.prepared.stem, b.prepared.stem);
+  assert.equal(builds(e).length, 2);
+  assert.notEqual(b.base!.session, a.base!.session);
+  assert.equal(b.base!.project, other);
+  assert.equal(h.launches[1].cwd, other);
+  assert.ok(h.said.some((l) => l.startsWith('cold: building base')), 'the second checkout is cold, not a packet change');
+  assert.ok(!h.said.some((l) => l.startsWith('packet changed')));
+});
+
+test('11 FR-05.4: a ping that waited past the lifetime lapses instead of pinging', async () => {
+  const e = setup();
+  const x = await watchFor(e);
+  const lock = terminalLockFile(e.home, x.key);
+  assert.ok(await acquire(lock, 1000));
+  x.setNow(T0 + 55 * MIN);
+  const stepping = x.w.step();
+  setTimeout(() => {
+    x.setNow(T0 + 70 * MIN);
+    unlock(lock);
+  }, 50);
+  assert.deepEqual(await stepping, { action: 'wait' });
+  assert.equal(pings(e).length, 0);
+  assert.equal(store(e).watcher(x.key)!.state, 'lapsed');
+});
+
+test('11 FR-05.3: a packet that can no longer be built stops the watcher cleanly', async () => {
+  const e = setup();
+  const h = harness(e);
+  const r = await openTerminal({ project: e.project }, {}, h.deps);
+  const w = new TerminalKeepWarmWatcher({
+    home: e.home,
+    config: h.deps.config,
+    key: r.prepared.key,
+    owner: store(e).watcher(r.prepared.key)!.owner,
+    runner: runClaude,
+    now: () => T0 + 50 * MIN,
+    platform: 'linux',
+    packetHash: () => {
+      throw new Error('packet refused by the secret and machine-path scan');
+    },
+    login: () => null,
+  });
+  assert.deepEqual(await w.step(), { action: 'exit', reason: 'stopped (packet changed)' });
+  assert.equal(pings(e).length, 0);
+  const saved = store(e).watcher(r.prepared.key)!;
+  assert.equal(saved.state, 'stopped (packet changed)');
+  assert.match(saved.error ?? '', /secret/);
+});
+
+test('11 FR-01.7: the rebuild question is asked without holding the key lock', async () => {
+  const e = setup();
+  const first = await openTerminal({ project: e.project }, {}, harness(e).deps);
+  const old = first.base!.session;
+  const lock = terminalLockFile(e.home, first.prepared.key);
+  const heldWhileAsked: boolean[] = [];
+  const h = harness(e, {
+    isTTY: true,
+    sessionExists: (_p, s) => s !== old && fs.existsSync(path.join(e.fakeDir, 'sessions', `${s}.json`)),
+    ask: async () => {
+      heldWhileAsked.push(fs.existsSync(lock));
+      return 'y';
+    },
+  });
+  h.setNow(T0 + 10 * MIN);
+  const r = await openTerminal({ project: e.project }, { confirm: true }, h.deps);
+  assert.equal(r.code, 0);
+  assert.deepEqual(heldWhileAsked, [false]);
+  assert.notEqual(r.base!.session, old);
+  assert.equal(builds(e).length, 2);
+  assert.equal(fs.existsSync(lock), false, 'the lock is released after the fork starts');
+});
+
+test('11 FR-06.1: --no-keep-awake on a running watcher releases its hold at the next check', async () => {
+  const e = setup();
+  const x = await watchFor(e);
+  x.setNow(T0 + 1 * MIN);
+  await x.w.step();
+  assert.equal(x.holds[0].active, true);
+  const base = store(e).load().bases[0];
+  const res = applyKeepWarm(e.home, x.h.deps.config, base, { kind: 'default' }, { nowMs: T0 + 2 * MIN, noKeepAwake: true, platform: 'darwin', spawn: () => null });
+  assert.equal(res.started, false);
+  assert.equal(store(e).watcher(x.key)!.keepAwake, false);
+  x.setNow(T0 + 3 * MIN);
+  await x.w.step();
+  assert.equal(x.holds[0].active, false);
+  assert.equal(x.holds.length, 1, 'no new hold is taken');
+});
+
+test('11 FR-07.3: health stays unknown until a reference read exists', async () => {
+  const e = setup();
+  const r = await openTerminal({ project: e.project }, {}, harness(e).deps);
+  recordForkFirstRequest(e.home, r.base!.session, { input: 1, cacheWrite: 11_000, cacheRead: 20_000, output: 1 }, T0 + MIN);
+  const st = status(e.ctx({ now: () => T0 + 2 * MIN }), { project: e.project });
+  // The first fork writes the interactive part and carries no check, so no reference read yet.
+  assert.equal(store(e).base(r.base!.session)!.refRead, null);
+  assert.equal(st.terminalBases[0].health, 'unknown');
+});
+
+test('11 feature 09: a broken terminal base and a failed watcher appear in the report', async () => {
+  const e = setup();
+  const r = await openTerminal({ project: e.project }, {}, harness(e).deps);
+  store(e).updateBase(r.base!.session, (b) => {
+    b.status = 'broken';
+    b.cause = 'a fork read far less than the base';
+  });
+  store(e).update((d) => {
+    const w = d.watchers[r.prepared.key];
+    w.state = 'error';
+    w.error = 'ping failed';
+  });
+  const rep = buildReport(e.home, { now: T0 + 2 * MIN });
+  assert.match(rep.text, /terminal base/);
+  assert.match(rep.text, /terminal keep-warm watcher/);
+  assert.match(rep.text, /ping failed/);
+});
+
+test('11 stats: the terminal block counts builds and pings only as paid', async () => {
+  const e = setup();
+  const h = harness(e, { launch: async () => 0 });
+  await openTerminal({ project: e.project }, {}, h.deps);
+  const { computeStats } = await import('../src/stats.js');
+  const rows = computeStats(e.home, { now: T0 + 2 * MIN }).filter((r) => r.mode === 'terminal-base');
+  assert.equal(rows.length, 1);
+  const build = e.records().filter((r) => r.kind === 'build');
+  const opens = e.records().filter((r) => r.kind === 'open');
+  assert.ok(opens.length >= 1);
+  const { inputEquivalents } = await import('../src/cost.js');
+  assert.equal(rows[0].paidEquivalents, Math.round(build.reduce((n, r) => n + inputEquivalents(r.total), 0)));
 });

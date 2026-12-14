@@ -68,7 +68,9 @@ export function computeStats(
       : runs.filter((r) => (r.base === 'with-base' || r.base === 'prefix') && r.readShare !== null && r.outcome === 'ok');
     const builds = list.filter((r) => r.kind === 'build' && r.outcome === 'ok');
     const warmups = list.filter((r) => r.kind === 'warmup');
-    const paid = list.reduce((n, r) => n + inputEquivalents(r.total), 0);
+    // Terminal base route: an open record's total is the whole interactive session, not cache overhead.
+    const paidList = head.mode === 'terminal-base' ? list.filter((r) => r.kind === 'build' || r.kind === 'ping') : list;
+    const paid = paidList.reduce((n, r) => n + inputEquivalents(r.total), 0);
     const overhead = [...builds, ...warmups].reduce((n, r) => n + inputEquivalents(r.total), 0);
     const forks = isSystemPrompt ? [] : runs.filter((r) => r.base === 'with-base' && r.outcome === 'ok');
     const saved = forks.length ? forks.reduce((n, r) => n + forkSaving(r), 0) - overhead : 0;

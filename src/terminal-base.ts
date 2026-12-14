@@ -57,6 +57,8 @@ export interface TerminalBase {
   packetFile: string;
   /** File label to content hash, for the changed-files list (FR-03.1). */
   packetFiles: Record<string, string>;
+  /** The packet's auto-loaded files excluded on the build, so every fork excludes the same ones. */
+  excludePaths?: string[];
   packetTokens: number;
   builtAt: string;
   /** The last request that read this base session: its build, a ping, or a fork's first request (FR-02.1). */
@@ -245,8 +247,10 @@ export function prepareTerminal(config: Config, req: { project: string; model?: 
   const engineVersion = claudeVersion();
   if (!engineVersion) throw new TerminalError('Claude Code is not installed or not on PATH (`claude --version` failed)');
   const login = claudeLoginId();
+  // The project is part of the key (FR-01.2): two checkouts with the same packet never share a base.
   const stemParts = {
     route: TERMINAL_ROUTE,
+    project: projectDir,
     engine: 'claude',
     engineVersion,
     model,
@@ -509,6 +513,7 @@ export async function buildTerminalBase(
         packetHash: t.packet.hash,
         packetFile,
         packetFiles: packetFileHashes(t.packet),
+        excludePaths: t.packet.excludePaths,
         packetTokens: t.packetTokens,
         builtAt: at,
         lastReadAt: at,
@@ -663,13 +668,22 @@ export function applyKeepWarm(
   const awake = keepAwakeNote(platform, keepAwake);
   const awakeText = awake === null ? `computer kept awake until ${hhmm(until)}` : awake === 'off' ? 'computer may sleep (keep-awake off)' : `keep-awake ${awake}`;
   if (alive && existing) {
-    if (choice.kind === 'default') return { line: null, started: false, stopped: false };
+    // `--no-keep-awake` on a running watcher turns its hold off at the next check; a default open keeps its end time.
+    const awakeOff = Boolean(opts.noKeepAwake) && existing.keepAwake;
+    if (choice.kind === 'default' && !awakeOff) return { line: null, started: false, stopped: false };
+    const runningUntil = choice.kind === 'default' ? existing.until : until;
     store.update((d) => {
       const w = d.watchers[base.key];
-      if (w) w.until = until;
+      if (w) {
+        w.until = runningUntil;
+        if (awakeOff) {
+          w.keepAwake = false;
+          w.keepAwakeNote = awake;
+        }
+      }
     });
     return {
-      line: `keep-warm: until ${hhmm(until)} (the running watcher takes it at its next check); one ping ${cost.ping}, idle span ${cost.idle} vs rebuild ${cost.rebuild} (estimated); ${awakeText}; ${stop}`,
+      line: `keep-warm: until ${hhmm(runningUntil)} (the running watcher takes it at its next check); one ping ${cost.ping}, idle span ${cost.idle} vs rebuild ${cost.rebuild} (estimated); ${awakeText}; ${stop}`,
       started: false,
       stopped: false,
     };

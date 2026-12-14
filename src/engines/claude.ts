@@ -102,9 +102,12 @@ function parseAuthStatus(stdout: string, exitStatus: number | null): { loggedIn:
   }
 }
 
-/** Hashed active login identifier from `claude auth status` when available, else null (R-08). */
-export function claudeLoginId(): string | null {
-  if (loginIdCache !== undefined) return loginIdCache;
+/**
+ * Hashed active login identifier from `claude auth status` when available, else null (R-08).
+ * `fresh` skips the per-process cache: a long-lived watcher must see a login change (feature 11 FR-05.9).
+ */
+export function claudeLoginId(fresh = false): string | null {
+  if (!fresh && loginIdCache !== undefined) return loginIdCache;
   const out = spawnSync(...binCommand(claudeBin(), ['auth', 'status']), { encoding: 'utf8' });
   loginIdCache = parseAuthStatus(out.stdout ?? '', out.status).loginId;
   return loginIdCache;

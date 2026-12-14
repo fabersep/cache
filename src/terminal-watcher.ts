@@ -135,6 +135,7 @@ export class TerminalKeepWarmWatcher {
       return { action: 'wait' };
     }
     if (w.state === 'lapsed') this.write((x) => (x.state = 'running'));
+    if (!w.keepAwake) this.releaseHold();
     this.takeHold(w);
 
     if (age < TERMINAL_IDLE_GAP_MIN * 60_000) {
@@ -144,10 +145,16 @@ export class TerminalKeepWarmWatcher {
 
     // FR-05.3: a changed packet stops the watcher before any ping.
     const project = base.project;
-    const hashNow = (this.opts.packetHash ?? ((p) => buildPacket(this.opts.config, p).hash))(project);
+    let hashNow: string;
+    try {
+      hashNow = (this.opts.packetHash ?? ((p) => buildPacket(this.opts.config, p).hash))(project);
+    } catch (e) {
+      // A packet that can no longer be built (a file removed, refused by the scan) is a changed packet.
+      return this.finish('stopped (packet changed)', (w) => (w.error = String((e as Error).message ?? e).slice(0, 500)));
+    }
     if (hashNow !== base.packetHash) return this.finish('stopped (packet changed)');
-    // FR-05.9: a detectable login change stops it too.
-    const login = (this.opts.login ?? claudeLoginId)();
+    // FR-05.9: a detectable login change stops it too; read fresh, never the process's cached value.
+    const login = (this.opts.login ?? (() => claudeLoginId(true)))();
     if (base.login && login && login !== base.login) return this.finish('stopped (login changed)');
 
     // FR-05.7: a ping and an open of the key never run at once.
@@ -168,6 +175,17 @@ export class TerminalKeepWarmWatcher {
       const fresh = this.currentBase();
       if (!fresh || fresh.session !== base.session || t2 - Date.parse(fresh.lastReadAt) < TERMINAL_IDLE_GAP_MIN * 60_000) {
         this.write(() => undefined);
+        return { action: 'wait' };
+      }
+      // The wait may have outlived the base, or an open may have marked it gone or broken (FR-05.4).
+      if (fresh.status !== 'current' || t2 - Date.parse(fresh.lastReadAt) >= lifetimeMs(this.opts.config)) {
+        this.releaseHold();
+        this.write((x) => {
+          if (x.state !== 'lapsed') {
+            x.state = 'lapsed';
+            x.lapsedAt = new Date(t2).toISOString();
+          }
+        });
         return { action: 'wait' };
       }
       return await this.ping(fresh);

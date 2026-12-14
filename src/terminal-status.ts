@@ -73,7 +73,8 @@ export function terminalStatus(home: string, config: Config, projectDir: string,
         forks: b.forks,
         pings: b.pings,
         likelyWarmUntil: b.status === 'current' && nowMs <= until ? new Date(until).toISOString() : null,
-        health: b.status === 'broken' ? 'broken' : b.reported ? 'ok' : 'unknown',
+        // The first fork carries no check (FR-07.3): ok only once a reference read exists.
+        health: b.status === 'broken' ? 'broken' : b.reported && b.refRead !== null ? 'ok' : 'unknown',
         watcher: w ? watcherStatus(w, b, nowMs) : null,
       };
     });
