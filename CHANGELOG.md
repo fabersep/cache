@@ -2,6 +2,13 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.9.0](https://github.com/fabersep/cache/compare/v0.8.0...v0.9.0) (2026-12-14)
+
+
+### Features
+
+* per-fork CLI flags, fork-centric terminal statusline, and active open stats ([#58](https://github.com/fabersep/cache/issues/58)) ([435e02b](https://github.com/fabersep/cache/commit/435e02b671712b7f13295c6457d2aeb269d36d31))
+
 ## [0.8.0](https://github.com/fabersep/cache/compare/v0.7.1...v0.8.0) (2026-12-14)
 
 
