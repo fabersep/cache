@@ -13,6 +13,7 @@ import {
   prepareTerminal,
   recordForkFirstRequest,
   stopTerminalWatchers,
+  terminalRecord,
   TerminalStore,
   TERMINAL_PING_MESSAGE,
 } from '../src/terminal-base.js';
@@ -882,18 +883,58 @@ test('11 feature 09: a broken terminal base and a failed watcher appear in the r
   assert.match(rep.text, /terminal base/);
   assert.match(rep.text, /terminal keep-warm watcher/);
   assert.match(rep.text, /ping failed/);
+  // Their records are listed too.
+  assert.match(rep.text, new RegExp(`build terminal-base key ${r.prepared.key}`));
 });
 
 test('11 stats: the terminal block counts builds and pings only as paid', async () => {
   const e = setup();
-  const h = harness(e, { launch: async () => 0 });
-  await openTerminal({ project: e.project }, {}, h.deps);
+  const r = await openTerminal({ project: e.project }, {}, harness(e).deps);
+  const t = { ...r.prepared, packetHash: r.base!.packetHash };
+  // A whole interactive session's total, which must not count as cache overhead, and one ping.
+  terminalRecord(e.home, t, { kind: 'open', outcome: 'ok', fromSession: r.base!.session, total: { input: 50_000, cacheWrite: 40_000, cacheRead: 900_000, output: 20_000 } }, T0 + MIN);
+  terminalRecord(e.home, t, { kind: 'ping', outcome: 'ok', fromSession: r.base!.session, total: { input: 10, cacheWrite: 300, cacheRead: 30_000, output: 5 } }, T0 + MIN);
   const { computeStats } = await import('../src/stats.js');
-  const rows = computeStats(e.home, { now: T0 + 2 * MIN }).filter((r) => r.mode === 'terminal-base');
-  assert.equal(rows.length, 1);
-  const build = e.records().filter((r) => r.kind === 'build');
-  const opens = e.records().filter((r) => r.kind === 'open');
-  assert.ok(opens.length >= 1);
   const { inputEquivalents } = await import('../src/cost.js');
-  assert.equal(rows[0].paidEquivalents, Math.round(build.reduce((n, r) => n + inputEquivalents(r.total), 0)));
+  const rows = computeStats(e.home, { now: T0 + 2 * MIN }).filter((x) => x.mode === 'terminal-base');
+  assert.equal(rows.length, 1);
+  const paidKinds = e.records().filter((x) => x.kind === 'build' || x.kind === 'ping');
+  const all = e.records().filter((x) => x.mode === 'terminal-base');
+  const expected = Math.round(paidKinds.reduce((n, x) => n + inputEquivalents(x.total), 0));
+  assert.equal(rows[0].paidEquivalents, expected);
+  assert.ok(Math.round(all.reduce((n, x) => n + inputEquivalents(x.total), 0)) > expected, 'the open total is left out');
+});
+
+test('11 FR-04.2: updating a running watcher prints its stored keep-awake state and end time', async () => {
+  const e = setup();
+  const x = await watchFor(e, { keepAwake: false });
+  x.setNow(T0 + 1 * MIN);
+  await x.w.step();
+  const base = store(e).load().bases[0];
+  const res = applyKeepWarm(e.home, x.h.deps.config, base, { kind: 'until', untilMs: T0 + 120 * MIN }, { nowMs: T0 + 2 * MIN, platform: 'darwin', spawn: () => null });
+  assert.equal(res.started, false);
+  assert.match(res.line ?? '', /computer may sleep \(keep-awake off\)/);
+  assert.match(res.line ?? '', /\(2 pings\)/, 'idle cost over the 118 minutes left');
+  assert.equal(store(e).watcher(x.key)!.keepAwake, false);
+});
+
+test('11 FR-05.3: a packet that changes during the ping lock wait stops the watcher without a ping', async () => {
+  const e = setup();
+  const h = harness(e);
+  const r = await openTerminal({ project: e.project }, {}, h.deps);
+  const w = new TerminalKeepWarmWatcher({
+    home: e.home,
+    config: h.deps.config,
+    key: r.prepared.key,
+    owner: store(e).watcher(r.prepared.key)!.owner,
+    runner: runClaude,
+    now: () => T0 + 50 * MIN,
+    platform: 'linux',
+    // The check before the lock still sees the old packet.
+    packetHash: () => r.base!.packetHash,
+    login: () => null,
+  });
+  fs.appendFileSync(path.join(e.project, 'AGENTS.md'), 'A new rule.\n');
+  assert.deepEqual(await w.step(), { action: 'exit', reason: 'stopped (packet changed)' });
+  assert.equal(pings(e).length, 0);
 });

@@ -196,7 +196,14 @@ export class TerminalKeepWarmWatcher {
 
   private async ping(base: TerminalBase): Promise<TerminalStep> {
     const { profile } = resolveProfile(this.opts.config, base.project, base.profile);
-    const packet = buildPacket(this.opts.config, base.project);
+    let packet: ReturnType<typeof buildPacket>;
+    try {
+      packet = buildPacket(this.opts.config, base.project);
+    } catch (e) {
+      // The packet broke during the lock wait: the same stop as before the wait (FR-05.3).
+      return this.finish('stopped (packet changed)', (w) => (w.error = String((e as Error).message ?? e).slice(0, 500)));
+    }
+    if (packet.hash !== base.packetHash) return this.finish('stopped (packet changed)');
     const t = { profile, model: base.model, packet, projectDir: base.project, key: base.key };
     const args = pingArgs(sharedArgs(t, base.packetFile), base.session);
     let last: EngineRun | null = null;

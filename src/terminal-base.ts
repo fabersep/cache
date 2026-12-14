@@ -666,24 +666,30 @@ export function applyKeepWarm(
   const stop = `stop: faber-cache keep-warm stop --project ${base.project}`;
   const cost = keepWarmCost(base, base.model, untilMs - opts.nowMs);
   const awake = keepAwakeNote(platform, keepAwake);
-  const awakeText = awake === null ? `computer kept awake until ${hhmm(until)}` : awake === 'off' ? 'computer may sleep (keep-awake off)' : `keep-awake ${awake}`;
+  const awakeTextOf = (note: string | null, endIso: string) =>
+    note === null ? `computer kept awake until ${hhmm(endIso)}` : note === 'off' ? 'computer may sleep (keep-awake off)' : `keep-awake ${note}`;
+  const awakeText = awakeTextOf(awake, until);
   if (alive && existing) {
     // `--no-keep-awake` on a running watcher turns its hold off at the next check; a default open keeps its end time.
     const awakeOff = Boolean(opts.noKeepAwake) && existing.keepAwake;
     if (choice.kind === 'default' && !awakeOff) return { line: null, started: false, stopped: false };
     const runningUntil = choice.kind === 'default' ? existing.until : until;
+    // The line describes the watcher as stored after this update, not the request alone.
+    const runningKeepAwake = awakeOff ? false : existing.keepAwake;
+    const runningNote = keepAwakeNote(platform, runningKeepAwake);
+    const runningCost = keepWarmCost(base, base.model, Math.max(0, Date.parse(runningUntil) - opts.nowMs));
     store.update((d) => {
       const w = d.watchers[base.key];
       if (w) {
         w.until = runningUntil;
         if (awakeOff) {
           w.keepAwake = false;
-          w.keepAwakeNote = awake;
+          w.keepAwakeNote = runningNote;
         }
       }
     });
     return {
-      line: `keep-warm: until ${hhmm(runningUntil)} (the running watcher takes it at its next check); one ping ${cost.ping}, idle span ${cost.idle} vs rebuild ${cost.rebuild} (estimated); ${awakeText}; ${stop}`,
+      line: `keep-warm: until ${hhmm(runningUntil)} (the running watcher takes it at its next check); one ping ${runningCost.ping}, idle span ${runningCost.idle} vs rebuild ${runningCost.rebuild} (estimated); ${awakeTextOf(runningNote, runningUntil)}; ${stop}`,
       started: false,
       stopped: false,
     };

@@ -250,6 +250,15 @@ export async function openTerminal(req: OpenTerminalRequest, opts: OpenTerminalO
       const d3 = decideOpen(deps.config, store.load().bases, t, deps.now());
       if (d3.case === 'warm' && d3.base && d3.base.session !== missing && deps.sessionExists(d3.base.project, d3.base.session)) {
         base = d3.base;
+        // A kept base's lock is another key's: fork the rebuilt base under its own key's lock.
+        const ownLock = terminalLockFile(deps.home, t.key);
+        if (ownLock !== lockFile) {
+          unlock(lockFile);
+          held = false;
+          lockFile = ownLock;
+          if (!(await acquire(lockFile, lockWaitMs))) throw lockError();
+          held = true;
+        }
       } else {
         deps.say(`expired: rebuilding base (base session ${missing} is missing)`);
         // Never wait for an answer while holding a lock, and build only under this key's own lock (a kept
