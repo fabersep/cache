@@ -2,7 +2,7 @@
 id: project.faber-cache.master-prd
 type: master_prd
 status: draft
-last_updated: 2026-12-12
+last_updated: 2026-12-14
 ---
 
 # FaberSEP Cache (`@fabersep/cache`) — Master Product Requirements Document (PRD)
@@ -103,6 +103,7 @@ flowchart LR
 | **Shared base sessions** | `In progress` (v0.1: Claude Code) | [01-shared-base-sessions](features/01-shared-base-sessions/prd.md) | Base key, modes and profiles, warm-up where needed, registry and locks, headless runs and parallel fan-out, interactive open, per-engine adapters (Claude first, Codex, agy prefix mode), MCP tools, run records, stats and doctor |
 | **Claude Code usage and integration** | `Draft` (v0.5) | [05-claude-usage](features/05-claude-usage/prd.md) | Terminal and runner side on Claude Code: packet in the system prompt for `run` and `open`, warm-up before a parallel fan-out, packet stability and churn warning, `status`, fork mode in `context` |
 | **Desktop base plugin** | `Draft` (v0.5) | [06-claude-desktop-base](features/06-claude-desktop-base/prd.md) | A separate Claude plugin for the desktop app: `faber-cache-base` skill for a morning base, keep-warm on by default for a set span or until a chosen time, a status band for the base and its forks; calls the same `faber-cache` commands |
+| **Terminal base route and keep-warm** | `Draft` (v0.8) | [11-terminal-base-route](features/11-terminal-base-route/prd.md) | `faber-cache open` forks one managed base per key instead of a fresh session (less than half the write per open), and one terminal watcher per key keeps the base warm with a headless resume until an end time; `run` stays on the system-prompt route |
 | **Packet files** | `Draft` (v0.7) | [10-packet-files](features/10-packet-files/prd.md) | `faber-cache packet` lists, adds and removes the project's packet files with an immediate size and secret check, one list per project across git worktrees, and a file counts as loaded by the app only when the app loads it at session start |
 | **Packet builder** | `Planned` (later feature) | — | Build the stable part from memory, spec and atlas outputs in a fixed order; until then the packet is a list of files from config |
 | **Usage stats and share card** | `In review` (v0.6, built) | [07-usage-stats-card](features/07-usage-stats-card/prd.md) | Desktop activity history and fork usage, daily and weekly summaries (`stats --today`, `--week`), conservative saving with list-price dollars, and an anonymous share card (`stats --card`) a user may copy and send anywhere; nothing is sent |
