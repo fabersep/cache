@@ -7,7 +7,8 @@ import { CacheError, defaultContext, runTask, runTasks, status, TaskRequest, Tas
 import { parseKeepWarm, prepareTerminal, stopTerminalWatchers, TerminalError, TerminalStore, applyKeepWarm, buildTerminalBase, decideOpen, openLine } from './terminal-base.js';
 import { defaultOpenDeps, openCommands, openTerminal, refuseOpenRoute } from './terminal-open.js';
 import { TerminalKeepWarmWatcher, terminalLockFile } from './terminal-watcher.js';
-import { terminalBandLine } from './terminal-status.js';
+import { renderTerminalBand } from './terminal-status.js';
+import { FORK_ID_ENV } from './terminal-live.js';
 import { acquire, unlock } from './lock.js';
 import {
   DesktopBaseRegistry,
@@ -43,7 +44,7 @@ Usage (--project defaults to the current folder):
   faber-cache warm [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default] [--model m]
   faber-cache run [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
-  faber-cache open [--project <dir>] [--model m] [--keep-warm <90m|4h|HH:MM|off>] [--no-keep-awake] [--confirm] [--print]
+  faber-cache open [--project <dir>] [--model m] [--effort <level>] [--keep-warm <90m|4h|HH:MM|off>] [--no-keep-awake] [--confirm] [--print] [-- <claude-args...>]
   faber-cache keep-warm [--project <dir>] [--model m] [--keep-warm <90m|4h|HH:MM|off>] [--no-keep-awake]
   faber-cache keep-warm stop [--project <dir>] [--model m] [--all]
   faber-cache desktop-base [--project <dir>] [--model m] [--json]
@@ -71,6 +72,7 @@ const OPTIONS = {
   mode: { type: 'string' },
   engine: { type: 'string' },
   model: { type: 'string' },
+  effort: { type: 'string' },
   uses: { type: 'string' },
   tasks: { type: 'string' },
   'task-file': { type: 'string' },
@@ -153,7 +155,11 @@ async function main(argv: string[]): Promise<number> {
     serveStdio();
     return -1;
   }
-  const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
+  // Split at the first `--` for `open` so per-fork Claude Code args stay separate from `faber-cache` options (FR-01.4).
+  const dashIdx = cmd === 'open' ? rest.indexOf('--') : -1;
+  const parseInput = dashIdx >= 0 ? rest.slice(0, dashIdx) : rest;
+  const extraOpenArgs = dashIdx >= 0 ? rest.slice(dashIdx + 1) : [];
+  const { values, positionals } = parseArgs({ args: parseInput, options: OPTIONS, allowPositionals: true });
   const ctx = defaultContext();
   const req: TaskRequest = {
     project: values.project ?? process.cwd(),
@@ -343,10 +349,19 @@ async function main(argv: string[]): Promise<number> {
       } catch {
         input = null;
       }
-      const ctxLine = formatStatusLine(input, loadDesktopPluginSettings(ctx.home).handoffWarnAt);
-      // Feature 11 FR-07.2: a fork of a terminal base shows the base and its watcher.
-      const band = values['terminal-key'] ? terminalBandLine(ctx.home, ctx.config, values['terminal-key'], ctx.now()) : '';
-      const line = [band, ctxLine].filter(Boolean).join(' · ');
+      const warnAt = loadDesktopPluginSettings(ctx.home).handoffWarnAt;
+      let line = '';
+      if (values['terminal-key']) {
+        // Feature 11 FR-07.2 + R-04: before 1st message, current_usage echoes the base's usage, so show context only after 1st message.
+        const band = renderTerminalBand(ctx.home, ctx.config, values['terminal-key'], ctx.now(), {
+          forkId: process.env[FORK_ID_ENV] ?? null,
+          input,
+        });
+        const ctxLine = band.hasFirstMessage ? formatStatusLine(input, warnAt) : '';
+        line = [band.line, ctxLine].filter(Boolean).join(' · ');
+      } else {
+        line = formatStatusLine(input, warnAt);
+      }
       if (line) console.log(line);
       return 0;
     }
@@ -526,10 +541,20 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'open': {
       // Feature 11: the terminal base route is the only route for open (FR-01.1).
-      const oreq = { project: req.project, model: req.model, profile: req.profile, route: values.route, engine: req.engine };
+      const oreq = {
+        project: req.project,
+        model: req.model,
+        profile: req.profile,
+        route: values.route,
+        engine: req.engine,
+        effort: values.effort,
+        extraArgs: extraOpenArgs.length ? extraOpenArgs : undefined,
+      };
       if (values.print) {
         const out = openCommands(ctx.home, ctx.config, oreq, ctx.now());
+        for (const w of out.warnings) process.stderr.write(`faber-cache: ${w}\n`);
         for (const c of out.commands) console.log(c);
+        process.stderr.write(`faber-cache: ${out.note}\n`);
         return 0;
       }
       const res = await openTerminal(
@@ -637,7 +662,7 @@ async function main(argv: string[]): Promise<number> {
         return 2;
       }
       const project = values.project ? resolveProject(values.project) : undefined;
-      const summary = computeSummary(ctx.home, period, { project });
+      const summary = computeSummary(ctx.home, period, { project, includeActive: !values.card });
       if (values.card) {
         if (summary.empty) {
           console.log('nothing to share yet: no activity in this period');

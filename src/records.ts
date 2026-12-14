@@ -57,6 +57,8 @@ export interface RunRecord {
   note?: string;
   /** The entry's health after this request, when not ok (feature 09 FR-05.1). */
   health?: { state: string; cause: string };
+  /** Unique live fork identifier for terminal `open` records, used to deduplicate active opens in `stats` (feature 11 FR-01.8). */
+  forkId?: string;
 }
 
 export function recordsDir(home: string): string {

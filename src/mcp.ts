@@ -47,8 +47,16 @@ export const MCP_TOOLS = [
   {
     name: 'cache_open_command',
     description:
-      'The shell commands `faber-cache open --print` prints (feature 11): the base build when one is needed, then the interactive fork of the base, both with the read-only profile. Builds, forks and starts nothing.',
-    inputSchema: { type: 'object', properties: { project, model: { type: 'string' } }, required: ['project'] },
+      'The shell commands `faber-cache open --print` prints (feature 11): the base build when one is needed, then the interactive fork of the base, both with the read-only profile. Accepts optional effort for the fork only (never free pass-through arguments). Builds, forks and starts nothing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project,
+        model: { type: 'string' },
+        effort: { type: 'string', description: 'Optional reasoning effort passed to the fork command only.' },
+      },
+      required: ['project'],
+    },
   },
 ];
 
@@ -100,13 +108,14 @@ export class McpServer {
         case 'cache_run':
           return await this.cacheRun(req, args);
         case 'cache_open_command': {
-          // FR-01.10: the read-only profile on both commands; its tool list gives it its own key.
+          // FR-01.10: the read-only profile on both commands; accepts effort only, never free pass-through args.
           const out = openCommands(this.ctx.home, this.ctx.config, {
             project: req.project,
             model: typeof args.model === 'string' ? args.model : undefined,
+            effort: typeof args.effort === 'string' ? args.effort : undefined,
             forceReadOnly: true,
           }, this.ctx.now());
-          return text({ commands: out.commands, command: out.commands.join('\n'), key: out.prepared.key });
+          return text({ commands: out.commands, command: out.commands.join('\n'), key: out.prepared.key, note: out.note });
         }
         default:
           return text(`unknown tool ${name}`, true);

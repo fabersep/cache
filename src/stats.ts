@@ -1,6 +1,7 @@
 import { ChurnWarning, computeAllPacketChurn, readRecords, RunRecord } from './records.js';
 import { resolveProject } from './config.js';
 import { forkSaving, inputEquivalents, usdPerEquivalent } from './cost.js';
+import { isLiveForkAlive, listActiveLiveForks, LiveCheckFn, LiveTerminalFork } from './terminal-live.js';
 
 export interface StatsRow {
   project: string;
@@ -29,8 +30,9 @@ export interface StatsRow {
   /** Raw first-request cache read/write totals for system-prompt runs (never classified as hit or miss). */
   rawCacheRead?: number;
   rawCacheWrite?: number;
-  /** Terminal base route (feature 11): fork launches, keep-warm pings and the pings' first-request writes. */
+  /** Terminal base route (feature 11): fork launches, active forks, keep-warm pings and the pings' first-request writes. */
   opens?: number;
+  activeOpens?: number;
   pings?: number;
   pingCacheWrite?: number;
   /** Packet churn warning when the project exceeds 5 packet changes in 7 days (feature 05 FR-04.2). */
@@ -39,7 +41,17 @@ export interface StatsRow {
 
 export function computeStats(
   home: string,
-  opts: { project?: string; since?: string; now?: number; from?: number; to?: number; byModel?: boolean } = {},
+  opts: {
+    project?: string;
+    since?: string;
+    now?: number;
+    from?: number;
+    to?: number;
+    byModel?: boolean;
+    /** Include currently running terminal `open` forks (default true; false for `--card`, feature 07 FR-06.1). */
+    includeActive?: boolean;
+    checkAlive?: LiveCheckFn;
+  } = {},
 ): Array<StatsRow & { model?: string }> {
   const project = opts.project ? resolveProject(opts.project) : undefined;
   const since = opts.since ? Date.parse(opts.since) : undefined;
@@ -47,8 +59,13 @@ export function computeStats(
   const churnByProject = new Map<string, ChurnWarning>(
     computeAllPacketChurn(home, opts.now ?? Date.now(), project).map((w) => [w.project, w]),
   );
+  const allRecords = readRecords(home);
+  const recordedForkIds = new Set<string>();
+  for (const r of allRecords) {
+    if (r.forkId) recordedForkIds.add(r.forkId);
+  }
   const groups = new Map<string, RunRecord[]>();
-  for (const r of readRecords(home)) {
+  for (const r of allRecords) {
     if (project && r.project !== project) continue;
     if (since !== undefined && Date.parse(r.at) < since) continue;
     if (opts.from !== undefined && Date.parse(r.at) < opts.from) continue;
@@ -58,29 +75,61 @@ export function computeStats(
     list.push(r);
     groups.set(g, list);
   }
+  const activeByGroup = new Map<string, LiveTerminalFork[]>();
+  if (opts.includeActive !== false) {
+    for (const live of listActiveLiveForks(home, opts.checkAlive ?? isLiveForkAlive)) {
+      if (recordedForkIds.has(live.forkId)) continue;
+      if (project && live.project !== project) continue;
+      const ts = Date.parse(live.launchAt);
+      if (since !== undefined && ts < since) continue;
+      if (opts.from !== undefined && ts < opts.from) continue;
+      if (opts.to !== undefined && ts > opts.to) continue;
+      const g = [live.project, live.profile, live.engine, 'terminal-base', opts.byModel ? live.model : ''].join('\u0000');
+      const list = activeByGroup.get(g) ?? [];
+      list.push(live);
+      activeByGroup.set(g, list);
+      if (!groups.has(g)) groups.set(g, []);
+    }
+  }
   const rows: Array<StatsRow & { model?: string }> = [];
-  for (const list of groups.values()) {
+  for (const [g, list] of groups.entries()) {
+    const activeList = activeByGroup.get(g) ?? [];
     const runs = list.filter((r) => r.kind === 'run');
     const head = list[0];
-    const isSystemPrompt = head.mode === 'system-prompt' || head.route === 'system-prompt';
+    const meta = head
+      ? { project: head.project, profile: head.profile, engine: head.engine, mode: head.mode, model: head.model, route: head.route }
+      : {
+          project: activeList[0].project,
+          profile: activeList[0].profile,
+          engine: activeList[0].engine,
+          mode: 'terminal-base',
+          model: activeList[0].model,
+          route: 'terminal-base',
+        };
+    const isSystemPrompt = meta.mode === 'system-prompt' || meta.route === 'system-prompt';
     const withBase = isSystemPrompt
       ? []
       : runs.filter((r) => (r.base === 'with-base' || r.base === 'prefix') && r.readShare !== null && r.outcome === 'ok');
     const builds = list.filter((r) => r.kind === 'build' && r.outcome === 'ok');
     const warmups = list.filter((r) => r.kind === 'warmup');
-    // Terminal base route: an open record's total is the whole interactive session, not cache overhead.
-    const paidList = head.mode === 'terminal-base' ? list.filter((r) => r.kind === 'build' || r.kind === 'ping') : list;
+    // Feature 07 FR-01.2: an open record's total is the whole interactive session, never cache overhead, in every mode.
+    const paidList =
+      meta.mode === 'terminal-base'
+        ? list.filter((r) => r.kind === 'build' || r.kind === 'ping')
+        : list.filter((r) => r.kind !== 'open');
     const paid = paidList.reduce((n, r) => n + inputEquivalents(r.total), 0);
     const overhead = [...builds, ...warmups].reduce((n, r) => n + inputEquivalents(r.total), 0);
     const forks = isSystemPrompt ? [] : runs.filter((r) => r.base === 'with-base' && r.outcome === 'ok');
     const saved = forks.length ? forks.reduce((n, r) => n + forkSaving(r), 0) - overhead : 0;
-    const rate = usdPerEquivalent(list);
+    const rate = usdPerEquivalent(paidList);
+    const spOpens = isSystemPrompt ? list.filter((r) => r.kind === 'open' && r.outcome !== 'error') : [];
+    const closedTerminalOpens = meta.mode === 'terminal-base' ? list.filter((r) => r.kind === 'open' && r.outcome !== 'error').length : 0;
     rows.push({
-      ...(opts.byModel ? { model: head.model } : {}),
-      project: head.project,
-      profile: head.profile,
-      engine: head.engine,
-      mode: head.mode,
+      ...(opts.byModel ? { model: meta.model } : {}),
+      project: meta.project,
+      profile: meta.profile,
+      engine: meta.engine,
+      mode: meta.mode,
       runs: runs.length,
       runsWithBase: withBase.length,
       meanReadShare: withBase.length ? round3(withBase.reduce((n, r) => n + (r.readShare ?? 0), 0) / withBase.length) : null,
@@ -97,18 +146,20 @@ export function computeStats(
       savedUsd: rate === null || !forks.length ? null : round4(saved * rate),
       ...(isSystemPrompt
         ? {
-            rawCacheRead: runs.reduce((n, r) => n + (r.first?.cacheRead ?? 0), 0),
-            rawCacheWrite: runs.reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
+            ...(spOpens.length > 0 ? { opens: spOpens.length } : {}),
+            rawCacheRead: [...runs, ...spOpens].reduce((n, r) => n + (r.first?.cacheRead ?? 0), 0),
+            rawCacheWrite: [...runs, ...spOpens].reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
           }
         : {}),
-      ...(head.mode === 'terminal-base'
+      ...(meta.mode === 'terminal-base'
         ? {
-            opens: list.filter((r) => r.kind === 'open' && r.outcome === 'ok').length,
+            opens: closedTerminalOpens + activeList.length,
+            activeOpens: activeList.length,
             pings: list.filter((r) => r.kind === 'ping' && r.outcome === 'ok').length,
             pingCacheWrite: list.filter((r) => r.kind === 'ping').reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
           }
         : {}),
-      ...(churnByProject.has(head.project) ? { churnWarning: churnByProject.get(head.project) } : {}),
+      ...(churnByProject.has(meta.project) ? { churnWarning: churnByProject.get(meta.project) } : {}),
     });
   }
   return rows.sort((a, b) => a.project.localeCompare(b.project) || a.profile.localeCompare(b.profile));
@@ -138,9 +189,10 @@ function dollars(n: number): string {
 export function formatStatsRow(r: StatsRow): string {
   if (r.mode === 'terminal-base') {
     const paid = r.paidUsd === null ? `${short(r.paidEquivalents)} input-token equivalents` : dollars(r.paidUsd);
+    const active = r.activeOpens ? ` (${r.activeOpens} active)` : '';
     const lines = [
       `${r.project}  (${r.engine}, terminal base route, ${r.profile} profile)`,
-      `  opens:  ${r.opens ?? 0} forks of ${plural(r.builds, 'base build')}; ${plural(r.pings ?? 0, 'keep-warm ping')} wrote ${r.pingCacheWrite ?? 0} tokens`,
+      `  opens:  ${r.opens ?? 0} forks${active} of ${plural(r.builds, 'base build')}; ${plural(r.pings ?? 0, 'keep-warm ping')} wrote ${r.pingCacheWrite ?? 0} tokens`,
       `  cost:   paid ${paid} for builds and pings`,
     ];
     if (r.churnWarning) lines.push(`  warning: ${r.churnWarning.message}`);
@@ -148,9 +200,10 @@ export function formatStatsRow(r: StatsRow): string {
   }
   if (r.mode === 'system-prompt') {
     const paid = r.paidUsd === null ? `${short(r.paidEquivalents)} input-token equivalents` : dollars(r.paidUsd);
+    const openPart = r.opens ? `, ${plural(r.opens, 'open')}` : '';
     const lines = [
       `${r.project}  (${r.engine}, system-prompt route, ${r.profile} profile)`,
-      `  runs:   ${r.runs}; ${plural(r.warmups, 'warm-up')}`,
+      `  runs:   ${r.runs}${openPart}; ${plural(r.warmups, 'warm-up')}`,
       `  cache:  first-request totals ${r.rawCacheRead ?? 0} read, ${r.rawCacheWrite ?? 0} written`,
       `  cost:   paid ${paid}`,
     ];

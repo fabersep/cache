@@ -1,5 +1,7 @@
 /** Terminal bases in `status` and the terminal status band (feature 11 FR-07). */
 import { Config } from './config.js';
+import { Usage } from './records.js';
+import { formatTokens, statusLinePromptCache, statusLineSessionId, statusLineUsage } from './statusline.js';
 import {
   isWatcherAlive,
   keepWarmCost,
@@ -9,6 +11,7 @@ import {
   TerminalStore,
   TerminalWatcher,
 } from './terminal-base.js';
+import { readLiveFork, updateLiveFork } from './terminal-live.js';
 
 export interface TerminalWatcherStatus {
   state: TerminalWatcher['state'] | 'stopped (no watcher)';
@@ -85,18 +88,108 @@ function hhmm(iso: string): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** The band of a fork of a terminal base (FR-07.2): the base, its likely-warm time and the watcher. */
-export function terminalBandLine(home: string, config: Config, key: string, nowMs: number): string {
+function formatFirstRequest(first: Usage | null): string {
+  if (!first) return '1st req: unknown';
+  const total = first.input + first.cacheWrite + first.cacheRead;
+  if (first.cacheRead === 0 && first.cacheWrite > 0) {
+    return `1st req: cold (${formatTokens(first.cacheWrite)} write, 0 read)`;
+  }
+  const pct = total > 0 ? Math.round((first.cacheRead / total) * 100) : 0;
+  return `1st req: ${formatTokens(first.cacheRead)} read (${pct}%), ${formatTokens(first.cacheWrite)} write`;
+}
+
+export interface TerminalBandOptions {
+  forkId?: string | null;
+  input?: unknown;
+}
+
+export interface TerminalBandResult {
+  line: string;
+  /** True once the fork has sent its first message (so `context_window.current_usage` belongs to the fork, not the base). */
+  hasFirstMessage: boolean;
+}
+
+/**
+ * Fork-centric terminal status band (feature 11 FR-07.2, R-04):
+ * - Before 1st message: exact base session + waiting for 1st msg + base likely-warm clock time.
+ * - After 1st message: 1st-request cache outcome + fork's own cache expiry clock time + optional short alarm tag.
+ */
+export function renderTerminalBand(
+  home: string,
+  config: Config,
+  key: string,
+  nowMs: number,
+  opts: TerminalBandOptions = {},
+): TerminalBandResult {
   const store = new TerminalStore(home);
   const data = store.load();
-  const base = data.bases
-    .filter((b) => b.key === key && b.status !== 'replaced')
-    .sort((a, b) => Date.parse(b.builtAt) - Date.parse(a.builtAt))[0];
-  if (!base) return '';
-  const until = Date.parse(base.lastReadAt) + lifetimeMs(config);
-  const warm = base.status !== 'current' ? base.status : nowMs <= until ? `likely warm until ${hhmm(new Date(until).toISOString())}` : 'likely expired';
-  const parts = [`fork of terminal base ${hhmm(base.builtAt)}`, warm];
-  const w = data.watchers[key];
-  if (w && isWatcherAlive(w, nowMs)) parts.push(`keep-warm until ${hhmm(w.until)}, ${w.pings} ping${w.pings === 1 ? '' : 's'}`);
-  return parts.join(' · ');
+  const forkId = opts.forkId ?? null;
+  let live = forkId ? readLiveFork(home, forkId) : null;
+  const sessionId = statusLineSessionId(opts.input);
+  const pc = statusLinePromptCache(opts.input);
+  const curUsage = statusLineUsage(opts.input);
+
+  // FR-07.2 / F-13 / F-16: persist session_id on first call and backfill 1st request ONLY at requests===1 (display-only).
+  if (live && forkId) {
+    const needSession = Boolean(sessionId && !live.sessionId);
+    const needFirst = Boolean(!live.first && pc && pc.requests === 1 && curUsage);
+    if (needSession || needFirst) {
+      live = updateLiveFork(home, forkId, (entry) => {
+        if (sessionId && !entry.sessionId) entry.sessionId = sessionId;
+        if (!entry.first && pc && pc.requests === 1 && curUsage) {
+          entry.first = curUsage;
+          entry.firstSource = 'statusline';
+          if (!entry.lastRequestAt) entry.lastRequestAt = new Date(nowMs).toISOString();
+        }
+      }) ?? live;
+    }
+  }
+
+  // FR-07.2 / F-5: look up exact base via live.baseSession; fall back to key-newest only without a live entry.
+  const base = live
+    ? data.bases.find((b) => b.session === live.baseSession) ?? null
+    : data.bases
+        .filter((b) => b.key === key && b.status !== 'replaced')
+        .sort((a, b) => Date.parse(b.builtAt) - Date.parse(a.builtAt))[0] ?? null;
+
+  if (!base && !live) return { line: '', hasFirstMessage: false };
+  const builtIso = base?.builtAt ?? live!.baseBuiltAt;
+  const builtLabel = `fork of base ${hhmm(builtIso)}`;
+
+  // R-04: before 1st message, current_usage echoes the base while prompt_cache is null; detect 1st msg via live.first or prompt_cache.requests >= 1.
+  const hasFirstMessage = Boolean(live?.first) || Boolean(pc && pc.requests >= 1);
+  if (!hasFirstMessage) {
+    const warm = !base
+      ? 'base unknown'
+      : base.status !== 'current'
+        ? `base ${base.status}`
+        : nowMs <= Date.parse(base.lastReadAt) + lifetimeMs(config)
+          ? `base likely warm until ${hhmm(new Date(Date.parse(base.lastReadAt) + lifetimeMs(config)).toISOString())}`
+          : 'base likely expired';
+    return { line: `${builtLabel} · waiting for 1st msg (${warm})`, hasFirstMessage: false };
+  }
+
+  const first = live?.first ?? (pc && pc.requests === 1 ? curUsage : null);
+  const parts = [builtLabel, formatFirstRequest(first)];
+
+  // Fork's own cache expiry clock time (no remaining minutes per R-04: no idle redraws).
+  const expiresAtMs =
+    pc?.expiresAtMs ??
+    (live?.lastRequestAt ? Date.parse(live.lastRequestAt) + lifetimeMs(config) : null);
+  if (expiresAtMs !== null) {
+    const exp = hhmm(new Date(expiresAtMs).toISOString());
+    parts.push(nowMs > expiresAtMs ? `cache likely expired at ${exp} (next msg writes fresh)` : `warm until ${exp}`);
+  }
+
+  // FR-07.2 / OQ-04: short alarm tag if base broken or watcher in error, with no base times.
+  const w = data.watchers[base?.key ?? key];
+  if (base?.status === 'broken') parts.push('base broken');
+  if (w && w.state === 'error') parts.push('keep-warm error');
+
+  return { line: parts.join(' · '), hasFirstMessage: true };
+}
+
+/** The band of a fork of a terminal base (FR-07.2). */
+export function terminalBandLine(home: string, config: Config, key: string, nowMs: number, opts?: TerminalBandOptions): string {
+  return renderTerminalBand(home, config, key, nowMs, opts).line;
 }

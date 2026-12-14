@@ -295,8 +295,97 @@ export function pingArgs(shared: string[], session: string): string[] {
   return [...shared, '--resume', session];
 }
 
-export function forkArgs(shared: string[], session: string): string[] {
-  return [...shared, '--resume', session, '--fork-session'];
+export function forkArgs(shared: string[], session: string, opts?: { effort?: string; extraArgs?: string[] }): string[] {
+  const args = [...shared, '--resume', session, '--fork-session'];
+  if (opts?.effort) args.push('--effort', opts.effort);
+  if (opts?.extraArgs?.length) args.push(...opts.extraArgs);
+  return args;
+}
+
+/** Flags after `--` that change the model or collide with `open`'s managed launch (FR-01.4). */
+const REFUSED_FORK_FLAGS = new Set([
+  '-m',
+  '--model',
+  '-r',
+  '--resume',
+  '-c',
+  '--continue',
+  '--fork-session',
+  '--session-id',
+  '-p',
+  '--print',
+  '--output-format',
+  '--input-format',
+  '--settings',
+  '--setting-sources',
+  '--system-prompt',
+  '--system-prompt-file',
+  '--append-system-prompt',
+  '--append-system-prompt-file',
+]);
+
+/** Flags after `--` that may change the cached prefix (FR-01.4). */
+const WARNED_FORK_FLAGS = new Set([
+  '--tools',
+  '--allowedTools',
+  '--disallowedTools',
+  '--mcp-config',
+  '--strict-mcp-config',
+  '--permission-mode',
+  '--add-dir',
+  '--agent',
+  '--agents',
+  '--plugin-dir',
+]);
+
+function flagName(arg: string): string {
+  const eq = arg.indexOf('=');
+  return eq >= 0 ? arg.slice(0, eq) : arg;
+}
+
+/** Validate per-fork arguments passed after `--` to `faber-cache open` (FR-01.4). */
+export function validateForkArgs(extraArgs: string[]): { warnings: string[] } {
+  const warnings: string[] = [];
+  const warned = new Set<string>();
+  for (const raw of extraArgs) {
+    const flag = flagName(raw);
+    if (REFUSED_FORK_FLAGS.has(flag)) {
+      if (flag === '-m' || flag === '--model') {
+        throw new TerminalError(
+          `${flag} cannot be passed after -- because changing the model breaks the base cache; use \`faber-cache open --model <name>\` instead`,
+        );
+      }
+      throw new TerminalError(`${flag} cannot be passed after -- to \`faber-cache open\` because it conflicts with the managed fork launch`);
+    }
+    if (WARNED_FORK_FLAGS.has(flag) && !warned.has(flag)) {
+      warned.add(flag);
+      warnings.push(`warning: ${flag} passed after -- may change the cached prefix`);
+    }
+  }
+  return { warnings };
+}
+
+/**
+ * True when an explicit `--effort` may split the prompt cache (FR-01.2, feature 05 R-05).
+ * Measured non-splitting setups: direct Anthropic API / claude.ai subscription on Claude 5.x models
+ * (Fable 5.1+, Opus 5.5, Sonnet 5.5, Haiku 5.5, or default/family aliases).
+ */
+export function effortMaySplitCache(model: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const truthy = (v: string | undefined): boolean => v === '1' || v?.toLowerCase() === 'true';
+  if (
+    truthy(env.CLAUDE_CODE_USE_BEDROCK) ||
+    truthy(env.CLAUDE_CODE_USE_VERTEX) ||
+    truthy(env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS)
+  ) {
+    return true;
+  }
+  const baseUrl = env.ANTHROPIC_BASE_URL?.trim();
+  if (baseUrl && !/^https:\/\/api\.anthropic\.com\/?$/i.test(baseUrl)) return true;
+  const m = model.trim().toLowerCase();
+  if (!m || m === 'default' || m === 'opus' || m === 'sonnet' || m === 'haiku') return false;
+  if (/^claude-(opus|sonnet|haiku)-5[-.]5\b/.test(m)) return false;
+  if (/^claude-fable-5[-.]([1-9]|\d{2,})\b/.test(m)) return false;
+  return true;
 }
 
 export function lifetimeMs(config: Config): number {

@@ -677,7 +677,7 @@ test('11 AC-44, AC-45: status lists the terminal base apart from desktop bases; 
   assert.match(cli.stdout, /keep-warm: watcher/);
   assert.equal(tb.likelyWarmUntil, new Date(T0 + 60 * MIN).toISOString());
   const band = terminalBandLine(e.home, h.deps.config, r.prepared.key, T0 + 5 * MIN);
-  assert.match(band, /^fork of terminal base \d\d:\d\d · likely warm until \d\d:\d\d · keep-warm until \d\d:\d\d, 0 pings$/);
+  assert.match(band, /^fork of base \d\d:\d\d · waiting for 1st msg \(base likely warm until \d\d:\d\d\)$/);
 });
 
 test('11 AC-46, AC-58, AC-59, AC-67: fork reads give the base its reference or a broken mark', async () => {
