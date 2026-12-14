@@ -2,7 +2,7 @@
 id: project.faber-cache.research.findings
 type: research
 status: draft
-last_updated: 2026-12-12
+last_updated: 2026-12-14
 ---
 
 # Findings ledger
@@ -100,6 +100,7 @@ Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry
 
 | Date | Question | Answer | Key numbers | Source |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-14 | Does `agy` 1.5.30 `agy acp` `session/fork` read a confirmed-warm base from cache? | No: fork turn 1 starts completely cold (`0%` read) even while the base stays warm before and after; the fork warms its own cache on turn 2 | `gemini-4-hydrogen-low`, ~25K prompt: base T3 read 22,273 (90.2%), fork T1 read 0 / input 25,081, fork T2 read 23,032 (90.5%), base control read 22,649 (90.3%) | [antigravity-fork-cache](2026-12-14-antigravity-fork-cache.md) |
 | 2026-12-09 | Does `agy` 1.5.26 add a non-interactive fork? | No (`--help`: only `--continue`, `--conversation`, `conversations list/clean/compact`) | none | `agy --help` |
 | 2026-11-29 | Does an interactive `/fork` read the base's cache? | No: a fork starts cold; the cache follows the conversation ID | Fork's first request 21,489 input, 0 read; the base resumed 20 s later still read from cache | Branch `claude/agy-fork-check` (not merged) |
 | 2026-11-29 | Do separate `agy` conversations share a cached prefix? | No | Three runs, ~32.5K packet, 0 / 1 / 10 min: 0 read each. Packet as `AGENTS.md`: 0 read. Resuming the same conversation: 89% read | [engine-cache-facts §3b](2026-11-28-engine-cache-facts.md) |
