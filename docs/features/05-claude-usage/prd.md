@@ -197,3 +197,4 @@ Benchmark input:
 | 2026-12-11 | approval | whole spec | — | — | approved by the owner, with the recommended answer to `OQ-04` | private |
 | 2026-12-12 | discussion | NG-06 (transcript token counts exception) | claude-opus-5-5 | gpt-6.2-sol | budget | private |
 | 2026-12-12 | discussion | NG-06 (transcript token counts exception) | claude-opus-5-5 | gemini-4-neon-medium | done | private |
+| 2026-12-14 | discussion | FR-10 `faber-cache open` row (replaced by feature 11) | claude-opus-5-5 | gpt-6.2-astra (high) | done | private |

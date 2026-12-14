@@ -90,7 +90,7 @@ flowchart LR
 4. **Outcome:** `faber-cache status` and the desktop status line show the packet, the recorded runs and pings, "likely warm until" (not confirmed) and the cost. Engines without a fork or a system-prompt addition have no interactive equivalent yet.
 
 ### Journey 4: Failure and recovery
-1. **Expired or changed base:** a base or packet not read within its lifetime, or one whose files changed, is written again on the next use (one write). The only exception is a desktop base whose developer turned keep-warm on (feature 06).
+1. **Expired or changed base:** a base or packet not read within its lifetime, or one whose files changed, is written again on the next use (one write). The exceptions are a desktop base whose developer turned keep-warm on (feature 06), a terminal base kept warm by its watcher, and a terminal base of the previous packet the developer chooses to keep with `--confirm` (feature 11).
 2. **Engine without fork (agy):** the run falls back to "same prefix every run" and says so in its record.
 3. **Broken prefix:** a run that reads less than the bar is flagged with its read share, and `faber-cache doctor` names the likely cause (changed settings, tools, folder, engine version).
 
