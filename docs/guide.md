@@ -63,10 +63,13 @@ faber-cache open
 
 `open` starts a normal interactive Claude Code session in your terminal with your project files added to its system prompt, with your own settings, hooks, skills and MCP servers. The files Claude Code would load by itself are left out for that session, so nothing is sent twice.
 
-- **The first `open` of the hour writes the project files to cache. Every new `open` within the hour reads them** (measured: a second interactive session read 36,344 tokens from cache) and starts the hour again.
-- **There is nothing to keep warm and no base to manage.** After an hour with no new session, the next `open` writes the files once more.
+- **The first `open` builds a terminal base** (one short headless session holding the project files) **and forks it; every later `open` forks the same base** and reads it from cache. A fork writes about 5K tokens of its own, against about 12K for a fresh session. The first fork of a new base also writes Claude Code's interactive part once (about 11K).
+- **Every `open` prints one line before Claude Code starts:** `warm: forking base` with the base's start time, or `cold: building base`, `expired: rebuilding base` (with the reason) or `packet changed: rebuilding base` (with the changed files), each with an estimated cost.
+- **`--confirm`** (or `"confirmRebuild": true` in `config.json`) asks before any build. On a changed packet while the previous base is still warm it offers **rebuild**, **keep** (fork the previous base this time; its copy of the files is older) or **cancel**. With no terminal on standard input it takes the default (rebuild).
+- **Keep-warm** is on by default for 4 hours (`"keepWarmHours"` in `config.json`, global or per project). One background watcher per base sends one short headless request only when nothing has read the base for 50 minutes, so a busy day sends no pings and a lunch break costs one. `--keep-warm 18:00`, `--keep-warm 90m` or `--keep-warm off` sets or stops it; `faber-cache keep-warm` starts it without opening a session, and `faber-cache keep-warm stop` (or `--all`) stops terminal watchers only, never the desktop one. On macOS the watcher keeps the computer from idle sleep until its end time; `--no-keep-awake` or `"keepAwake": false` turns that off.
+- **A changed project file** stops the watcher at its next check; the next `open` builds a base on the new files.
+- `faber-cache status` lists each terminal base with its last read, its forks and its watcher; `open --print` prints the build and fork commands and changes nothing.
 - Open a new session whenever you start something new; for one long task, see [How long to keep one session](#how-long-to-keep-one-session).
-- `open --route fork` keeps the older way: a headless base, and an interactive fork of it.
 
 #### Choosing the model
 

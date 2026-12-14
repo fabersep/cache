@@ -130,3 +130,21 @@ One fresh scratch project (packet file 60 KB of unique word salad), Claude Code 
 1. **The first interactive fork of a headless base misses about 11K of it** and writes 13.7K; it then shares that interactive part with later forks. From the second fork on, forks read the whole base and write only 2.6K, less than the 4.5K-5.0K of forks of an interactive base (§4).
 2. The miss matches the headless/interactive prefix difference of §2: the shared head before the system prompt differs between the two modes, so the first interactive request writes its own copy, which later interactive forks read.
 3. **Not measured:** whether a headless resume ping refreshes that interactive part. A ping reads the base's headless prefix; if the interactive part is not refreshed, the first fork after a gap kept alive only by pings writes about 11K again (still far below a rebuild). One run per cell.
+
+---
+
+## 8. Headless resume pings of a headless-built base (feature 11 `R-03`, first look)
+
+Measured with the built feature 11 code (`buildTerminalBase`, then the watcher's `step()` with a moved clock, so each ping is a real `claude -p <same flags> --resume <base>`), this repository as the project, Claude Code `2.1.346`, `claude-haiku-5-5`, two runs a few minutes apart. Usage is the first request of each call.
+
+| Run | Step | Input | Cache write (1h) | Cache read |
+| :--- | :--- | ---: | ---: | ---: |
+| 1 | Base build (cold) | 2 | 31,051 | 11,525 |
+| 1 | Ping 1 | 2 | 11,355 | 31,268 |
+| 2 | Base build (packet already in cache from run 1) | 2 | 11,308 | 31,268 |
+| 2 | Ping 1 | 2 | 158 | 42,576 |
+| 2 | Ping 2 (no fork between) | 2 | 48 | 42,734 |
+
+1. **Consecutive pings are tiny:** once the base's whole prefix is in cache, a ping writes 48 to 158 tokens and reads the whole base. The cost line uses the last recorded ping write once there is one.
+2. **The first request after a cold build writes about 11K once** (run 1 ping 1; run 2's build wrote the same 11K because run 1 had already cached the packet part): the same "a base's own first request is not fully reused" effect as `GAP-01`, about 11K, written once per base.
+3. Still open (`R-02`, from real use): whether pings keep an **interactive** fork's prefix warm through a gap. One run per cell.

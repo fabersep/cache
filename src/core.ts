@@ -1,5 +1,3 @@
-import { spawn } from 'node:child_process';
-import { binCommand } from './bin.js';
 import { Config, Profile, READ_ONLY, cacheHome, loadConfig, projectConfig, resolveProfile, resolveProject } from './config.js';
 import { inputEquivalents, WEIGHTS } from './cost.js';
 import {
@@ -8,17 +6,12 @@ import {
   Route,
   RunOptions,
   WARMUP_MESSAGE,
-  claudeBin,
   claudeLoginId,
   claudeVersion,
   keyBits,
   modeRefusal,
-  openArgs,
   scanForkActivity,
   runClaude,
-  systemPromptOpenArgs,
-  developerHasStatusLine,
-  HANDOFF_STATUS_LINE,
   systemPromptSettingsFingerprint,
 } from './engines/claude.js';
 import { agyKeyBits, agyVersion, runAgy, UNVERIFIED_MESSAGE } from './engines/agy.js';
@@ -44,7 +37,6 @@ import {
   DesktopCostEstimate,
   estimateDesktopKeepWarmCost,
 } from './desktop-base.js';
-import { cleanupHandoffs } from './handoff.js';
 import {
   forkEntry,
   Health,
@@ -53,7 +45,7 @@ import {
   systemPromptEntry,
   versionChangeHealth,
 } from './health.js';
-import { developerExportsTelemetry, startTelemetryReceiver, TelemetryReceiver } from './telemetry.js';
+import { terminalStatus, TerminalBaseStatus } from './terminal-status.js';
 
 export const ENGINES = ['claude', 'agy', 'codex'] as const;
 export type Engine = (typeof ENGINES)[number];
@@ -792,105 +784,6 @@ export async function warm(ctx: Context, req: TaskRequest): Promise<WarmResult> 
   return { ...got.entry, route: 'fork' };
 }
 
-function shellQuote(s: string): string {
-  return /^[A-Za-z0-9_./:=,@+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-}
-
-export interface OpenPlan {
-  route: Route;
-  cwd: string;
-  bin: string;
-  args: string[];
-  command: string;
-  packetFile?: string;
-  entry: BaseEntry | null;
-  prepared: Prepared;
-}
-
-function refuseNoFork(engine: string | undefined): void {
-  if (engine === 'agy') throw new CacheError('agy has no fork, so there is no interactive open for it (FR-06.4)');
-  if (engine === 'codex') throw new CacheError('the Codex adapter is not in v0.1; interactive open needs its fork, unverified until measured');
-}
-
-/** Plan an interactive session: system-prompt route by default (feature 05 FR-02), or fork of a warm base with `--route fork`. */
-export async function planOpen(ctx: Context, req: TaskRequest, opts: { print?: boolean } = {}): Promise<OpenPlan> {
-  refuseNoFork(req.engine);
-  // Feature 08 FR-01.4: old hand-off files go inside commands that already run (no daemon).
-  cleanupHandoffs(ctx.home, ctx.now());
-  const p = prepare(ctx, req, 'default', 'interactive');
-  const bin = claudeBin();
-  if (p.route === 'system-prompt') {
-    const packetFile = renderPacket(ctx.home, p.packet, { now: ctx.now() });
-    // Feature 08 FR-05.4: the hand-off status line for this session only, unless the developer has one.
-    const statusLine = developerHasStatusLine(p.projectDir) ? null : HANDOFF_STATUS_LINE;
-    const args = systemPromptOpenArgs(p.profile, p.model, packetFile, p.packet.excludePaths, statusLine);
-    const command = `cd ${shellQuote(p.projectDir)} && ${[bin, ...args].map(shellQuote).join(' ')}`;
-    if (opts.print) {
-      new Registry(ctx.home).recordPrinted(p.projectDir, { packetHash: p.packet.hash, packetFile, at: ctx.now() });
-    }
-    return { route: 'system-prompt', cwd: p.projectDir, bin, args, command, packetFile, entry: null, prepared: p };
-  }
-  const got = await ensureBase(ctx, p, req);
-  if ('fallback' in got) throw new CacheError(`no base to open: ${got.fallback}`);
-  const session = got.entry.warmSession ?? got.entry.baseSession;
-  const args = openArgs(p.mode, p.profile, p.model, session);
-  const command = `cd ${shellQuote(p.projectDir)} && ${[bin, ...args].map(shellQuote).join(' ')}`;
-  return { route: 'fork', cwd: p.projectDir, bin, args, command, entry: got.entry, prepared: p };
-}
-
-/** Launch the planned interactive session in this terminal. */
-export async function launchOpen(ctx: Context, plan: OpenPlan): Promise<number> {
-  if (plan.route === 'fork' && plan.entry) {
-    const reg = new Registry(ctx.home);
-    reg.touch(plan.entry.key, ctx.now());
-    record(ctx, plan.prepared, {
-      kind: 'open',
-      route: 'fork',
-      base: 'with-base',
-      fromSession: plan.entry.warmSession ?? plan.entry.baseSession,
-      refPrefix: plan.entry.refPrefix,
-      outcome: 'ok',
-    });
-    return new Promise((resolve) => {
-      const child = spawn(...binCommand(plan.bin, plan.args), { cwd: plan.cwd, stdio: 'inherit' });
-      child.on('error', () => resolve(1));
-      child.on('close', (code) => resolve(code ?? 0));
-    });
-  }
-
-  // FR-02.5 / R-07: capture interactive first-request usage from claude_code.api_request on a local
-  // receiver set only on the launched process, unless the developer already exports telemetry.
-  let receiver: TelemetryReceiver | null = null;
-  if (!developerExportsTelemetry(plan.cwd)) {
-    try {
-      receiver = await startTelemetryReceiver(ctx.now);
-    } catch {
-      receiver = null;
-    }
-  }
-  const childEnv = receiver ? { ...process.env, ...receiver.env } : process.env;
-  const code = await new Promise<number>((resolve) => {
-    const child = spawn(...binCommand(plan.bin, plan.args), { cwd: plan.cwd, stdio: 'inherit', env: childEnv });
-    child.on('error', () => resolve(1));
-    child.on('close', (c) => resolve(c ?? 0));
-  });
-  const snap = receiver ? receiver.snapshot() : null;
-  if (receiver) await receiver.close();
-  record(ctx, plan.prepared, {
-    at: new Date(snap?.lastRequestAt ?? ctx.now()).toISOString(),
-    kind: 'open',
-    route: 'system-prompt',
-    base: 'system-prompt',
-    packetHash: plan.prepared.packet.hash,
-    keyParts: plan.prepared.parts,
-    session: snap?.sessionId ?? null,
-    first: snap?.first ?? null,
-    total: snap?.total ?? null,
-    outcome: code === 0 ? 'ok' : 'error',
-  });
-  return code;
-}
-
 export interface StatusRow {
   key: string;
   engine: string;
@@ -994,6 +887,8 @@ export interface ProjectStatus {
   churnWarning: ChurnWarning | null;
   systemPromptKeys: SystemPromptKeyStatus[];
   desktopBases: DesktopBaseStatus[];
+  /** Feature 11 FR-07.1: terminal bases of `open`, apart from desktop bases. */
+  terminalBases: TerminalBaseStatus[];
   rows: StatusRow[];
   /** Feature 09 FR-05.2: some entry is not ok, or has a keep-warm warning; `status` then ends with the report line. */
   notOk: boolean;
@@ -1246,12 +1141,14 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
       };
     });
 
+  const terminalBases = terminalStatus(ctx.home, ctx.config, p.projectDir, p.packet.hash, ctx.now());
   const loginScoped = p.systemPromptKeyParts?.login != null;
   const churnWarning = computePacketChurn(ctx.home, p.projectDir, ctx.now());
-  const hasRecords = systemPromptKeys.length > 0 || rows.length > 0 || desktopBases.length > 0;
+  const hasRecords = systemPromptKeys.length > 0 || rows.length > 0 || desktopBases.length > 0 || terminalBases.length > 0;
   const notOk =
     systemPromptKeys.some((k) => k.health) ||
     rows.some((r) => r.health) ||
+    terminalBases.some((b) => b.health === 'broken' || b.watcher?.state === 'error') ||
     desktopBases.some((b) => b.health || b.warnings.length > 0 || (b.status === 'current' && b.stale));
   const unseenSessionsNote = 'sessions not started by this tool are not counted';
   return {
@@ -1267,6 +1164,7 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
     churnWarning,
     systemPromptKeys,
     desktopBases,
+    terminalBases,
     rows,
   };
 }

@@ -42,6 +42,8 @@ export interface RunOptions {
   resume?: string;
   /** Rendered packet file path for `--append-system-prompt-file` on the system-prompt route. */
   appendSystemPromptFile?: string;
+  /** Full session flags after `-p --output-format stream-json --verbose` (terminal base, feature 11). */
+  rawArgs?: string[];
   /** Resolved paths to pass in per-run `--settings {"claudeMdExcludes":[...]}` on the system-prompt route. */
   excludePaths?: string[];
   maxTurns?: number;
@@ -296,7 +298,8 @@ export function sessionArgs(mode: Mode, profile: Profile, model: string): string
   return args;
 }
 
-export function headlessArgs(opts: Pick<RunOptions, 'mode' | 'profile' | 'model' | 'resume' | 'appendSystemPromptFile' | 'excludePaths'>): string[] {
+export function headlessArgs(opts: Pick<RunOptions, 'mode' | 'profile' | 'model' | 'resume' | 'appendSystemPromptFile' | 'excludePaths' | 'rawArgs'>): string[] {
+  if (opts.rawArgs) return ['-p', '--output-format', 'stream-json', '--verbose', ...opts.rawArgs];
   if (opts.mode === 'system-prompt' && opts.appendSystemPromptFile) {
     return [
       '-p',

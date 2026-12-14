@@ -1,5 +1,6 @@
 import * as readline from 'node:readline';
-import { CacheError, Context, defaultContext, planOpen, runTask, runTasks, status, TaskResult, warm } from './core.js';
+import { CacheError, Context, defaultContext, runTask, runTasks, status, TaskResult, warm } from './core.js';
+import { openCommands } from './terminal-open.js';
 import { currentDepth, Mode, Route } from './engines/claude.js';
 import { getPackageVersion } from './version.js';
 
@@ -45,8 +46,9 @@ export const MCP_TOOLS = [
   },
   {
     name: 'cache_open_command',
-    description: 'The shell command that opens an interactive session with the rendered packet in the system prompt (or as a fork with route fork).',
-    inputSchema: { type: 'object', properties: { project, route }, required: ['project'] },
+    description:
+      'The shell commands `faber-cache open --print` prints (feature 11): the base build when one is needed, then the interactive fork of the base, both with the read-only profile. Builds, forks and starts nothing.',
+    inputSchema: { type: 'object', properties: { project, model: { type: 'string' } }, required: ['project'] },
   },
 ];
 
@@ -98,8 +100,13 @@ export class McpServer {
         case 'cache_run':
           return await this.cacheRun(req, args);
         case 'cache_open_command': {
-          const plan = await planOpen(this.ctx, { project: req.project, route: req.route }, { print: true });
-          return text({ command: plan.command });
+          // FR-01.10: the read-only profile on both commands; its tool list gives it its own key.
+          const out = openCommands(this.ctx.home, this.ctx.config, {
+            project: req.project,
+            model: typeof args.model === 'string' ? args.model : undefined,
+            forceReadOnly: true,
+          }, this.ctx.now());
+          return text({ commands: out.commands, command: out.commands.join('\n'), key: out.prepared.key });
         }
         default:
           return text(`unknown tool ${name}`, true);

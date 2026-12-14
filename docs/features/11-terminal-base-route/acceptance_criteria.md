@@ -16,77 +16,77 @@ last_updated: 2026-12-14
 
 | Scenario ID | Requirement | Group | Summary | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `AC-01` | `FR-01.3`, `FR-01.4` | Happy Path | First open of a key builds one base and forks it | `Pending` |
-| `AC-02` | `FR-01.4` | Happy Path | Later open forks the current base without a build | `Pending` |
-| `AC-03` | `FR-01.3` | Happy Path | The base excludes the packet's own files from automatic loading | `Pending` |
-| `AC-04` | `FR-01.1` | Error Handling | `open --route system-prompt` is refused | `Pending` |
-| `AC-05` | `FR-01.5` | Edge Case | Parallel opens on a cold key build one base | `Pending` |
-| `AC-06` | `FR-01.2` | Edge Case | A different model gets its own base | `Pending` |
-| `AC-07` | `FR-01.6` | Error Handling | A build that fails twice starts nothing | `Pending` |
-| `AC-08` | `FR-01.7` | Error Handling | A base that cannot be resumed is rebuilt once | `Pending` |
-| `AC-09` | `FR-01.8` | Happy Path | A build is recorded with its first-request counts and the key | `Pending` |
-| `AC-10` | `FR-01.9` | Happy Path | `--print` prints the commands and changes nothing | `Pending` |
-| `AC-11` | `FR-02.1`, `FR-02.2` | Edge Case | An expired base is rebuilt | `Pending` |
-| `AC-12` | `FR-02.2` | Edge Case | A changed packet rebuilds the base | `Pending` |
-| `AC-13` | `FR-02.3` | Edge Case | Later prompts in a fork do not count as base reads | `Pending` |
-| `AC-14` | `FR-03.1` | Happy Path | A warm open prints the `warm` line with an estimated cost | `Pending` |
-| `AC-15` | `FR-03.1` | Happy Path | A cold open prints the `cold` line | `Pending` |
-| `AC-16` | `FR-03.2` | Happy Path | Without `--confirm` a rebuild asks nothing | `Pending` |
-| `AC-17` | `FR-03.3` | Happy Path | With `--confirm` a cancel starts nothing | `Pending` |
-| `AC-18` | `FR-03.3` | Edge Case | With `--confirm` a warm fork asks nothing | `Pending` |
-| `AC-19` | `FR-03.4` | Happy Path | Packet changed with the old base current: keep forks the old base | `Pending` |
-| `AC-20` | `FR-03.5` | Edge Case | `--confirm` with no terminal takes the default | `Pending` |
-| `AC-21` | `FR-04.1`, `FR-04.2` | Happy Path | The first open starts one watcher with the default span | `Pending` |
-| `AC-22` | `FR-04.2` | Edge Case | A second open does not start a second watcher | `Pending` |
-| `AC-23` | `FR-04.2` | Happy Path | `--keep-warm 18:00` on a later open moves the running watcher's end time | `Pending` |
-| `AC-24` | `FR-04.2` | Happy Path | `--keep-warm off` stops the running watcher | `Pending` |
-| `AC-25` | `FR-04.1` | Error Handling | A past or invalid `--keep-warm` value is refused before anything starts | `Pending` |
-| `AC-26` | `FR-04.3` | Edge Case | A watcher with a stale heartbeat is replaced | `Pending` |
-| `AC-27` | `FR-04.4` | Happy Path | `keep-warm` starts a watcher without opening a session | `Pending` |
-| `AC-28` | `FR-04.4` | Edge Case | `keep-warm stop` with no watcher exits 0 | `Pending` |
-| `AC-29` | `FR-04.4`, `NG-02` | Edge Case | `keep-warm stop --all` leaves a desktop watcher running | `Pending` |
-| `AC-30` | `FR-04.5` | Happy Path | Starting a watcher prints end time, costs, keep-awake and how to stop | `Pending` |
-| `AC-31` | `FR-05.1`, `FR-05.2` | Happy Path | After 50 idle minutes one headless resume ping is sent | `Pending` |
-| `AC-32` | `FR-05.1` | Edge Case | A fork's first request holds the ping back | `Pending` |
-| `AC-33` | `FR-05.3` | Edge Case | A changed packet stops the watcher without a ping | `Pending` |
-| `AC-34` | `FR-05.4` | Edge Case | Waking past the lifetime records a lapse and sends no ping | `Pending` |
-| `AC-35` | `FR-05.4` | Edge Case | A lapsed watcher resumes after a new build | `Pending` |
-| `AC-36` | `FR-05.5` | Happy Path | At the end time the watcher records `ended` and exits | `Pending` |
-| `AC-37` | `FR-05.6` | Error Handling | Two failed pings record `error` and the watcher exits | `Pending` |
-| `AC-38` | `FR-05.7` | Edge Case | An open during a ping waits for the ping | `Pending` |
-| `AC-39` | `FR-05.8` | Edge Case | With no telemetry the watcher pings 50 minutes after its last known read | `Pending` |
-| `AC-40` | `FR-06.1` | Happy Path | A running watcher holds idle sleep and releases it on exit | `Pending` |
-| `AC-41` | `FR-06.1` | Edge Case | A lapse releases the sleep hold | `Pending` |
-| `AC-42` | `FR-06.2` | Happy Path | `--no-keep-awake` runs the watcher without a sleep hold | `Pending` |
-| `AC-43` | `FR-06.3` | Edge Case | With no keep-awake mechanism `status` says so | `Pending` |
-| `AC-44` | `FR-07.1` | Happy Path | `status` shows the terminal base and its watcher apart from desktop bases | `Pending` |
-| `AC-45` | `FR-07.2` | Happy Path | The status band shows the base and watcher end time | `Pending` |
-| `AC-46` | `FR-07.3` | Error Handling | A fork reading far below the reference marks the base broken and the next open rebuilds it | `Pending` |
-| `AC-47` | `FR-01.1` | Error Handling | `open --route fork` is refused | `Pending` |
-| `AC-48` | `FR-01.7` | Error Handling | With `--confirm`, a cancel during recovery from a missing base starts nothing | `Pending` |
-| `AC-49` | `FR-01.10` | Happy Path | The MCP open-command tool returns the same commands as `open --print` | `Pending` |
-| `AC-50` | `FR-01.5` | Edge Case | An open while another fork waits at its prompt goes ahead at once | `Pending` |
-| `AC-51` | `FR-05.7` | Edge Case | A ping that waited for the lock re-checks and skips after a fresh read | `Pending` |
-| `AC-52` | `FR-03.4` | Happy Path | A kept previous base gets the fork recorded on it | `Pending` |
-| `AC-53` | `FR-02.1` | Edge Case | A late first request of an old base's fork does not move the new base | `Pending` |
-| `AC-54` | `FR-05.1` | Edge Case | A watcher started late pings at once when the read is already 50 minutes old | `Pending` |
-| `AC-55` | `FR-04.3` | Edge Case | A replaced watcher that wakes exits without a ping | `Pending` |
-| `AC-56` | `FR-05.9` | Edge Case | A detectable login change stops the watcher before a ping | `Pending` |
-| `AC-57` | `FR-03.1` | Edge Case | With no recorded counts the cold line still shows an estimate for build and first fork | `Pending` |
-| `AC-58` | `FR-07.3` | Edge Case | The first fork's write does not mark the base broken | `Pending` |
-| `AC-59` | `FR-07.3` | Edge Case | Without reported first requests there is no health check | `Pending` |
-| `AC-60` | `FR-02.4` | Edge Case | A rebuilt base's old session is not deleted | `Pending` |
-| `AC-61` | `FR-06.4` | Edge Case | Terminal and desktop sleep holds are independent | `Pending` |
-| `AC-62` | `FR-04.1` | Edge Case | A project setting overrides the global keep-warm span | `Pending` |
-| `AC-63` | `FR-01.8` | Happy Path | A fork launch is recorded with the key | `Pending` |
-| `AC-64` | `FR-01.8` | Happy Path | A ping is recorded with its first-request counts and the key | `Pending` |
-| `AC-65` | `FR-03.4` | Edge Case | With two earlier packets' bases current, keep picks the most recent | `Pending` |
-| `AC-66` | `FR-01.7` | Edge Case | Two terminals hitting the same missing base build one new base | `Pending` |
-| `AC-67` | `FR-07.3` | Error Handling | A reference fork that reads less than the packet marks the base broken | `Pending` |
-| `AC-68` | `FR-04.4` | Edge Case | `keep-warm --keep-warm off` on a cold key sends no request | `Pending` |
-| `AC-69` | `FR-03.5` | Edge Case | `confirmRebuild` with no terminal takes the default | `Pending` |
-| `AC-70` | `FR-03.3`, `FR-03.4` | Happy Path | `confirmRebuild` in a terminal offers rebuild, keep or cancel on a packet change | `Pending` |
-| `AC-71` | `FR-01.10` | Edge Case | With no MCP-profile base, both returned commands carry the read-only profile | `Pending` |
+| `AC-01` | `FR-01.3`, `FR-01.4` | Happy Path | First open of a key builds one base and forks it | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-02` | `FR-01.4` | Happy Path | Later open forks the current base without a build | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-03` | `FR-01.3` | Happy Path | The base excludes the packet's own files from automatic loading | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-04` | `FR-01.1` | Error Handling | `open --route system-prompt` is refused | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-05` | `FR-01.5` | Edge Case | Parallel opens on a cold key build one base | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-06` | `FR-01.2` | Edge Case | A different model gets its own base | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-07` | `FR-01.6` | Error Handling | A build that fails twice starts nothing | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-08` | `FR-01.7` | Error Handling | A base that cannot be resumed is rebuilt once | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-09` | `FR-01.8` | Happy Path | A build is recorded with its first-request counts and the key | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-10` | `FR-01.9` | Happy Path | `--print` prints the commands and changes nothing | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-11` | `FR-02.1`, `FR-02.2` | Edge Case | An expired base is rebuilt | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-12` | `FR-02.2` | Edge Case | A changed packet rebuilds the base | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-13` | `FR-02.3` | Edge Case | Later prompts in a fork do not count as base reads | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-14` | `FR-03.1` | Happy Path | A warm open prints the `warm` line with an estimated cost | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-15` | `FR-03.1` | Happy Path | A cold open prints the `cold` line | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-16` | `FR-03.2` | Happy Path | Without `--confirm` a rebuild asks nothing | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-17` | `FR-03.3` | Happy Path | With `--confirm` a cancel starts nothing | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-18` | `FR-03.3` | Edge Case | With `--confirm` a warm fork asks nothing | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-19` | `FR-03.4` | Happy Path | Packet changed with the old base current: keep forks the old base | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-20` | `FR-03.5` | Edge Case | `--confirm` with no terminal takes the default | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-21` | `FR-04.1`, `FR-04.2` | Happy Path | The first open starts one watcher with the default span | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-22` | `FR-04.2` | Edge Case | A second open does not start a second watcher | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-23` | `FR-04.2` | Happy Path | `--keep-warm 18:00` on a later open moves the running watcher's end time | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-24` | `FR-04.2` | Happy Path | `--keep-warm off` stops the running watcher | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-25` | `FR-04.1` | Error Handling | A past or invalid `--keep-warm` value is refused before anything starts | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-26` | `FR-04.3` | Edge Case | A watcher with a stale heartbeat is replaced | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-27` | `FR-04.4` | Happy Path | `keep-warm` starts a watcher without opening a session | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-28` | `FR-04.4` | Edge Case | `keep-warm stop` with no watcher exits 0 | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-29` | `FR-04.4`, `NG-02` | Edge Case | `keep-warm stop --all` leaves a desktop watcher running | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-30` | `FR-04.5` | Happy Path | Starting a watcher prints end time, costs, keep-awake and how to stop | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-31` | `FR-05.1`, `FR-05.2` | Happy Path | After 50 idle minutes one headless resume ping is sent | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-32` | `FR-05.1` | Edge Case | A fork's first request holds the ping back | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-33` | `FR-05.3` | Edge Case | A changed packet stops the watcher without a ping | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-34` | `FR-05.4` | Edge Case | Waking past the lifetime records a lapse and sends no ping | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-35` | `FR-05.4` | Edge Case | A lapsed watcher resumes after a new build | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-36` | `FR-05.5` | Happy Path | At the end time the watcher records `ended` and exits | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-37` | `FR-05.6` | Error Handling | Two failed pings record `error` and the watcher exits | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-38` | `FR-05.7` | Edge Case | An open during a ping waits for the ping | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-39` | `FR-05.8` | Edge Case | With no telemetry the watcher pings 50 minutes after its last known read | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-40` | `FR-06.1` | Happy Path | A running watcher holds idle sleep and releases it on exit | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-41` | `FR-06.1` | Edge Case | A lapse releases the sleep hold | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-42` | `FR-06.2` | Happy Path | `--no-keep-awake` runs the watcher without a sleep hold | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-43` | `FR-06.3` | Edge Case | With no keep-awake mechanism `status` says so | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-44` | `FR-07.1` | Happy Path | `status` shows the terminal base and its watcher apart from desktop bases | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-45` | `FR-07.2` | Happy Path | The status band shows the base and watcher end time | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-46` | `FR-07.3` | Error Handling | A fork reading far below the reference marks the base broken and the next open rebuilds it | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-47` | `FR-01.1` | Error Handling | `open --route fork` is refused | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-48` | `FR-01.7` | Error Handling | With `--confirm`, a cancel during recovery from a missing base starts nothing | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-49` | `FR-01.10` | Happy Path | The MCP open-command tool returns the same commands as `open --print` | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-50` | `FR-01.5` | Edge Case | An open while another fork waits at its prompt goes ahead at once | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-51` | `FR-05.7` | Edge Case | A ping that waited for the lock re-checks and skips after a fresh read | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-52` | `FR-03.4` | Happy Path | A kept previous base gets the fork recorded on it | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-53` | `FR-02.1` | Edge Case | A late first request of an old base's fork does not move the new base | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-54` | `FR-05.1` | Edge Case | A watcher started late pings at once when the read is already 50 minutes old | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-55` | `FR-04.3` | Edge Case | A replaced watcher that wakes exits without a ping | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-56` | `FR-05.9` | Edge Case | A detectable login change stops the watcher before a ping | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-57` | `FR-03.1` | Edge Case | With no recorded counts the cold line still shows an estimate for build and first fork | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-58` | `FR-07.3` | Edge Case | The first fork's write does not mark the base broken | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-59` | `FR-07.3` | Edge Case | Without reported first requests there is no health check | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-60` | `FR-02.4` | Edge Case | A rebuilt base's old session is not deleted | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-61` | `FR-06.4` | Edge Case | Terminal and desktop sleep holds are independent | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-62` | `FR-04.1` | Edge Case | A project setting overrides the global keep-warm span | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-63` | `FR-01.8` | Happy Path | A fork launch is recorded with the key | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-64` | `FR-01.8` | Happy Path | A ping is recorded with its first-request counts and the key | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-65` | `FR-03.4` | Edge Case | With two earlier packets' bases current, keep picks the most recent | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-66` | `FR-01.7` | Edge Case | Two terminals hitting the same missing base build one new base | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-67` | `FR-07.3` | Error Handling | A reference fork that reads less than the packet marks the base broken | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-68` | `FR-04.4` | Edge Case | `keep-warm --keep-warm off` on a cold key sends no request | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-69` | `FR-03.5` | Edge Case | `confirmRebuild` with no terminal takes the default | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-70` | `FR-03.3`, `FR-03.4` | Happy Path | `confirmRebuild` in a terminal offers rebuild, keep or cancel on a packet change | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-71` | `FR-01.10` | Edge Case | With no MCP-profile base, both returned commands carry the read-only profile | `Passed` (automated, `test/terminal-base.test.ts`) |
 
 ---
 

@@ -133,14 +133,19 @@ test('05 AC-50: a file the developer excludes is left out of the packet', () => 
 
 // Group B: System-prompt route (FR-02)
 
-test('05 AC-06: a terminal session gets the packet in its system prompt', () => {
+test('05 AC-06: a terminal base gets the packet in its system prompt and the session forks it', () => {
   const e = setup();
   const r = e.cli(['open', '--project', e.project]);
   assert.equal(r.code, 0, r.stderr);
 
+  // Feature 11: one headless base build, then the interactive fork of it.
   const calls = e.calls();
-  assert.equal(calls.length, 1);
-  const call = calls[0];
+  assert.equal(calls.length, 2);
+  const [call, fork] = calls;
+  assert.ok(call.args.includes('-p'));
+  assert.ok(!fork.args.includes('-p'));
+  assert.ok(fork.args.includes('--fork-session'));
+  assert.equal(fork.args[fork.args.indexOf('--append-system-prompt-file') + 1], call.args[call.args.indexOf('--append-system-prompt-file') + 1]);
   assert.equal(fs.realpathSync(call.cwd), fs.realpathSync(e.project));
   const idx = call.args.indexOf('--append-system-prompt-file');
   assert.ok(idx >= 0, 'must pass --append-system-prompt-file');
@@ -148,7 +153,7 @@ test('05 AC-06: a terminal session gets the packet in its system prompt', () => 
   assert.ok(fs.existsSync(packetFile), 'rendered packet file must exist');
   assert.ok(!call.args.includes('--setting-sources'), 'must keep developer settings sources');
   assert.ok(!call.args.includes('--strict-mcp-config'), 'must keep developer MCP servers');
-  assert.ok(!call.args.includes('--resume'), 'must not fork a base on system-prompt route');
+  assert.ok(!call.args.includes('--resume'), 'the build resumes nothing');
   assert.ok(!call.args.includes('--tools'), 'open must keep developer own tools');
   assert.ok(!call.args.includes('--permission-mode'), 'open must keep developer own permissions');
 });
@@ -217,32 +222,23 @@ test('05 AC-09: the developer settings files are unchanged after a run', () => {
   assert.deepEqual(after, before);
 });
 
-test('05 AC-10: print mode shows the command and starts nothing', () => {
+test('05 AC-10: print mode shows the build and fork commands and starts nothing', () => {
   const e = setup();
   const r = e.cli(['open', '--project', e.project, '--print']);
   assert.equal(r.code, 0, r.stderr);
-  const line = r.stdout.trim();
-  assert.ok(line.startsWith(`cd ${e.project} && `) || line.startsWith(`cd '${e.project}' && `), line);
-  assert.match(line, /--append-system-prompt-file \S+packet-[0-9a-f]+\.md/);
-  assert.match(line, /--settings /);
-  assert.ok(!line.includes(' -p '));
+  const [build, fork] = r.stdout.trim().split('\n');
+  for (const line of [build, fork]) {
+    assert.ok(line.startsWith(`cd ${e.project} && `) || line.startsWith(`cd '${e.project}' && `), line);
+    assert.match(line, /--append-system-prompt-file \S+packet-[0-9a-f]+\.md/);
+    assert.match(line, /--settings /);
+  }
+  assert.ok(build.includes(' -p '));
+  assert.ok(!fork.includes(' -p '));
+  assert.match(fork, /--resume '<new-base-session-id>' --fork-session/);
   assert.equal(e.calls().length, 0);
 });
 
-test('05 AC-11: status says when a printed command packet is outdated', () => {
-  const e = setup();
-  const pr = e.cli(['open', '--project', e.project, '--print']);
-  assert.equal(pr.code, 0, pr.stderr);
-
-  const stBefore = e.cli(['status', '--project', e.project, '--json']);
-  assert.equal(JSON.parse(stBefore.stdout).printedWarning, null);
-
-  fs.appendFileSync(path.join(e.project, 'AGENTS.md'), '\nEdited after print.\n');
-  const stAfter = e.cli(['status', '--project', e.project]);
-  assert.equal(stAfter.code, 0, stAfter.stderr);
-  assert.match(stAfter.stdout, /printed command opens an older packet/i);
-  assert.match(stAfter.stdout, /print it again/i);
-});
+// 05 AC-11 (printed command outdated) ended with feature 11: `open --print` records nothing (AC-10).
 
 test('05 AC-13: the first run after a model change is marked new key with the model', async () => {
   const e = setup();

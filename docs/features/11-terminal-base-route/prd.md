@@ -16,10 +16,10 @@ last_updated: 2026-12-14
 
 | Capability | Target Release | Priority | Primary User / Caller | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Terminal base route** for `faber-cache open`: one managed base per key, every session a fork of it | `v0.8` | `P0 (Must Have)` | Developer in the terminal | `Planned` |
-| **Terminal keep-warm**: one watcher per key, headless resume ping after 50 idle minutes, until an end time | `v0.8` | `P0 (Must Have)` | Developer in the terminal | `Planned` |
-| **Rebuild notice and optional confirmation** (cold, expired, packet changed) | `v0.8` | `P0 (Must Have)` | Developer in the terminal | `Planned` |
-| **Terminal base and keep-warm in `status` and the terminal status band** | `v0.8` | `P1 (Should Have)` | Developer in the terminal | `Planned` |
+| **Terminal base route** for `faber-cache open`: one managed base per key, every session a fork of it | `v0.8` | `P0 (Must Have)` | Developer in the terminal | `Built` |
+| **Terminal keep-warm**: one watcher per key, headless resume ping after 50 idle minutes, until an end time | `v0.8` | `P0 (Must Have)` | Developer in the terminal | `Built` |
+| **Rebuild notice and optional confirmation** (cold, expired, packet changed) | `v0.8` | `P0 (Must Have)` | Developer in the terminal | `Built` |
+| **Terminal base and keep-warm in `status` and the terminal status band** | `v0.8` | `P1 (Should Have)` | Developer in the terminal | `Built` |
 | **Fresh-session route for `open`** (feature 05) | `v0.8` | `P0 (Must Have)` | Developer in the terminal | Removed (owner, 2026-12-14) |
 | **`faber-cache run`, `warm` and MCP tools** stay on the system-prompt route (feature 05), except the MCP open-command tool (`FR-01.10`) | — | — | Orchestrating tool | Unchanged |
 
@@ -166,7 +166,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **R-01** | Does an interactive fork of a **headless-built** base read it at the release-gate bar? | `FR-01.3` | `Answered` 2026-12-14: yes from the second fork (100% read, 2.6K write); the first fork reads 80% and writes the interactive part once (13.7K). [note](../../research/2026-12-14-cli-keep-warm-and-fork-gates.md) §7 |
 | **R-02** | Does a headless resume ping 50 minutes after the last read keep an interactive fork's read at the bar, and does a fork 65 minutes after the last read write the base again? Also: does a headless ping keep the interactive part of the prefix warm, or does the first fork after a ping-only gap write it again (about 11K)? | `FR-05.1`, `FR-02.1` | `Open`: measured from real use through records and `stats`, not a release gate (owner, 2026-12-14) |
-| **R-03** | Write size of consecutive headless resume pings with no fork between them (an earlier headless-to-headless warm-up wrote 411 tokens), and whether a ping with `--fork-session` (so the base never grows) refreshes the base the same way | `FR-05.2`, cost line of `FR-04.5` | `Open`: measured from real use through records and `stats`, not a release gate (owner, 2026-12-14) |
+| **R-03** | Write size of consecutive headless resume pings with no fork between them (an earlier headless-to-headless warm-up wrote 411 tokens), and whether a ping with `--fork-session` (so the base never grows) refreshes the base the same way | `FR-05.2`, cost line of `FR-04.5` | `Open`: measured from real use through records and `stats`, not a release gate (owner, 2026-12-14). First look 2026-12-14: consecutive pings write 48 to 158 tokens; the first request after a cold build writes about 11K once ([note](../../research/2026-12-14-cli-keep-warm-and-fork-gates.md) §8) |
 | **OQ-01** | Master PRD §2.2 ("no daemon of its own; the only keep-warm is a job inside a desktop base") and `NG-02` ("no daemon or timer of this tool's own"): a terminal watcher is a detached process of this tool with a finite end time. Recommended: amend both to allow a detached watcher started only by `open` or `keep-warm`, with an end time the developer chose or the default span | Master PRD | `Closed` (owner, 2026-12-14): as recommended; master PRD §2.2 and `NG-02` amended |
 | **OQ-02** | Should the terminal base become the default route for `open` at once, or ship behind `--route base` until `R-01` and `R-02` pass? Recommended: default once the release gate passes; until then behind `--route base` | `FR-01.1` | `Closed` (owner, 2026-12-14): the terminal base is the only route for `open`; the fresh-session route for `open` is removed (`FR-01.1`) |
 | **OQ-03** | Config shape: one global `keepWarmHours`, `keepAwake` and `confirmRebuild`, with per-project overrides? Recommended: global with per-project override, the same names as the desktop plugin's settings | `FR-03.3`, `FR-04.1`, `FR-06.2` | `Closed` (owner, 2026-12-14): as recommended |

@@ -77,7 +77,8 @@ faber-cache open
 ```
 
 - `open` starts a normal Claude Code session with your project files already in it. Open one whenever you start something new.
-- The first `open` of the hour writes the project files to cache; every new `open` within the hour reads them and starts the hour again. There is nothing to keep warm.
+- The first `open` builds a small **terminal base** with your project files; every later `open` is a fork of it and reads it from cache, writing less than half of what a fresh session writes. Each `open` prints one line: `warm: forking base`, or why it builds (`cold`, `expired`, `packet changed`) with an estimated cost. Add `--confirm` to be asked before a build.
+- **Keep-warm** is on by default for 4 hours: a background watcher sends one short request only after 50 minutes with no new `open`, so the base survives lunch. `faber-cache open --keep-warm 18:00` (or `90m`, or `off`) sets the end time; `faber-cache keep-warm stop` stops it. On macOS the computer stays awake until then unless you add `--no-keep-awake`.
 
 [Terminal guide](docs/guide.md#terminal), including `faber-cache run` for several headless tasks at once and the MCP server.
 
@@ -98,7 +99,7 @@ You can. Open a session, read your project files into it, and fork it for every 
 
 | By hand | With FaberSEP Cache |
 | :--- | :--- |
-| Every new `claude` session writes `CLAUDE.md` and your docs to cache again; only Claude Code's own head is shared | `faber-cache open` puts the project files in the system prompt: every new session in the hour reads them, with no base to keep and no session ID to remember |
+| Every new `claude` session writes `CLAUDE.md` and your docs to cache again, plus about 12K of Claude Code's own per-session part | `faber-cache open` forks one terminal base per project and model: each new session reads it and writes about 5K, and a watcher keeps it warm through idle gaps, with no session ID to remember |
 | A fork of a base by hand (`claude --resume <id> --fork-session`) must find the ID, and forks of a base's very first request read only about 70% of it | `faber-cache run --route fork` builds, warms and forks for you; forks read 95 to 100%. The default route needs no base at all |
 | Five tasks started at once each write the whole context | One small warm-up first, then all five read it |
 | `CLAUDE.md` loaded by Claude Code and the same file in your context are sent twice | The packet's own files are left out of automatic loading for that session |

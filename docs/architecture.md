@@ -2,7 +2,7 @@
 id: architecture
 type: architecture
 status: draft
-last_updated: 2026-12-12
+last_updated: 2026-12-14
 ---
 
 # FaberSEP Cache — Architecture
@@ -41,17 +41,18 @@ It drives the engines' own CLIs under the developer's existing logins; it never 
 | `src/measured.ts`, `data/measured-modes.json` | Measured modes shipped as package data: needs warm-up, break-even inputs, engine version and date; the break-even formula | `FR-02.2`, `FR-04.3`, `FR-11.3` |
 | `src/engines/claude.ts` | Claude Code adapter: arguments per mode and profile, spawn with the packet or task on standard input, parse `stream-json`, first-request usage, resume errors | `FR-07.2` |
 | `src/engines/agy.ts` | Antigravity (`agy`) adapter: prefix mode (packet first on `stream-json` stdin, no base session), profile-to-mode mapping, turn-1 usage parsing, `no cache guarantee` marking | `FR-07.3` |
-| `src/core.ts` | `runTask`, `runTasks` (fan-out), `warm`, `openCommand`/`open`, `status` | `FR-02`–`FR-06` |
+| `src/core.ts` | `runTask`, `runTasks` (fan-out), `warm`, `status` (`open` moved to the terminal base route, feature 11) | `FR-02`–`FR-06` |
 | `src/stats.ts`, `src/doctor.ts` | Read the records; engines installed and logged in, measured modes, what differs for a flagged miss; whether desktop session files could be read | `FR-09.3`, `FR-09.4`, `FR-12.5`; feature 07 `FR-03.9` |
 | `src/prices.ts`, `data/list-prices.json` | Dated list-price table per model family: dollars per million input tokens and the family's price ratios; feature 01 weights as the fallback | feature 07 `FR-04.6`, `FR-05` |
 | `src/desktop-usage.ts` | Backfill of listed bases, token counts read from Claude Code session files (own session ID only, a request once, cached by session and file size), head and packet size per base, fork saving, ping cost, desktop route per project | feature 07 `FR-02.4`, `FR-03`, `FR-04` |
 | `src/summary.ts` | `stats --today`, `--week`, `--since`: period, total block, per-project blocks, list-price dollars; the anonymous share card and its hygiene check | feature 07 `FR-01`, `FR-05`, `FR-06` |
 | `src/mcp.ts` | Four tools over stdio; depth marker, read-only profile, task, turn and time limits, children stopped on timeout or disconnect | `FR-08` |
-| `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `desktop-base` (and the desktop plugin's `desktop-*` commands and hooks), `handoff`, `statusline`, `stats`, `doctor`, `report`, `mcp`; an unexpected error prints one line and goes to the error log, and a hook never fails the prompt | `FR-12`; feature 09 `FR-05.4` |
+| `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `keep-warm`, `terminal-watch`, `desktop-base` (and the desktop plugin's `desktop-*` commands and hooks), `handoff`, `statusline`, `stats`, `doctor`, `report`, `mcp`; an unexpected error prints one line and goes to the error log, and a hook never fails the prompt | `FR-12`; feature 09 `FR-05.4` |
 | `src/handoff.ts`, `src/statusline.ts` | Hand-off files under `handoffs/<project>/` (a git worktree counts as its main checkout, so a desktop fork in another worktree finds the hand-off): new path and leave-out list, newest or named, remove, 7-day clean-up inside `handoff`, `desktop-base` and `open`; the terminal status line's context and warning | feature 08 `FR-01`, `FR-05` |
 | `src/health.ts` | Health states (`ok`, `likely dropped`, `broken`, `unknown`) of terminal keys and fork-route bases in `health.json`, the terminal packet-read check against the key's reference read, the warning and report lines, the error log | feature 09 `FR-01`, `FR-02`, `FR-05` |
 | `src/report.ts` | `faber-cache report`: versions, platform, states, allowlisted error fields and the last day's records; redaction (project paths and names to a short hash, home to `~`, e-mail, user and machine names, the secret scan); a `gh` issue or a prefilled link only after a yes | feature 09 `FR-06` |
 | `src/bin.ts` | Starts an engine binary; a `.js` path runs through Node, so the same settings work on Windows | feature 09 `FR-07` |
+| `src/terminal-base.ts`, `src/terminal-open.ts`, `src/terminal-watcher.ts`, `src/terminal-status.ts` | Terminal base route of `open` (feature 11): the key (system-prompt key parts plus a stem without the packet hash), `terminal-bases.json`, the four open cases and their one line, the optional confirmation, the headless build (retried once), the interactive fork under the key's lock, the missing-base recovery, the fork's first request from telemetry (last read and health), one detached watcher per key (heartbeat, single owner, 50-minute headless resume ping, lapse, end time, packet and login checks, `caffeinate -i` on macOS), and the `status` section and status band | feature 11 `FR-01` to `FR-07` |
 | `plugin/` | Separate Claude desktop plugin (`faber-cache-base`, `faber-cache-keep-warm` and `faber-cache-report` skills, hooks, status band mod); calls `faber-cache` commands and keeps no packet logic of its own. The hooks keep each desktop base's health on its record (fork's first request, app version, packet change), so the band shows it without reading anything else | feature 06 `FR-01`, `FR-02`, `FR-06`; feature 09 `FR-04` |
 
 ## 3. Data on disk
@@ -64,11 +65,13 @@ Everything lives under the cache home, outside every checkout (`FR-10.3`):
   registry.json          bases per key, "seen" marks
   locks/<key>.lock       build lock per key (PID inside)
   locks/registry.lock    short lock around registry writes
-  records/YYYY-MM.jsonl  one line per build, warm-up, run and open, and per desktop event
+  records/YYYY-MM.jsonl  one line per build, warm-up, run, open and terminal ping, and per desktop event
   desktop-usage-cache.json  token counts and times per desktop session, by file size (no message text)
   handoffs/<project>/    hand-off summaries (feature 08), removed once continued or after 7 days
   health.json            health states of terminal keys and fork-route bases (feature 09)
   errors.jsonl           unexpected errors with their stack (feature 09 FR-05.4); stays local
+  terminal-bases.json    terminal bases of `open` and their keep-warm watchers (feature 11)
+  locks/terminal-<key>.lock  build, fork-start and ping lock per terminal key (feature 11 FR-01.5, FR-05.7)
   reports/               reports written by `faber-cache report` (feature 09 FR-06.3)
 ```
 
@@ -92,7 +95,7 @@ A fan-out (`runTasks`) does steps 1–5 once with uses = number of tasks, then r
 
 - **Fixed-prompt mode:** `claude -p --output-format stream-json --verbose --model <m> --system-prompt <fixed> --setting-sources "" --strict-mcp-config --tools <profile tools> --permission-mode <profile mode>`.
 - **Default-prompt mode:** the same without `--system-prompt`, `--setting-sources` and `--strict-mcp-config`, so the developer's own settings, hooks and MCP servers apply; refused unless `excludeDynamicSystemPromptSections` is on in the user's settings (`FR-01.6`).
-- **Fork:** `--resume <id> --fork-session`; **interactive open:** `claude --resume <warm id> --fork-session` in the project folder.
+- **Fork:** `--resume <id> --fork-session`. **Interactive open (feature 11):** a headless base built with `--append-system-prompt-file <packet>` and per-run `--settings` (packet files excluded), then `claude <same flags> --resume <base> --fork-session`; a keep-warm ping is `claude -p <same flags> --resume <base>`.
 - **Usage:** the first `assistant` event's `message.usage` is the first request (input, cache write, cache read); the `result` event gives the reply, the session ID and the totals.
 - **Resume error:** a result whose errors say "No conversation found".
 - Every child gets `FABER_CACHE_DEPTH=<n+1>`; the MCP server refuses `cache_run` at depth ≥ 1 (`FR-08.3`).

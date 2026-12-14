@@ -29,6 +29,10 @@ export interface StatsRow {
   /** Raw first-request cache read/write totals for system-prompt runs (never classified as hit or miss). */
   rawCacheRead?: number;
   rawCacheWrite?: number;
+  /** Terminal base route (feature 11): fork launches, keep-warm pings and the pings' first-request writes. */
+  opens?: number;
+  pings?: number;
+  pingCacheWrite?: number;
   /** Packet churn warning when the project exceeds 5 packet changes in 7 days (feature 05 FR-04.2). */
   churnWarning?: ChurnWarning;
 }
@@ -95,6 +99,13 @@ export function computeStats(
             rawCacheWrite: runs.reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
           }
         : {}),
+      ...(head.mode === 'terminal-base'
+        ? {
+            opens: list.filter((r) => r.kind === 'open' && r.outcome === 'ok').length,
+            pings: list.filter((r) => r.kind === 'ping' && r.outcome === 'ok').length,
+            pingCacheWrite: list.filter((r) => r.kind === 'ping').reduce((n, r) => n + (r.first?.cacheWrite ?? 0), 0),
+          }
+        : {}),
       ...(churnByProject.has(head.project) ? { churnWarning: churnByProject.get(head.project) } : {}),
     });
   }
@@ -123,6 +134,16 @@ function dollars(n: number): string {
 
 /** The plain-language stats block for one project, profile, engine and mode. */
 export function formatStatsRow(r: StatsRow): string {
+  if (r.mode === 'terminal-base') {
+    const paid = r.paidUsd === null ? `${short(r.paidEquivalents)} input-token equivalents` : dollars(r.paidUsd);
+    const lines = [
+      `${r.project}  (${r.engine}, terminal base route, ${r.profile} profile)`,
+      `  opens:  ${r.opens ?? 0} forks of ${plural(r.builds, 'base build')}; ${plural(r.pings ?? 0, 'keep-warm ping')} wrote ${r.pingCacheWrite ?? 0} tokens`,
+      `  cost:   paid ${paid} for builds and pings`,
+    ];
+    if (r.churnWarning) lines.push(`  warning: ${r.churnWarning.message}`);
+    return lines.join('\n');
+  }
   if (r.mode === 'system-prompt') {
     const paid = r.paidUsd === null ? `${short(r.paidEquivalents)} input-token equivalents` : dollars(r.paidUsd);
     const lines = [

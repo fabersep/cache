@@ -158,7 +158,11 @@ export function extractApiRequestEvents(payload: unknown): Array<{ usage: Usage;
 }
 
 /** Start a loopback OTLP HTTP/JSON receiver bound to 127.0.0.1:0. */
-export async function startTelemetryReceiver(now: () => number = () => Date.now()): Promise<TelemetryReceiver> {
+export async function startTelemetryReceiver(
+  now: () => number = () => Date.now(),
+  /** Called for each main-thread request as it arrives (feature 11: a fork's first request reads the base). */
+  onRequest?: (usage: Usage, sessionId: string | null, index: number) => void,
+): Promise<TelemetryReceiver> {
   let first: Usage | null = null;
   let total: Usage | null = null;
   let sessionId: string | null = null;
@@ -192,6 +196,11 @@ export async function startTelemetryReceiver(now: () => number = () => Date.now(
               total.output += ev.usage.output;
             }
             if (ev.sessionId) sessionId = ev.sessionId;
+            try {
+              onRequest?.(ev.usage, ev.sessionId, requests);
+            } catch {
+              // A failed state write never breaks the session.
+            }
           }
         } catch {
           // Ignore malformed telemetry payload.
