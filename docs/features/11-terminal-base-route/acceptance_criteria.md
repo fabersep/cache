@@ -19,7 +19,7 @@ last_updated: 2026-12-14
 | `AC-01` | `FR-01.3`, `FR-01.4` | Happy Path | First open of a key builds one base and forks it | `Pending` |
 | `AC-02` | `FR-01.4` | Happy Path | Later open forks the current base without a build | `Pending` |
 | `AC-03` | `FR-01.3` | Happy Path | The base excludes the packet's own files from automatic loading | `Pending` |
-| `AC-04` | `FR-01.1` | Happy Path | `--route system-prompt` and `--route fork` keep their earlier behavior | `Pending` |
+| `AC-04` | `FR-01.1` | Error Handling | `open --route system-prompt` is refused | `Pending` |
 | `AC-05` | `FR-01.5` | Edge Case | Parallel opens on a cold key build one base | `Pending` |
 | `AC-06` | `FR-01.2` | Edge Case | A different model gets its own base | `Pending` |
 | `AC-07` | `FR-01.6` | Error Handling | A build that fails twice starts nothing | `Pending` |
@@ -92,10 +92,10 @@ last_updated: 2026-12-14
 - **WHEN:** `open` builds the base
 - **THEN:** the base session carries the packet in its system prompt and the packet's own files are excluded from automatic loading for that session only, with the developer's settings files unchanged
 
-#### Scenario AC-04: Earlier routes stay available
-- **GIVEN:** a project with a terminal base
+#### Scenario AC-04: The fresh-session route for `open` is refused
+- **GIVEN:** a project with a valid packet
 - **WHEN:** the developer runs `faber-cache open --route system-prompt`
-- **THEN:** a fresh session starts with the packet in its system prompt, as in feature 05, and no fork of the terminal base is made
+- **THEN:** a message says the fresh-session route for `open` was replaced by the terminal base route, the exit status is not 0, and no base, session or watcher starts
 
 #### Scenario AC-05: Parallel opens on a cold key build one base
 - **GIVEN:** a key with no terminal base
@@ -110,7 +110,7 @@ last_updated: 2026-12-14
 #### Scenario AC-07: A build that fails twice starts nothing
 - **GIVEN:** an engine that fails every base build
 - **WHEN:** the developer runs `faber-cache open`
-- **THEN:** the build is tried twice, a message names the failure and suggests `--route system-prompt`, the exit status is not 0, and no interactive session starts
+- **THEN:** the build is tried twice, a message names the failure, the exit status is not 0, and no interactive session starts
 
 #### Scenario AC-08: A base that cannot be resumed is rebuilt once
 - **GIVEN:** a recorded current base whose session the engine no longer has

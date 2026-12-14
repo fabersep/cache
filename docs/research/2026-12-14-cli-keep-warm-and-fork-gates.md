@@ -114,3 +114,19 @@ Using Opus 5.5 list prices from [cost-model-base-and-forks](2026-12-11-cost-mode
 - One run per cell, consistent across three independent projects (`projA`, `projB`, `projC`) and matching earlier v0.5 and v0.1 measurements.
 - Expiry timing (50 min / 65 min) for headless `--resume` pings warming interactive forks was not re-measured here; 1-hour refresh-on-read was already verified in [v05-release-gates-cli §3](2026-12-11-v05-release-gates-cli.md) and [desktop-morning-base-tests §3](2026-12-09-desktop-morning-base-tests.md), and should be confirmed as the release gate when the terminal fork route is built.
 - Consecutive headless `--resume` pings (without an intervening interactive resume) may write less than 4,283 tokens (earlier headless-to-headless fork warm-up wrote 411 tokens); not isolated here.
+
+---
+
+## 7. Interactive forks of a headless-built base (feature 11 `R-01`)
+
+One fresh scratch project (packet file 60 KB of unique word salad), Claude Code `2.1.346`, `claude-haiku-5-5`, the packet file and per-run settings taken from `faber-cache open --print`. The base was built headless (`claude -p --append-system-prompt-file <packet> --settings <same>` with one short message); each fork was an interactive `claude --resume <base> --fork-session` with the same flags, driven by `expect`, usage read from the fork's session file.
+
+| Step | Command | Input | Cache write (1h) | Cache read | Total | Read share of base |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| H1 | Headless base build | 2 | 55,559 | 0 | 55,561 | — |
+| H2 | Interactive fork #1 (2.5 min later) | 2 | **13,679** | **44,510** | 58,191 | **80%** |
+| H3 | Interactive fork #2 (2.7 min after H2) | 2 | **2,615** | **55,574** | 58,191 | **100%** |
+
+1. **The first interactive fork of a headless base misses about 11K of it** and writes 13.7K; it then shares that interactive part with later forks. From the second fork on, forks read the whole base and write only 2.6K, less than the 4.5K-5.0K of forks of an interactive base (§4).
+2. The miss matches the headless/interactive prefix difference of §2: the shared head before the system prompt differs between the two modes, so the first interactive request writes its own copy, which later interactive forks read.
+3. **Not measured:** whether a headless resume ping refreshes that interactive part. A ping reads the base's headless prefix; if the interactive part is not refreshed, the first fork after a gap kept alive only by pings writes about 11K again (still far below a rebuild). One run per cell.

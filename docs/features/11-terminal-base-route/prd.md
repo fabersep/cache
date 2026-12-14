@@ -20,6 +20,7 @@ last_updated: 2026-12-14
 | **Terminal keep-warm**: one watcher per key, headless resume ping after 50 idle minutes, until an end time | `v0.8` | `P0 (Must Have)` | Developer in the terminal | `Planned` |
 | **Rebuild notice and optional confirmation** (cold, expired, packet changed) | `v0.8` | `P0 (Must Have)` | Developer in the terminal | `Planned` |
 | **Terminal base and keep-warm in `status` and the terminal status band** | `v0.8` | `P1 (Should Have)` | Developer in the terminal | `Planned` |
+| **Fresh-session route for `open`** (feature 05) | `v0.8` | `P0 (Must Have)` | Developer in the terminal | Removed (owner, 2026-12-14) |
 | **`faber-cache run`, `warm` and MCP tools** stay on the system-prompt route (feature 05) | — | — | Orchestrating tool | Unchanged |
 
 ---
@@ -56,12 +57,12 @@ The same measurement showed a cheaper path: an interactive fork of a base sessio
 ## 4. Functional Requirements
 
 ### FR-01: Terminal base route for `open`
-1. `faber-cache open` on Claude Code uses the terminal base route by default. `--route system-prompt` keeps feature 05's fresh-session route and `--route fork` keeps feature 01's fork route, both as before.
+1. `faber-cache open` on Claude Code always uses the terminal base route. Feature 05's fresh-session route for `open` is removed (owner, 2026-12-14, `OQ-02`): `open --route system-prompt` is refused with a message that names this feature. `--route fork` keeps feature 01's fork route as before.
 2. A terminal base belongs to one cache key: project, model, effort where it splits the cache (feature 05 `FR-09.2`), Claude Code version, packet hash, the fingerprint of the tool list and of the settings that shape the system prompt, and the active login where Claude Code reports it (feature 05 `FR-09.1`). Every key has at most one current terminal base.
-3. When the key has no current base, or its base is past its lifetime (`FR-02.1`), `open` builds one: a headless Claude Code session in the project folder, with the packet added to the system prompt and the packet's own files excluded from automatic loading exactly as feature 05 `FR-02.2` does, with the developer's own settings, MCP servers, plugins and skills, and with one fixed short first message. Its session ID, key, packet hash and build time are recorded. A base whose interactive forks read less than the release-gate bar is built interactively instead (`R-01`).
+3. When the key has no current base, or its base is past its lifetime (`FR-02.1`), `open` builds one: a headless Claude Code session in the project folder, with the packet added to the system prompt and the packet's own files excluded from automatic loading exactly as feature 05 `FR-02.2` does, with the developer's own settings, MCP servers, plugins and skills, and with one fixed short first message. Its session ID, key, packet hash and build time are recorded. The first interactive fork of a new base also writes the interactive part of the prefix (about 11K tokens, once per base); later forks read the whole base (`R-01`).
 4. `open` then starts the developer's interactive session as a fork of the base (`--resume <base> --fork-session`) in the project folder, with the developer's own permissions and the flags `open` passes through. A key with a current base is forked directly, with no build.
 5. The build and the fork happen under the key's lock (feature 01 `FR-03.2`): a second `open` of the same key that arrives during a build waits for it and forks the new base; it never builds a second one.
-6. A failed build (the engine exits with an error or gives no session ID) is retried once; after a second failure `open` says so and starts nothing. With `--route system-prompt` the developer can still open a fresh session.
+6. A failed build (the engine exits with an error or gives no session ID) is retried once; after a second failure `open` says so and starts nothing.
 7. A fork that cannot resume the base (the engine reports no such session) drops the base, builds a new one once and forks it; a second failure stops with a clear message.
 8. Each build, fork launch and ping is recorded with the key; a headless build and a ping record their first request's input, cache write and cache read (feature 01 `FR-09`). A fork's first request is recorded from the telemetry event of feature 05 `R-07` when it is available, otherwise as unknown.
 9. `faber-cache open --print` prints the commands a launch would run (the build when one is needed, then the fork) and builds, forks, starts and changes nothing.
@@ -159,22 +160,24 @@ flowchart TD
 
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
-| **R-01** | Does an interactive fork of a **headless-built** base read it at the release-gate bar? The 2026-12-14 measurement used an interactive base; a fresh headless prefix differs from an interactive one by about 520 tokens, and a resumed session replays the base's own system prompt. If it fails, the base is built interactively in a pseudo-terminal | `FR-01.3` | `Open`: release gate |
-| **R-02** | Does a headless resume ping 50 minutes after the last read keep an interactive fork's read at the bar, and does a fork 65 minutes after the last read write the base again? | `FR-05.1`, `FR-02.1` | `Open`: release gate (feature 01 `FR-11`) |
-| **R-03** | Write size of consecutive headless resume pings with no fork between them (an earlier headless-to-headless warm-up wrote 411 tokens), and whether a ping with `--fork-session` (so the base never grows) refreshes the base the same way | `FR-05.2`, cost line of `FR-04.5` | `Open`: release gate |
-| **OQ-01** | Master PRD §2.2 ("no daemon of its own; the only keep-warm is a job inside a desktop base") and `NG-02` ("no daemon or timer of this tool's own"): a terminal watcher is a detached process of this tool with a finite end time. Recommended: amend both to allow a detached watcher started only by `open` or `keep-warm`, with an end time the developer chose or the default span | Master PRD | `Open`: owner |
-| **OQ-02** | Should the terminal base become the default route for `open` at once, or ship behind `--route base` until `R-01` and `R-02` pass? Recommended: default once the release gate passes; until then behind `--route base` | `FR-01.1` | `Open`: owner |
-| **OQ-03** | Config shape: one global `keepWarmHours`, `keepAwake` and `confirmRebuild`, with per-project overrides? Recommended: global with per-project override, the same names as the desktop plugin's settings | `FR-03.3`, `FR-04.1`, `FR-06.2` | `Open` |
+| **R-01** | Does an interactive fork of a **headless-built** base read it at the release-gate bar? | `FR-01.3` | `Answered` 2026-12-14: yes from the second fork (100% read, 2.6K write); the first fork reads 80% and writes the interactive part once (13.7K). [note](../../research/2026-12-14-cli-keep-warm-and-fork-gates.md) §7 |
+| **R-02** | Does a headless resume ping 50 minutes after the last read keep an interactive fork's read at the bar, and does a fork 65 minutes after the last read write the base again? Also: does a headless ping keep the interactive part of the prefix warm, or does the first fork after a ping-only gap write it again (about 11K)? | `FR-05.1`, `FR-02.1` | `Open`: measured from real use through records and `stats`, not a release gate (owner, 2026-12-14) |
+| **R-03** | Write size of consecutive headless resume pings with no fork between them (an earlier headless-to-headless warm-up wrote 411 tokens), and whether a ping with `--fork-session` (so the base never grows) refreshes the base the same way | `FR-05.2`, cost line of `FR-04.5` | `Open`: measured from real use through records and `stats`, not a release gate (owner, 2026-12-14) |
+| **OQ-01** | Master PRD §2.2 ("no daemon of its own; the only keep-warm is a job inside a desktop base") and `NG-02` ("no daemon or timer of this tool's own"): a terminal watcher is a detached process of this tool with a finite end time. Recommended: amend both to allow a detached watcher started only by `open` or `keep-warm`, with an end time the developer chose or the default span | Master PRD | `Closed` (owner, 2026-12-14): as recommended; master PRD §2.2 and `NG-02` amended |
+| **OQ-02** | Should the terminal base become the default route for `open` at once, or ship behind `--route base` until `R-01` and `R-02` pass? Recommended: default once the release gate passes; until then behind `--route base` | `FR-01.1` | `Closed` (owner, 2026-12-14): the terminal base is the only route for `open`; the fresh-session route for `open` is removed (`FR-01.1`) |
+| **OQ-03** | Config shape: one global `keepWarmHours`, `keepAwake` and `confirmRebuild`, with per-project overrides? Recommended: global with per-project override, the same names as the desktop plugin's settings | `FR-03.3`, `FR-04.1`, `FR-06.2` | `Closed` (owner, 2026-12-14): as recommended |
 
 ---
 
-## 8. What is measured to prove it (release gate)
+## 8. What is measured to prove it
 
-As feature 01 `FR-11`, on the released Claude Code version with the cheapest model and the measurer's real setup:
+Release gate (as feature 01 `FR-11`), on the released Claude Code version with the cheapest model and the measurer's real setup:
 1. Interactive forks of a base built the way `FR-01.3` builds it read at least 90% of the base's tokens from cache, against a matched fresh-session control (`R-01`).
-2. A headless resume ping 50 minutes after the last read, then an interactive fork: the fork reads at the bar. A fork 65 minutes after the last read with no ping writes the base again (`R-02`).
-3. Two consecutive pings with no fork between them: the second ping's write is recorded and used for the cost line (`R-03`).
-4. Five `open` launches in parallel on a cold key: one build, five forks reading at the bar.
+2. Five `open` launches in parallel on a cold key: one build, five forks reading at the bar.
+
+Measured from real use, through records and `stats`, not as a release gate (owner, 2026-12-14):
+1. Pings that kept the base warm: a fork after a ping reads at the bar; a fork more than an hour after the last read with no ping writes the base again (`R-02`).
+2. The write of consecutive pings with no fork between them, used for the cost line (`R-03`).
 
 ---
 

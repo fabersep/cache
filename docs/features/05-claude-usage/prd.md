@@ -3,7 +3,7 @@ id: feature.claude-usage.prd
 type: prd
 feature: claude-usage
 status: in_review
-last_updated: 2026-12-12
+last_updated: 2026-12-14
 ---
 
 # Claude Code Usage and Integration — Product Requirements Document (PRD)
@@ -110,7 +110,7 @@ Moved to feature 06 (`FR-05`) on 2026-12-10.
 | Entry point | Today | With this feature |
 | :--- | :--- | :--- |
 | `faber-cache run` (Claude Code) | Fork route, `--mode fixed\|default` | System-prompt route by default; `--route fork` keeps today's behavior and `--mode` applies to it only |
-| `faber-cache open` (Claude Code) | Interactive fork of the warm base | New interactive session on the system-prompt route; `--route fork` keeps today's |
+| `faber-cache open` (Claude Code) | Interactive fork of the warm base | New interactive session on the system-prompt route; `--route fork` keeps today's. Replaced by [feature 11](../11-terminal-base-route/prd.md) (owner, 2026-12-14): every `open` forks a terminal base |
 | `faber-cache warm` | Builds and warms a base | Sends the warm-up of `FR-03`; `--route fork` keeps today's |
 | MCP `cache_run`, `cache_warm`, `cache_open_command` | Fork route, read-only profile | Same route rules as the CLI; read-only profile and limits unchanged (feature 01 `FR-08`) |
 | MCP `cache_status` | Bases of a project | Adds the `FR-06` fields |

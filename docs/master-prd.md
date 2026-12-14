@@ -43,7 +43,7 @@ Every new agent session pays again for the same start. In a typical setup with m
 - **Pay once per lifetime:** the stable part is written once per cache lifetime (1 hour on Claude Code) per project, tool profile and engine, and read by every task after it.
 - **One contract, many engines:** the same base definition and the same commands for Claude Code, Codex and Antigravity; each engine gets the best mechanism it has (a real fork, or the same prefix every run).
 - **Measured, not assumed:** every run records its cache write and read; a run that reads less than the bar is flagged, and its cause is shown.
-- **Thin and local:** no server, no database, no API key, no daemon of its own. Files in a cache folder and the engines' own CLIs. The only keep-warm is a job the developer starts inside a desktop base session, with a stop time they chose.
+- **Thin and local:** no server, no database, no API key, no always-on service. Files in a cache folder and the engines' own CLIs. Keep-warm runs only as a job the developer starts inside a desktop base session (feature 06), or as a terminal watcher started by `faber-cache open` or `keep-warm` (feature 11), each with an end time.
 
 ---
 
@@ -84,7 +84,7 @@ flowchart LR
 3. **Outcome:** each task's answer, plus a record per run (engine, model, base, cache write, cache read, read share).
 
 ### Journey 3: Interactive sessions in the terminal and the desktop app
-1. **Terminal:** `faber-cache open --project .` starts a normal interactive Claude Code session with the packet in its system prompt and the packet's own auto-loaded files left out for that session (an alias can make it the developer's `claude`). The first session of the hour writes the packet; every later one reads it. Details: [feature 05](features/05-claude-usage/prd.md).
+1. **Terminal:** `faber-cache open --project .` starts a normal interactive Claude Code session as a fork of the project's terminal base, which carries the packet in its system prompt with the packet's own auto-loaded files left out (an alias can make it the developer's `claude`). The first open builds the base; every later one forks it, and a watcher keeps it warm until an end time. Details: [feature 11](features/11-terminal-base-route/prd.md); the packet: [feature 05](features/05-claude-usage/prd.md).
 2. **Desktop app, morning:** in a new session the developer runs the `faber-cache-base` skill of the desktop plugin. The session loads the packet and becomes the project's base; the skill keeps it warm for a default span (4 hours) unless the developer gives an end time (for example `faber-cache-base 18:00`) or `no`.
 3. **Desktop app, each task:** the developer forks the base with the app's Fork action. A fork reads the whole base from cache and writes only its own part, and any fork inside the hour also keeps the base warm. A new session opened without Fork does not start from the base: it reads only the app's shared head, not the packet. Details: [feature 06](features/06-claude-desktop-base/prd.md).
 4. **Outcome:** `faber-cache status` and the desktop status line show the packet, the recorded runs and pings, "likely warm until" (not confirmed) and the cost. Engines without a fork or a system-prompt addition have no interactive equivalent yet.
@@ -125,7 +125,7 @@ flowchart LR
 ## 7. Explicit Non-Goals
 
 - **NG-01 (removed 2026-12-10):** was "no change to sessions an app starts by itself". The owner removed it: the desktop app is covered through a base the developer starts with a skill and forks by hand (feature 06). It still holds that this tool never changes a host's system prompt and never starts or forks a desktop session from outside the app.
-- **NG-02 (removed 2026-12-10):** was "no keep-alive pings". The owner removed it: a desktop base may ping itself until a stop time the developer chose (feature 06). There is still no daemon or timer of this tool's own, and the fork route of feature 01 still sends no pings.
+- **NG-02 (removed 2026-12-10):** was "no keep-alive pings". The owner removed it: a desktop base may ping itself until a stop time the developer chose (feature 06). A terminal base may be kept warm by a detached watcher that `faber-cache open` or `keep-warm` starts, with an end time (feature 11, owner 2026-12-14). There is still no always-on service, login item or system service, and the fork route of feature 01 still sends no pings.
 - **NG-03 (No cross-engine cache):** one engine's cache is never shared with another. What is shared is the base definition, the packet and the records.
 - **NG-04 (No packet content of its own):** memory, rules and project documents come from their owners (`@fabersep/memory`, the project's docs, `@fabersep/spec`, `@fabersep/atlas`); this tool orders and sends them.
 - **NG-05 (No database or server):** JSON files and file locks in a cache folder.
