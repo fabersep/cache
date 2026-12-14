@@ -27,7 +27,7 @@ import { buildReport } from '../src/report.js';
 import { Env, setup } from './helpers.js';
 
 const MIN = 60_000;
-const T0 = Date.parse('2026-12-14T09:00:00.000Z');
+const T0 = new Date(2026, 11, 14, 9, 0, 0, 0).getTime();
 
 interface Harness {
   deps: OpenTerminalDeps;
