@@ -63,10 +63,13 @@ faber-cache open
 
 `open` starts a normal interactive Claude Code session in your terminal with your project files added to its system prompt, with your own settings, hooks, skills and MCP servers. The files Claude Code would load by itself are left out for that session, so nothing is sent twice.
 
-- **The first `open` of the hour writes the project files to cache. Every new `open` within the hour reads them** (measured: a second interactive session read 36,344 tokens from cache) and starts the hour again.
-- **There is nothing to keep warm and no base to manage.** After an hour with no new session, the next `open` writes the files once more.
+- **The first `open` builds a terminal base** (one short headless session holding the project files) **and forks it; every later `open` forks the same base** and reads it from cache. A fork writes about 5K tokens of its own, against about 12K for a fresh session. The first fork of a new base also writes Claude Code's interactive part once (about 11K).
+- **Every `open` prints one line before Claude Code starts:** `warm: forking base` with the base's start time, or `cold: building base`, `expired: rebuilding base` (with the reason) or `packet changed: rebuilding base` (with the changed files), each with an estimated cost.
+- **`--confirm`** (or `"confirmRebuild": true` in `config.json`) asks before any build. On a changed packet while the previous base is still warm it offers **rebuild**, **keep** (fork the previous base this time; its copy of the files is older) or **cancel**. With no terminal on standard input it takes the default (rebuild).
+- **Keep-warm** is on by default for 4 hours (`"keepWarmHours"` in `config.json`, global or per project). One background watcher per base sends one short headless request only when nothing has read the base for 50 minutes, so a busy day sends no pings and a lunch break costs one. `--keep-warm 18:00`, `--keep-warm 90m` or `--keep-warm off` sets or stops it; `faber-cache keep-warm` starts it without opening a session, and `faber-cache keep-warm stop` (or `--all`) stops terminal watchers only, never the desktop one. On macOS the watcher keeps the computer from idle sleep until its end time; `--no-keep-awake` or `"keepAwake": false` turns that off.
+- **A changed project file** stops the watcher at its next check; the next `open` builds a base on the new files.
+- `faber-cache status` lists each terminal base with its last read, its forks and its watcher; `open --print` prints the build and fork commands and changes nothing.
 - Open a new session whenever you start something new; for one long task, see [How long to keep one session](#how-long-to-keep-one-session).
-- `open --route fork` keeps the older way: a headless base, and an interactive fork of it.
 
 #### Choosing the model
 
@@ -145,7 +148,7 @@ It works like a subagent that already knows the project, at cache-read prices. T
 | `cache_status` | Whether a warm base exists for the project |
 | `cache_warm` | Build the base now, so the next forks are cheap |
 | `cache_run` | Run up to 5 tasks as read-only forks and return the replies (at most 20 turns per task, 10 minutes per call) |
-| `cache_open_command` | The command that opens an interactive fork in a terminal |
+| `cache_open_command` | The build and fork commands that open an interactive fork in a terminal, on a read-only base of its own; starts nothing |
 
 MCP forks are always read-only and cannot start further forks.
 
@@ -246,7 +249,7 @@ These numbers are for a 50K base on Opus 5.5 prices, from a cost model, not a be
 | | Terminal (`faber-cache open`) | Desktop app (morning base) |
 |---|---|---|
 | New session for the same task | `/clear` in the same session, or a new `faber-cache open` | The app's **Fork** on the **base**, not on the long fork |
-| What the new session reads from cache | The project files, which sit in the system prompt | The whole base |
+| What the new session reads from cache | The terminal base, which holds the project files in its system prompt | The whole base |
 | `/compact` | Keeps the project files (measured, Claude Code 2.1.345): they are in the system prompt, and the first request after `/compact` or `/clear` reads them from cache like a new session. A `/compact` with your own instructions works, but `/faber-handoff` gives a summary file and keeps the cached files out of it | **Do not use it** (reasoning, not yet measured). It summarizes the whole history, and in a fork the history starts with the base, so the master PRD and architecture the base loaded become a few lines of summary. The compacted session no longer starts from the warm base. A hand-off to a new fork of the base costs the same and keeps both |
 
 Claude Code's automatic compaction starts near the model's context limit, far above 150K, so it does not help on either surface. The terminal row is measured ([research](research/2026-12-12-feature08-terminal-gates.md)); the desktop `/compact` row is reasoning, not yet measured.
@@ -273,7 +276,9 @@ Both use the `faber-cache handoff` command: `--project .` gives a new file's pat
 | Mode | System prompt | Used by |
 |---|---|---|
 | `fixed` | a short fixed prompt, no user settings | `run` (default), MCP |
-| `default` | Claude Code's own prompt and your settings | `open` (default). Use it with `run --mode default` when tasks need your hooks, MCP servers or skills |
+| `default` | Claude Code's own prompt and your settings | `run --mode default`, when tasks need your hooks, MCP servers or skills |
+
+`open` has a route of its own: a terminal base per project, model and packet, forked by every `open` and kept warm by a watcher ([Terminal](#terminal), [spec](features/11-terminal-base-route/prd.md)).
 
 Details: [architecture](architecture.md), [spec](features/01-shared-base-sessions/prd.md).
 
@@ -291,11 +296,11 @@ Files read into a session before `/faber-cache-base` reach its forks for that da
 
 ## Files
 
-Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `registry.json`, `locks/`, `records/`, `health.json`, `errors.jsonl` and `reports/`. Nothing is written inside your project, and engine sessions are never deleted.
+Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `terminal-bases.json` (terminal bases and watchers), `registry.json` (fork-route bases), `packets/`, `locks/`, `records/`, `health.json`, `errors.jsonl` and `reports/`. Nothing is written inside your project, and engine sessions are never deleted.
 
 ## Status
 
-v0.6 on Claude Code: headless forks, interactive forks (`open`), the system-prompt route, the desktop base with keep-warm, usage stats and the share card, session hand-off and cache health. `faber-cache doctor` shows what is measured for your Claude Code version. Antigravity runs work without a saving; Codex is planned.
+v0.8 on Claude Code: headless forks, the terminal base route for `open` with its keep-warm watcher, the system-prompt route, the desktop base with keep-warm, usage stats and the share card, session hand-off and cache health. `faber-cache doctor` shows what is measured for your Claude Code version. Antigravity runs work without a saving; Codex is planned.
 
 ## Updating
 

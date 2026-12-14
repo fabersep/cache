@@ -94,6 +94,7 @@ export function setup(opts: { excludeDynamic?: boolean; git?: boolean; agy?: boo
     CLAUDE_CONFIG_DIR: claudeDir,
     FABER_CACHE_CLAUDE_MANAGED: path.join(root, 'managed-settings.json'),
     FAKE_DIR: fakeDir,
+    FABER_CACHE_NO_DETACH: '1',
   };
   for (const k of FAKE_KEYS) delete process.env[k];
   // A test run inside the desktop app must not look like a desktop session (feature 09 R-02).

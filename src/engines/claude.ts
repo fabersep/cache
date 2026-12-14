@@ -42,6 +42,8 @@ export interface RunOptions {
   resume?: string;
   /** Rendered packet file path for `--append-system-prompt-file` on the system-prompt route. */
   appendSystemPromptFile?: string;
+  /** Full session flags after `-p --output-format stream-json --verbose` (terminal base, feature 11). */
+  rawArgs?: string[];
   /** Resolved paths to pass in per-run `--settings {"claudeMdExcludes":[...]}` on the system-prompt route. */
   excludePaths?: string[];
   maxTurns?: number;
@@ -100,9 +102,12 @@ function parseAuthStatus(stdout: string, exitStatus: number | null): { loggedIn:
   }
 }
 
-/** Hashed active login identifier from `claude auth status` when available, else null (R-08). */
-export function claudeLoginId(): string | null {
-  if (loginIdCache !== undefined) return loginIdCache;
+/**
+ * Hashed active login identifier from `claude auth status` when available, else null (R-08).
+ * `fresh` skips the per-process cache: a long-lived watcher must see a login change (feature 11 FR-05.9).
+ */
+export function claudeLoginId(fresh = false): string | null {
+  if (!fresh && loginIdCache !== undefined) return loginIdCache;
   const out = spawnSync(...binCommand(claudeBin(), ['auth', 'status']), { encoding: 'utf8' });
   loginIdCache = parseAuthStatus(out.stdout ?? '', out.status).loginId;
   return loginIdCache;
@@ -296,7 +301,8 @@ export function sessionArgs(mode: Mode, profile: Profile, model: string): string
   return args;
 }
 
-export function headlessArgs(opts: Pick<RunOptions, 'mode' | 'profile' | 'model' | 'resume' | 'appendSystemPromptFile' | 'excludePaths'>): string[] {
+export function headlessArgs(opts: Pick<RunOptions, 'mode' | 'profile' | 'model' | 'resume' | 'appendSystemPromptFile' | 'excludePaths' | 'rawArgs'>): string[] {
+  if (opts.rawArgs) return ['-p', '--output-format', 'stream-json', '--verbose', ...opts.rawArgs];
   if (opts.mode === 'system-prompt' && opts.appendSystemPromptFile) {
     return [
       '-p',

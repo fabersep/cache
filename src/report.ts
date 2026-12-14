@@ -9,6 +9,7 @@ import { claudeVersion } from './engines/claude.js';
 import { desktopRuntimeVersion, Health, HealthStore, readErrorLog } from './health.js';
 import { redactSecrets } from './hygiene.js';
 import { readRecords } from './records.js';
+import { TerminalStore } from './terminal-base.js';
 import { getPackageVersion } from './version.js';
 
 /** Feature 09 FR-06.4 (OQ-01): issues go to this repository, desktop plugin failures included. */
@@ -146,6 +147,26 @@ export function buildReport(home: string, opts: ReportOptions = {}): ReportResul
     const surface: Surface = id.startsWith('fork:') ? 'fork route' : 'terminal';
     states.push({ surface, subject: `${surface === 'fork route' ? 'fork-route base' : 'terminal key'} ${id.split(':')[1]}`, project: h.project ?? null, health: h });
   }
+  // Terminal bases (feature 11): a broken base or a watcher that stopped with an error, as `status` flags them.
+  const terminal = new TerminalStore(home).load();
+  for (const b of terminal.bases) {
+    if (b.status !== 'broken') continue;
+    states.push({
+      surface: 'terminal',
+      subject: `terminal base ${b.session}`,
+      project: b.project,
+      health: { state: 'broken', cause: b.cause ?? 'a fork read far less than the base', advice: 'the next faber-cache open rebuilds it', at: b.lastReadAt, evidence: { refRead: b.refRead, forkRead: b.forkRead } },
+    });
+  }
+  for (const w of Object.values(terminal.watchers)) {
+    if (w.state !== 'error') continue;
+    states.push({
+      surface: 'terminal',
+      subject: `terminal keep-warm watcher ${w.key}`,
+      project: w.project,
+      health: { state: 'broken', cause: `keep-warm stopped with an error: ${w.error ?? 'unknown'}`, advice: 'run faber-cache keep-warm to start it again', at: w.heartbeatAt, evidence: { pings: w.pings } },
+    });
+  }
   const desktop = new DesktopBaseRegistry(home).load();
   for (const b of desktop) {
     if (b.status === 'current' && b.health) states.push({ surface: 'desktop', subject: `desktop base ${b.id}`, project: b.project, health: b.health });
@@ -198,6 +219,9 @@ export function buildReport(home: string, opts: ReportOptions = {}): ReportResul
   const keys = new Set(
     Object.keys(store.load().entries).map((id) => id.slice(id.indexOf(':') + 1)),
   );
+  // Terminal bases and watchers listed under Health bring their records too.
+  for (const b of terminal.bases) if (b.status === 'broken') keys.add(b.key);
+  for (const w of Object.values(terminal.watchers)) if (w.state === 'error') keys.add(w.key);
   const recent = readRecords(home).filter((r) => keys.has(r.key) && now - Date.parse(r.at) <= DAY_MS);
   for (const r of recent) {
     const first = r.first ? `read ${r.first.cacheRead}, written ${r.first.cacheWrite}, input ${r.first.input}` : 'no usage';

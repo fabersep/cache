@@ -3,7 +3,12 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
-import { CacheError, defaultContext, launchOpen, planOpen, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
+import { CacheError, defaultContext, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
+import { parseKeepWarm, prepareTerminal, stopTerminalWatchers, TerminalError, TerminalStore, applyKeepWarm, buildTerminalBase, decideOpen, openLine } from './terminal-base.js';
+import { defaultOpenDeps, openCommands, openTerminal, refuseOpenRoute } from './terminal-open.js';
+import { TerminalKeepWarmWatcher, terminalLockFile } from './terminal-watcher.js';
+import { terminalBandLine } from './terminal-status.js';
+import { acquire, unlock } from './lock.js';
 import {
   DesktopBaseRegistry,
   FORK_TITLE_INSTRUCTION,
@@ -27,7 +32,7 @@ import { computeAllPacketChurn } from './records.js';
 import { computeStats, formatStatsRow } from './stats.js';
 import { buildCard, CardRefusedError, computeSummary, formatCard, formatDesktopRoute, formatTotals, PeriodConflictError, resolvePeriod } from './summary.js';
 import { getPackageVersion } from './version.js';
-import { desktopRuntimeVersion, Health, healthLabel, healthWarningLine, logError, REPORT_LINE, unexpectedErrorLine } from './health.js';
+import { desktopRuntimeVersion, healthLabel, healthWarningLine, logError, REPORT_LINE, unexpectedErrorLine } from './health.js';
 import { buildReport, loadReportFile, sendReport } from './report.js';
 
 const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a warm prompt cache
@@ -38,7 +43,9 @@ Usage (--project defaults to the current folder):
   faber-cache warm [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default] [--model m]
   faber-cache run [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
-  faber-cache open [--project <dir>] [--route system-prompt|fork] [--engine e] [--model m] [--print]
+  faber-cache open [--project <dir>] [--model m] [--keep-warm <90m|4h|HH:MM|off>] [--no-keep-awake] [--confirm] [--print]
+  faber-cache keep-warm [--project <dir>] [--model m] [--keep-warm <90m|4h|HH:MM|off>] [--no-keep-awake]
+  faber-cache keep-warm stop [--project <dir>] [--model m] [--all]
   faber-cache desktop-base [--project <dir>] [--model m] [--json]
   faber-cache desktop-keep-warm-session [--project <dir>] [--model m] [--json]
   faber-cache desktop-keep-warm-plan [--base <id>] --until <HH:MM|ISO|default|no> [--json]
@@ -87,6 +94,13 @@ const OPTIONS = {
   surface: { type: 'string' },
   timeout: { type: 'string' },
   'live-tools': { type: 'boolean' },
+  confirm: { type: 'boolean' },
+  'keep-warm': { type: 'string' },
+  'no-keep-awake': { type: 'boolean' },
+  all: { type: 'boolean' },
+  key: { type: 'string' },
+  owner: { type: 'string' },
+  'terminal-key': { type: 'string' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 } as const;
@@ -267,6 +281,20 @@ async function main(argv: string[]): Promise<number> {
           }
         }
       }
+      // Feature 11 FR-07.1: terminal bases of `open`, in their own section.
+      for (const tb of s.terminalBases) {
+        console.log(
+          `  ${tb.session}  terminal base  ${tb.model}  key ${tb.key}  built ${localHHMM(tb.builtAt)} local  packet ${tb.packet}  [${tb.status}${tb.cause ? `: ${tb.cause}` : ''}]`,
+        );
+        console.log(`    last read ${localHHMM(tb.lastReadAt)} local by ${tb.lastReadBy === 'fork' ? "a fork's first request" : `its ${tb.lastReadBy}`}; ${tb.forks} fork${tb.forks === 1 ? '' : 's'} launched; health ${tb.health}`);
+        if (tb.likelyWarmUntil) console.log(`    likely warm until ${localHHMM(tb.likelyWarmUntil)} local (${tb.likelyWarmUntil}, not confirmed)`);
+        if (tb.watcher) {
+          const w = tb.watcher;
+          console.log(
+            `    keep-warm: watcher ${w.state}${w.error ? ` (${w.error})` : ''}, until ${localHHMM(w.until)} local, ${w.pings} ping${w.pings === 1 ? '' : 's'}, keep-awake ${w.keepAwake}; one ping ${w.pingCost} vs rebuild ${w.rebuildCost} (estimated)`,
+          );
+        }
+      }
       for (const r of s.rows) {
         console.log(
           `${r.current ? '*' : ' '} ${r.key}  ${r.mode}/${r.profile}  ${r.model}  ${r.engine} ${r.engineVersion}  ${r.health ? healthLabel(r.health.state) : r.fresh ? 'fresh' : 'expired'}  uses ${r.uses}  read ${r.lastReadMinAgo} min ago${r.warm ? '  warm' : ''}`,
@@ -315,7 +343,10 @@ async function main(argv: string[]): Promise<number> {
       } catch {
         input = null;
       }
-      const line = formatStatusLine(input, loadDesktopPluginSettings(ctx.home).handoffWarnAt);
+      const ctxLine = formatStatusLine(input, loadDesktopPluginSettings(ctx.home).handoffWarnAt);
+      // Feature 11 FR-07.2: a fork of a terminal base shows the base and its watcher.
+      const band = values['terminal-key'] ? terminalBandLine(ctx.home, ctx.config, values['terminal-key'], ctx.now()) : '';
+      const line = [band, ctxLine].filter(Boolean).join(' · ');
       if (line) console.log(line);
       return 0;
     }
@@ -494,19 +525,79 @@ async function main(argv: string[]): Promise<number> {
       return results.every((r) => r.ok) ? 0 : 1;
     }
     case 'open': {
-      const plan = await planOpen(ctx, req, { print: Boolean(values.print) });
+      // Feature 11: the terminal base route is the only route for open (FR-01.1).
+      const oreq = { project: req.project, model: req.model, profile: req.profile, route: values.route, engine: req.engine };
       if (values.print) {
-        console.log(plan.command);
+        const out = openCommands(ctx.home, ctx.config, oreq, ctx.now());
+        for (const c of out.commands) console.log(c);
         return 0;
       }
-      const code = await launchOpen(ctx, plan);
-      const after = status(ctx, req);
-      const h: Health | null =
-        after.systemPromptKeys.find((k) => k.key === plan.prepared.key)?.health ??
-        after.rows.find((r) => r.key === plan.prepared.key)?.health ??
-        null;
-      if (h) process.stderr.write(`faber-cache: ${healthWarningLine(`cache key ${plan.prepared.key}`, h)}\n`);
-      return code;
+      const res = await openTerminal(
+        oreq,
+        { confirm: values.confirm, keepWarm: values['keep-warm'], noKeepAwake: values['no-keep-awake'] },
+        defaultOpenDeps({ home: ctx.home, config: ctx.config, now: ctx.now, runner: ctx.runner }),
+      );
+      if (res.base) {
+        const b = new TerminalStore(ctx.home).base(res.base.session);
+        if (b && b.status === 'broken') process.stderr.write(`faber-cache: base ${b.session} broken: ${b.cause}; the next open rebuilds it\n`);
+      }
+      return res.code;
+    }
+    case 'keep-warm': {
+      // Feature 11 FR-04.4: start, update or stop the watcher of the key open would use.
+      if (positionals[0] === 'stop') {
+        let key: string | undefined;
+        if (!values.all) key = prepareTerminal(ctx.config, { project: req.project, model: req.model }).key;
+        const n = stopTerminalWatchers(ctx.home, { key, all: values.all, nowMs: ctx.now() });
+        console.log(n ? `stopped ${n} terminal keep-warm watcher${n === 1 ? '' : 's'}` : 'no terminal keep-warm watcher was running');
+        return 0;
+      }
+      if (positionals.length) throw new CacheError(`keep-warm: unknown argument "${positionals[0]}"; use keep-warm or keep-warm stop`);
+      refuseOpenRoute(values.route, req.engine);
+      const choice = parseKeepWarm(values['keep-warm'], ctx.now());
+      const t = prepareTerminal(ctx.config, { project: req.project, model: req.model, profile: req.profile });
+      const store = new TerminalStore(ctx.home);
+      if (choice.kind === 'off') {
+        // AC-68: off builds nothing and sends no request.
+        const n = stopTerminalWatchers(ctx.home, { key: t.key, nowMs: ctx.now() });
+        console.log(n ? 'keep-warm: stopped for this base' : 'no terminal keep-warm watcher was running');
+        return 0;
+      }
+      const lockFile = terminalLockFile(ctx.home, t.key);
+      if (!(await acquire(lockFile, ctx.config.limits.lockWaitSec * 1000))) throw new CacheError('another open or ping of this key held its lock too long; try again');
+      let base;
+      try {
+        const d = decideOpen(ctx.config, store.load().bases, t, ctx.now());
+        if (d.case === 'warm' && d.base) {
+          base = d.base;
+        } else {
+          process.stderr.write(`faber-cache: ${openLine(d, store.load().bases, t)}\n`);
+          const built = await buildTerminalBase(ctx.home, t, ctx.runner, ctx.now);
+          if ('error' in built) {
+            console.error(`faber-cache: the base build failed twice: ${built.error}`);
+            return 1;
+          }
+          base = built.base;
+        }
+      } finally {
+        unlock(lockFile);
+      }
+      const act = applyKeepWarm(ctx.home, ctx.config, base, choice, { nowMs: ctx.now(), noKeepAwake: values['no-keep-awake'] });
+      console.log(act.line ?? 'keep-warm: the watcher of this base is already running (give --keep-warm to change its end time)');
+      return 0;
+    }
+    case 'terminal-watch': {
+      // The detached watcher of one key (feature 11 FR-04.3); started by open and keep-warm only.
+      if (!values.key || !values.owner) throw new CacheError('terminal-watch needs --key and --owner');
+      const w = new TerminalKeepWarmWatcher({ home: ctx.home, config: ctx.config, key: values.key, owner: values.owner, runner: ctx.runner });
+      const stop = () => {
+        w.releaseHold();
+        process.exit(0);
+      };
+      process.on('SIGTERM', stop);
+      process.on('SIGINT', stop);
+      await w.run();
+      return 0;
     }
     case 'report': {
       // Feature 09 FR-06: written and shown in full; only a yes sends it.
@@ -682,7 +773,7 @@ main(process.argv.slice(2)).then(
     if (code >= 0) process.exitCode = code;
   },
   (err) => {
-    const known = err instanceof CacheError || err instanceof PacketError;
+    const known = err instanceof CacheError || err instanceof PacketError || err instanceof TerminalError;
     if (known) {
       console.error(`faber-cache: ${err.message}`);
       process.exitCode = 1;

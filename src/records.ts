@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withLockSync } from './lock.js';
 
-export type RecordKind = 'build' | 'warmup' | 'run' | 'open';
+export type RecordKind = 'build' | 'warmup' | 'run' | 'open' | 'ping';
 
 export interface Usage {
   input: number;

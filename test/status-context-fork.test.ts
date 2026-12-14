@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { launchOpen, planOpen, runTask, runTasks, status, warm } from '../src/core.js';
+import { runTask, runTasks, status, warm } from '../src/core.js';
 import { ClaudeContextAdapter } from '../src/engines/claude-context.js';
 import { formatList, toJson } from '../src/context/model.js';
 import { ContextScreen } from '../src/context/screen.js';
-import { developerExportsTelemetry, extractApiRequestEvents } from '../src/telemetry.js';
+import { extractApiRequestEvents } from '../src/telemetry.js';
 import { setup } from './helpers.js';
 
 // Group F: Status (FR-06) & Interactive Usage (FR-02.5)
@@ -112,53 +112,7 @@ test('05 AC-40: fork-route bases still appear in status', async () => {
   assert.match(cliRes.stdout, /fixed\/read-only.*fresh.*uses 1/);
 });
 
-test('05 AC-57: an interactive session without a usage source is recorded as launched, usage unknown', async () => {
-  const e = setup();
-  // Developer already exports telemetry -> leave alone, record usage as unknown.
-  const prevEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
-  process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://127.0.0.1:4318';
-  try {
-    assert.equal(developerExportsTelemetry(e.project), true);
-    const plan = await planOpen(e.ctx(), { project: e.project });
-    const code = await launchOpen(e.ctx(), plan);
-    assert.equal(code, 0);
-  } finally {
-    if (prevEndpoint === undefined) delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
-    else process.env.OTEL_EXPORTER_OTLP_ENDPOINT = prevEndpoint;
-  }
-
-  const openRec = e.records().find((r) => r.kind === 'open');
-  assert.ok(openRec);
-  assert.equal(openRec.first, null);
-  assert.equal(openRec.total, null);
-
-  const cliRes = e.cli(['status', '--project', e.project]);
-  assert.equal(cliRes.code, 0, cliRes.stderr);
-  assert.match(cliRes.stdout, /launched, usage unknown/i);
-
-  // Also verify R-07 positive path: local OTLP receiver captures repl_main_thread usage and drops email.
-  const e2 = setup();
-  const prevFakeTel = process.env.FAKE_OPEN_TELEMETRY;
-  process.env.FAKE_OPEN_TELEMETRY = '1';
-  try {
-    const plan2 = await planOpen(e2.ctx(), { project: e2.project });
-    const code2 = await launchOpen(e2.ctx(), plan2);
-    assert.equal(code2, 0);
-  } finally {
-    if (prevFakeTel === undefined) delete process.env.FAKE_OPEN_TELEMETRY;
-    else process.env.FAKE_OPEN_TELEMETRY = prevFakeTel;
-  }
-  const openRec2 = e2.records().find((r) => r.kind === 'open');
-  assert.ok(openRec2);
-  // If loopback listen was permitted, usage is captured and email is never stored.
-  if (openRec2.first !== null) {
-    assert.equal(openRec2.first.cacheWrite, 30858);
-    assert.equal(openRec2.first.cacheRead, 10852);
-    assert.equal(openRec2.first.input, 12);
-    assert.equal(openRec2.session, 'interactive-sess-1');
-    assert.ok(!JSON.stringify(openRec2).includes('secret@example.invalid'));
-  }
-
+test('05 AC-57: telemetry events keep only main-thread usage and drop the e-mail', () => {
   // Unit check of extractApiRequestEvents: filters out side requests and strips email.
   const parsed = extractApiRequestEvents({
     resourceLogs: [
@@ -195,24 +149,7 @@ test('05 AC-57: an interactive session without a usage source is recorded as lau
   assert.ok(!JSON.stringify(parsed).includes('drop-me@example.invalid'));
 });
 
-test('05 AC-65: a launch without reported usage does not move the likely-warm time', async () => {
-  const e = setup();
-  const t0900 = Date.parse('2026-12-11T09:00:00.000Z');
-  const t0940 = Date.parse('2026-12-11T09:40:00.000Z');
-  const t0950 = Date.parse('2026-12-11T09:50:00.000Z');
-
-  await runTask(e.ctx({ now: () => t0900 }), { project: e.project, profile: 'interactive' }, 'headless at 09:00');
-  // Open at 09:40 on the same key without reported usage (no telemetry emitted).
-  const plan = await planOpen(e.ctx({ now: () => t0940 }), { project: e.project });
-  const code = await launchOpen(e.ctx({ now: () => t0940 }), plan);
-  assert.equal(code, 0);
-
-  const st = status(e.ctx({ now: () => t0950 }), { project: e.project });
-  assert.equal(st.systemPromptKeys.length, 1);
-  assert.equal(st.systemPromptKeys[0].runCount, 2);
-  // Likely warm until 10:00 (one hour after 09:00), NOT 10:40.
-  assert.equal(st.systemPromptKeys[0].likelyWarmUntil, '2026-12-11T10:00:00.000Z');
-});
+// 05 AC-65 (fresh-session open) is replaced by feature 11; see test/terminal-base.test.ts.
 
 // Group H: Fork mode in context control (FR-08)
 

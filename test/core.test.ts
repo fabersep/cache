@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { runTask, runTasks, status, warm, planOpen } from '../src/core.js';
+import { runTask, runTasks, warm } from '../src/core.js';
 import { Registry } from '../src/registry.js';
 import { resetVersionCache } from '../src/engines/claude.js';
 import { CLI, engineCalls, measuredFile, setup, withConfig } from './helpers.js';
@@ -71,7 +71,7 @@ test('AC-06: two tool profiles of one project are two bases', async () => {
 
 test('AC-07: default-prompt mode is refused without the per-machine-sections setting', () => {
   const e = setup({ excludeDynamic: false });
-  const r = e.cli(['open', '--project', e.project, '--route', 'fork']);
+  const r = e.cli(['warm', '--project', e.project, '--route', 'fork', '--mode', 'default']);
   assert.notEqual(r.code, 0);
   assert.match(r.stderr, /excludeDynamicSystemPromptSections/);
   assert.equal(e.calls().length, 0);
@@ -341,38 +341,7 @@ test('AC-42: no file is written inside a git checkout', async () => {
 
 // Group F: interactive open
 
-test('AC-24: open --print gives the interactive fork command', () => {
-  const e = setup();
-  const r = e.cli(['open', '--project', e.project, '--route', 'fork', '--print']);
-  assert.equal(r.code, 0, r.stderr);
-  const lines = r.stdout.trim().split('\n');
-  assert.equal(lines.length, 1);
-  const warmId = new Registry(e.home).load();
-  const entry = Object.values(warmId.bases)[0];
-  // A path with characters outside the plain set (a Windows path, for example) is single-quoted.
-  assert.ok(lines[0].startsWith(`cd ${e.project} && `) || lines[0].startsWith(`cd '${e.project}' && `), lines[0]);
-  assert.ok(lines[0].includes(`--resume ${entry.warmSession} --fork-session`));
-  assert.ok(!lines[0].includes(' -p '));
-});
-
-test('AC-49: launching open updates the last read time and writes an open record', async () => {
-  const e = setup();
-  const plan = await planOpen(e.ctx(), { project: e.project, route: 'fork' });
-  assert.ok(plan.entry);
-  const reg = new Registry(e.home);
-  const data = reg.load();
-  data.bases[plan.entry.key].lastRead -= 20 * 60_000;
-  fs.writeFileSync(reg.file, JSON.stringify(data));
-  const r = e.cli(['open', '--project', e.project, '--route', 'fork']);
-  assert.equal(r.code, 0, r.stderr);
-  const st = status(e.ctx(), { project: e.project, route: 'fork', mode: 'default', profile: 'interactive' });
-  const row = st.rows.find((x) => x.key === plan.entry!.key);
-  assert.ok(row && row.lastReadMinAgo < 1);
-  const open = e.records().filter((x) => x.kind === 'open');
-  assert.equal(open.length, 1);
-  assert.equal(open[0].first, null);
-  assert.equal(open[0].fromSession, plan.entry.warmSession);
-});
+// Feature 11 replaced the fork-route open (AC-24, AC-49) with the terminal base route: test/terminal-base.test.ts.
 
 test('AC-50: open with an engine that cannot fork is refused', () => {
   const e = setup();

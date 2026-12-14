@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BYPASS_MODE } from '../src/config.js';
-import { measureAgy, planOpen, runTask, runTasks, warm } from '../src/core.js';
+import { measureAgy, runTask, runTasks, warm } from '../src/core.js';
+import { openCommands } from '../src/terminal-open.js';
 import { doctor } from '../src/doctor.js';
 import { resetAgyVersionCache, UNVERIFIED_MESSAGE } from '../src/engines/agy.js';
 import { McpServer } from '../src/mcp.js';
@@ -108,7 +109,7 @@ test('verified agy/prefix flags a low read share as a cache miss', async () => {
 
 test('AC-50: open with agy is refused and starts no process', async () => {
   const e = setup({ agy: true });
-  await assert.rejects(() => planOpen(e.ctx(), { project: e.project, engine: 'agy' }), /agy has no fork/);
+  assert.throws(() => openCommands(e.home, e.ctx().config, { project: e.project, engine: 'agy' }, Date.now()), /agy has no fork/);
   assert.equal(e.agyCalls().length, 0);
 });
 

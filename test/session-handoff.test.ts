@@ -207,7 +207,10 @@ test('08 AC-09: open sets the status line for its own session only', () => {
   const before = fs.readFileSync(settingsFile, 'utf8');
   const r = e.cli(['open', '--project', e.project, '--print'], TERMINAL);
   assert.equal(r.code, 0, r.stderr);
-  assert.deepEqual(openSettings(r.stdout)?.statusLine, { type: 'command', command: 'faber-cache statusline' });
+  // Feature 11 FR-07.2: the command names the terminal base's key, so the band can show it.
+  const line = openSettings(r.stdout)?.statusLine as { type: string; command: string } | undefined;
+  assert.equal(line?.type, 'command');
+  assert.match(line?.command ?? '', /^faber-cache statusline --terminal-key [0-9a-f]{20}$/);
   assert.equal(fs.readFileSync(settingsFile, 'utf8'), before);
 });
 
