@@ -2,6 +2,22 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.8.0](https://github.com/fabersep/cache/compare/v0.7.1...v0.8.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* the library no longer exports planOpen, launchOpen and OpenPlan; faber-cache open uses the terminal base route only.
+
+### Features
+
+* start every terminal open as a fork of one managed base, kept warm by a watcher ([#56](https://github.com/fabersep/cache/issues/56)) ([bcc8171](https://github.com/fabersep/cache/commit/bcc8171cd26a9e9cb3a805d9d56b9bb0bbc3ac25))
+
+
+### Bug Fixes
+
+* name /faber-continue in the desktop band's hand-off warning ([#55](https://github.com/fabersep/cache/issues/55)) ([5edce0d](https://github.com/fabersep/cache/commit/5edce0d40c7ce197977a079f7b1e32fa4d53ccc6))
+
 ## [0.7.1](https://github.com/fabersep/cache/compare/v0.7.0...v0.7.1) (2026-12-13)
 
 
