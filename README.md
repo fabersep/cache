@@ -115,6 +115,7 @@ Every request sends the whole conversation again, so a session gets dearer as it
 | See today's or this week's saving | `faber-cache stats --today`, `faber-cache stats --week` |
 | Share an anonymous card (nothing is sent) | `faber-cache stats --card` |
 | See whether the base is warm | `faber-cache status` |
+| Stop the terminal keep-warm | `faber-cache keep-warm stop` (`--all` for every project) |
 | Find out why a run read less than expected | `faber-cache doctor` |
 | See and trim what loads into every session | `faber-cache context` |
 | Report a problem (redacted, asks first) | `faber-cache report` |
@@ -142,7 +143,7 @@ claude plugin marketplace update fabersep-cache
 claude plugin update faber-cache-desktop@fabersep-cache
 ```
 
-Then restart the Claude desktop app (and any open terminal sessions), and start a new base with `/faber-cache-base`. The plugin carries the same version number as the CLI (`faber-cache --version`). Your records, config and stats in `~/.faber/cache` stay as they are.
+Then restart the Claude desktop app (and any open terminal sessions), and start a new base with `/faber-cache-base`. A terminal keep-warm watcher keeps running the old version until it ends; `faber-cache keep-warm stop --all` stops it, and the next `faber-cache open` starts a new one. The plugin carries the same version number as the CLI (`faber-cache --version`). Your records, config and stats in `~/.faber/cache` stay as they are.
 
 If the plugin still behaves like an older release after the update, reinstall it:
 

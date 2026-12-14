@@ -148,7 +148,7 @@ It works like a subagent that already knows the project, at cache-read prices. T
 | `cache_status` | Whether a warm base exists for the project |
 | `cache_warm` | Build the base now, so the next forks are cheap |
 | `cache_run` | Run up to 5 tasks as read-only forks and return the replies (at most 20 turns per task, 10 minutes per call) |
-| `cache_open_command` | The command that opens an interactive fork in a terminal |
+| `cache_open_command` | The build and fork commands that open an interactive fork in a terminal, on a read-only base of its own; starts nothing |
 
 MCP forks are always read-only and cannot start further forks.
 
@@ -249,7 +249,7 @@ These numbers are for a 50K base on Opus 5.5 prices, from a cost model, not a be
 | | Terminal (`faber-cache open`) | Desktop app (morning base) |
 |---|---|---|
 | New session for the same task | `/clear` in the same session, or a new `faber-cache open` | The app's **Fork** on the **base**, not on the long fork |
-| What the new session reads from cache | The project files, which sit in the system prompt | The whole base |
+| What the new session reads from cache | The terminal base, which holds the project files in its system prompt | The whole base |
 | `/compact` | Keeps the project files (measured, Claude Code 2.1.345): they are in the system prompt, and the first request after `/compact` or `/clear` reads them from cache like a new session. A `/compact` with your own instructions works, but `/faber-handoff` gives a summary file and keeps the cached files out of it | **Do not use it** (reasoning, not yet measured). It summarizes the whole history, and in a fork the history starts with the base, so the master PRD and architecture the base loaded become a few lines of summary. The compacted session no longer starts from the warm base. A hand-off to a new fork of the base costs the same and keeps both |
 
 Claude Code's automatic compaction starts near the model's context limit, far above 150K, so it does not help on either surface. The terminal row is measured ([research](research/2026-12-12-feature08-terminal-gates.md)); the desktop `/compact` row is reasoning, not yet measured.
@@ -276,7 +276,9 @@ Both use the `faber-cache handoff` command: `--project .` gives a new file's pat
 | Mode | System prompt | Used by |
 |---|---|---|
 | `fixed` | a short fixed prompt, no user settings | `run` (default), MCP |
-| `default` | Claude Code's own prompt and your settings | `open` (default). Use it with `run --mode default` when tasks need your hooks, MCP servers or skills |
+| `default` | Claude Code's own prompt and your settings | `run --mode default`, when tasks need your hooks, MCP servers or skills |
+
+`open` has a route of its own: a terminal base per project, model and packet, forked by every `open` and kept warm by a watcher ([Terminal](#terminal), [spec](features/11-terminal-base-route/prd.md)).
 
 Details: [architecture](architecture.md), [spec](features/01-shared-base-sessions/prd.md).
 
@@ -294,11 +296,11 @@ Files read into a session before `/faber-cache-base` reach its forks for that da
 
 ## Files
 
-Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `registry.json`, `locks/`, `records/`, `health.json`, `errors.jsonl` and `reports/`. Nothing is written inside your project, and engine sessions are never deleted.
+Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `terminal-bases.json` (terminal bases and watchers), `registry.json` (fork-route bases), `packets/`, `locks/`, `records/`, `health.json`, `errors.jsonl` and `reports/`. Nothing is written inside your project, and engine sessions are never deleted.
 
 ## Status
 
-v0.6 on Claude Code: headless forks, interactive forks (`open`), the system-prompt route, the desktop base with keep-warm, usage stats and the share card, session hand-off and cache health. `faber-cache doctor` shows what is measured for your Claude Code version. Antigravity runs work without a saving; Codex is planned.
+v0.8 on Claude Code: headless forks, the terminal base route for `open` with its keep-warm watcher, the system-prompt route, the desktop base with keep-warm, usage stats and the share card, session hand-off and cache health. `faber-cache doctor` shows what is measured for your Claude Code version. Antigravity runs work without a saving; Codex is planned.
 
 ## Updating
 

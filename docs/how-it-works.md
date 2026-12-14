@@ -6,7 +6,7 @@
 
 - **Claude caches the start of every request for an hour.** If the next request starts with exactly the same text, that part is read from cache at 0.05x the input price instead of sent fresh. Writing something into the cache costs 2x. Every read starts the hour again.
 - **Only an exact match counts.** A new session starts with the app's own head (system prompt and tools), then your first message, then the files it reads. Your first message is different every time, so the project files read after it never match another session's: **each session writes them again**.
-- **FaberSEP Cache puts your project files where they match.** On the desktop app they go into one **base** session, and every task is a **fork** of it: a copy of the base's conversation, so its start matches the base exactly. In the terminal they go into the system prompt, which comes before your first message, so every new session starts the same way.
+- **FaberSEP Cache puts your project files where they match.** On the desktop app they go into one **base** session, and every task is a **fork** of it: a copy of the base's conversation, so its start matches the base exactly. In the terminal `faber-cache open` does the same with a **terminal base** that holds them in its system prompt; headless tasks (`faber-cache run`) get them in their own system prompt, which comes before the task, so every task starts the same way.
 - **It keeps that start warm.** A fork's first request reads the base and starts its hour again. When nobody forks for a while, a small **ping** does it, until the end time you chose.
 
 ```text
@@ -54,10 +54,18 @@ Every request sends the whole conversation again (read from cache, but on every 
 
 ### `faber-cache open`
 
-- Starts a normal interactive Claude Code session with your project files added to its **system prompt** (`--append-system-prompt-file`). The files Claude Code would load by itself are left out for that session, so nothing is sent twice.
-- The first session of the hour writes the packet to cache; **every new `open` within the hour reads it** and starts the hour again. There is no base, no fork and no ping in the terminal.
-- After an hour with no new session, the next `open` writes the packet once more and the hour starts again.
-- Each terminal session is its own conversation, so the long-task rule above applies there too; `/clear` with `/faber-continue` moves on in the same terminal.
+1. **The first `open` builds a terminal base.** It is one short headless Claude Code session in the project folder, with your project files added to its **system prompt** (`--append-system-prompt-file`) and the files Claude Code would load by itself left out, so nothing is sent twice. Its session ID is recorded in `~/.faber/cache/terminal-bases.json`.
+2. **Every `open` is a fork of that base** (`claude --resume <base> --fork-session`): a normal interactive session with your own settings, hooks, skills and MCP servers. A fork reads the base from cache and writes about 5K tokens of its own, against about 12K for a fresh session. The first fork of a new base also writes Claude Code's interactive part once (about 11K); later forks read it.
+3. **One line before Claude Code starts** says what happens: `warm: forking base`, or `cold: building base`, `expired: rebuilding base` (with the reason) or `packet changed: rebuilding base` (with the changed files), each with an estimated cost. `--confirm` asks first.
+4. **One base per key.** The key is the project folder, the model, the tool set and profile, the settings that shape the system prompt, the Claude Code version, the login and the packet's contents. Two worktrees of one repository have their own bases. Opens that start at once build one base: they share a lock.
+5. Each terminal session is its own conversation, so the long-task rule above applies there too; `/clear` with `/faber-continue` moves on in the same terminal.
+
+### Keep-warm in the terminal
+
+- The first `open` starts one **watcher** per base: a small background `faber-cache` process, on for 4 hours by default (`--keep-warm 18:00`, `90m` or `off`).
+- When nothing has read the base for **50 minutes** (no new `open`, no ping), the watcher sends one short headless request that resumes the base (`claude -p --resume <base>`). It reads the base from cache and starts its hour again; measured, a ping writes only a few hundred tokens.
+- It stops at its end time, when a packet file changes, when the login changes, or with `faber-cache keep-warm stop`. If the base was not read for a whole hour (the Mac slept), it waits for the next `open` instead of writing the base again.
+- On macOS it keeps the computer from idle sleep until its end time, unless you add `--no-keep-awake`. It never touches the desktop app's keep-warm.
 
 ### `faber-cache run` (several tasks at once)
 
@@ -67,7 +75,7 @@ Every request sends the whole conversation again (read from cache, but on every 
 
 ### MCP
 
-`faber-cache mcp` lets any Claude Code session hand read-only tasks to `run`, as if they were subagents that already know the project.
+`faber-cache mcp` lets any Claude Code session hand read-only tasks to `run`, as if they were subagents that already know the project. Its `cache_open_command` tool returns the commands `open` would run, on a read-only base of its own, and starts nothing.
 
 ## Technical details
 
@@ -79,7 +87,7 @@ Every request sends the whole conversation again (read from cache, but on every 
 
 ### The key
 
-A base or a system-prompt packet is reused only while nothing in front of it changes: the packet files' contents, the model, the tool set and profile, the mode, and the Claude Code version. Change a packet file and the next session writes a new one; `faber-cache status` shows which part changed. A Claude Code update also starts a new cache.
+A base or a system-prompt packet is reused only while nothing in front of it changes: the packet files' contents, the model, the tool set and profile, the mode, and the Claude Code version. A terminal base also belongs to one project folder and one login. Change a packet file and the next session writes a new one; `faber-cache status` shows which part changed. A Claude Code update also starts a new cache.
 
 ### Keep-warm in detail
 
@@ -94,7 +102,7 @@ The watcher writes a heartbeat while it waits, so `faber-cache status` can tell 
 
 ### Files
 
-Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `desktop-bases.json` (desktop bases, their forks and keep-warm), `registry.json` (terminal bases), `packets/` (rendered packets), `records/` (one line per run and desktop event), `desktop-usage-cache.json` (token counts per session), `handoffs/`, `health.json`, `reports/`. Nothing is written inside your project. No data leaves your computer unless you choose to open an issue with `faber-cache report`.
+Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `desktop-bases.json` (desktop bases, their forks and keep-warm), `terminal-bases.json` (terminal bases and their watchers), `registry.json` (fork-route bases of `run --route fork`), `packets/` (rendered packets), `records/` (one line per run and desktop event), `desktop-usage-cache.json` (token counts per session), `handoffs/`, `health.json`, `reports/`. Nothing is written inside your project. No data leaves your computer unless you choose to open an issue with `faber-cache report`.
 
 ### Where to read more
 
