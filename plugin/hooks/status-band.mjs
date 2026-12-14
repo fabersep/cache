@@ -16,9 +16,9 @@ export const DEFAULT_RECORDS_PATH = '~/.faber/cache/desktop-bases.json';
 export const DEFAULT_HANDOFF_WARN_AT = 150_000;
 /** At most this many sessions keep their observed usage in memory (FR-05.4); the oldest is dropped first. */
 export const MAX_LIVE_SESSIONS = 32;
-export const FORK_HANDOFF_WARNING = 'same task: /faber-handoff, then fork the base; new task: fork the base';
+export const FORK_HANDOFF_WARNING = 'same task: /faber-handoff, then fork the base and run /faber-continue; new task: fork the base';
 export const NO_PACKET_HANDOFF_WARNING =
-  "same task: /faber-handoff, then fork the project's morning base; new task: fork the morning base";
+  "same task: /faber-handoff, then fork the project's morning base and run /faber-continue; new task: fork the morning base";
 
 function tsOrZero(iso) {
   if (!iso || typeof iso !== 'string') return 0;

@@ -278,7 +278,7 @@ function forkBase(lastRequestSize: number | null, extra: Record<string, unknown>
 test('06 AC-57: the band warns when a fork\'s context reaches the hand-off threshold', async () => {
   const mod = await band();
   const text = mod.formatStatusBand({ base: forkBase(150_500), kind: 'fork', sessionId: 'fork-s' });
-  assert.match(text, /context ~151K: same task: \/faber-handoff, then fork the base; new task: fork the base/);
+  assert.match(text, /context ~151K: same task: \/faber-handoff, then fork the base and run \/faber-continue; new task: fork the base/);
 });
 
 test('06 AC-58: no warning below the threshold, without usage, or in the base', async () => {
