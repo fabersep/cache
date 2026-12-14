@@ -2,7 +2,7 @@
 id: feature.terminal-base-route.prd
 type: prd
 feature: terminal-base-route
-status: draft
+status: approved
 last_updated: 2026-12-14
 ---
 
@@ -192,3 +192,4 @@ Measured from real use, through records and `stats`, not as a release gate (owne
 | Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-14 | discussion | whole spec | claude-opus-5-5 | gpt-6.2-astra (high) | done | private |
+| 2026-12-14 | approval | whole spec | — | — | approved by the owner | private |

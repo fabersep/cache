@@ -2,7 +2,7 @@
 id: feature.terminal-base-route.acceptance_criteria
 type: acceptance_criteria
 feature: terminal-base-route
-status: draft
+status: approved
 last_updated: 2026-12-14
 ---
 
