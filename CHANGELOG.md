@@ -2,6 +2,13 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.9.1](https://github.com/fabersep/cache/compare/v0.9.0...v0.9.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **desktop:** stop keep-warm when it is turned off and find the base from a shell with no session ID ([#60](https://github.com/fabersep/cache/issues/60)) ([1aa0730](https://github.com/fabersep/cache/commit/1aa073071bf7e98c6d282cebe5c0f9203fa909c6))
+
 ## [0.9.0](https://github.com/fabersep/cache/compare/v0.8.0...v0.9.0) (2026-12-14)
 
 
