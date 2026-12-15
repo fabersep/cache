@@ -84,8 +84,8 @@ last_updated: 2026-12-15
 | `AC-66` | `FR-05` | Edge Case | The warning uses the last request, not the session's totals | `Draft` |
 | `AC-67` | `FR-05` | Happy Path | The `Stop` hook keeps the size fields, and older records count as unknown | `Draft` |
 | `AC-68` | `FR-05.7` | Edge Case | The band draws red for an expired or broken cache and yellow for advice | `Passed` (automated, `test/desktop-status-band.test.ts`) |
-| `AC-69` | `FR-03.1` | Edge Case | Keep-warm turned off stops a running watcher at its next check, with no ping | `Draft` |
-| `AC-70` | `FR-03.5` | Edge Case | Keep-warm commands find the base from a shell with no session ID | `Draft` |
+| `AC-69` | `FR-03.1` | Edge Case | Keep-warm turned off stops a running watcher at its next check, with no ping | `Passed` (automated, `test/desktop-keep-warm.test.ts`) |
+| `AC-70` | `FR-03.5` | Edge Case | Keep-warm commands find the base from a shell with no session ID | `Passed` (automated, `test/desktop-keep-warm.test.ts`) |
 
 ---
 
