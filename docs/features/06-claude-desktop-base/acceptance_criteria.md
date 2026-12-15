@@ -3,7 +3,7 @@ id: feature.claude-desktop-base.acceptance_criteria
 type: acceptance_criteria
 feature: claude-desktop-base
 status: in_review
-last_updated: 2026-12-13
+last_updated: 2026-12-15
 ---
 
 # Claude Desktop Base Plugin — Acceptance Criteria (BDD)
@@ -84,6 +84,8 @@ last_updated: 2026-12-13
 | `AC-66` | `FR-05` | Edge Case | The warning uses the last request, not the session's totals | `Draft` |
 | `AC-67` | `FR-05` | Happy Path | The `Stop` hook keeps the size fields, and older records count as unknown | `Draft` |
 | `AC-68` | `FR-05.7` | Edge Case | The band draws red for an expired or broken cache and yellow for advice | `Passed` (automated, `test/desktop-status-band.test.ts`) |
+| `AC-69` | `FR-03.1` | Edge Case | Keep-warm turned off stops a running watcher at its next check, with no ping | `Draft` |
+| `AC-70` | `FR-03.5` | Edge Case | Keep-warm commands find the base from a shell with no session ID | `Draft` |
 
 ---
 
@@ -452,3 +454,13 @@ last_updated: 2026-12-13
 - **GIVEN:** the plugin's status band is on
 - **WHEN:** the band draws in each of these sessions
 - **THEN:** a fork past its likely-warm time, a base marked broken, a fork whose base is marked broken, a base whose keep-warm stopped with an error, and an expired fork that is also at the hand-off threshold draw in the alarm color (red); a fork at the hand-off threshold and a base marked likely dropped draw in the warning color (yellow); a fresh fork draws dim
+
+#### Scenario AC-69: Keep-warm turned off stops a running watcher at its next check, with no ping
+- **GIVEN:** a base with keep-warm until 18:00 and a watcher waiting since 14:00 with the keep-awake hold on
+- **WHEN:** keep-warm is turned off (`--until no`) at 14:30 and the watcher's next check comes at 14:55, past the 50-minute gap
+- **THEN:** the watcher exits with the stop exit code, not ping, records keep-warm as off with no ping and releases the hold; a watcher started again on that base stops at once instead of failing; a lapsed watcher stays idle and a later prompt does not resume it
+
+#### Scenario AC-70: Keep-warm commands find the base from a shell with no session ID
+- **GIVEN:** a current desktop base of a project and a shell with no `CLAUDE_CODE_SESSION_ID` (the app's `!` prompt)
+- **WHEN:** the developer runs `faber-cache desktop-keep-warm-plan --until no` with no `--base`
+- **THEN:** the base is found by the host session ID, else as the project's only current base from the project folder or a folder inside it, and keep-warm is turned off; from another folder, or with two current bases of the project, the command asks for `--base <id>` and names the bases

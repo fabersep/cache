@@ -20,7 +20,7 @@ import {
   resolveDesktopBaseId,
   startDesktopBase,
 } from './desktop-base.js';
-import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError } from './desktop-watcher.js';
+import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError, WATCHER_EXIT_STOP } from './desktop-watcher.js';
 import { cleanupHandoffs, findHandoff, planHandoff, removeHandoff } from './handoff.js';
 import { formatStatusLine } from './statusline.js';
 import { runContext } from './context/command.js';
@@ -425,7 +425,13 @@ async function main(argv: string[]): Promise<number> {
     case 'desktop-watch': {
       const baseId = resolveDesktopBaseId(ctx.home, values.base);
       // Default to the end time the keep-warm plan recorded for this base.
-      const until = values.until ?? new DesktopBaseRegistry(ctx.home).get(baseId)?.keepWarm?.until ?? undefined;
+      const keepWarm = new DesktopBaseRegistry(ctx.home).get(baseId)?.keepWarm;
+      const until = values.until ?? keepWarm?.until ?? undefined;
+      // Keep-warm turned off: the watcher has nothing to do and stops, not fails (AC-69).
+      if (!until && keepWarm?.enabled === false && keepWarm.state === 'off') {
+        console.log(`keep-warm is off for base ${baseId}; no watcher started`);
+        return WATCHER_EXIT_STOP;
+      }
       if (!until) throw new CacheError('--until <ISO> is required: no keep-warm end time is recorded for this base');
       const watcher = new DesktopKeepWarmWatcher({ home: ctx.home, baseId, until });
       return await watcher.run();

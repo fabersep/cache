@@ -215,8 +215,8 @@ export interface WatcherOptions {
 
 export type WatcherStepOutcome =
   | { action: 'wait' }
-  | { action: 'idle'; reason: 'lapsed' | 'lapsed-ended' | 'replaced' }
-  | { action: 'exit'; code: number; reason: 'ping' | 'stop' | 'fork-stop' };
+  | { action: 'idle'; reason: 'lapsed' | 'lapsed-ended' | 'replaced' | 'off' }
+  | { action: 'exit'; code: number; reason: 'ping' | 'stop' | 'fork-stop' | 'off' };
 
 function tsOrZero(iso: string | null | undefined): number {
   if (!iso) return 0;
@@ -245,6 +245,7 @@ export class DesktopKeepWarmWatcher {
   private lapsed = false;
   private lapsedAtMs = 0;
   private initialized = false;
+  private turnedOff = false;
   private keepAwakeSetting = true;
   private platformNote: string | null = null;
 
@@ -352,7 +353,33 @@ export class DesktopKeepWarmWatcher {
       return { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'fork-stop' };
     }
 
+    const firstStep = !this.initialized;
     this.initOnce(base, nowMs);
+
+    // FR-03.1 / AC-69: keep-warm turned off while the watcher runs stops it at its next check, with no ping.
+    // Only an off recorded after the watcher started counts: its own start records keep-warm as on.
+    if (this.turnedOff || (!firstStep && base.keepWarm?.enabled === false)) {
+      const wasLapsed = this.lapsed;
+      const alreadyOff = this.turnedOff;
+      this.turnedOff = true;
+      this.releaseHold();
+      this.reg.update(base.id, (b) => {
+        const prev = b.keepWarm ?? defaultKeepWarm(this.keepAwakeSetting);
+        b.keepWarm = {
+          ...prev,
+          enabled: false,
+          until: null,
+          state: 'off',
+          stoppedAt: alreadyOff ? prev.stoppedAt : nowIso,
+          keepAwakeActive: false,
+          heartbeatAt: nowIso,
+        };
+      });
+      // A lapsed watcher never exits (any exit wakes the base, FR-03.7): it stays idle instead.
+      if (wasLapsed) return { action: 'idle', reason: 'off' };
+      if (!alreadyOff) this.recordEvent(base, 'keep-warm-stop', nowIso, 'off');
+      return { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'off' };
+    }
 
     // FR-02.3 / AC-33: replaced base -> record "replaced", release sleep hold, stay idle without exiting.
     if (base.status === 'replaced') {
@@ -495,7 +522,7 @@ export class DesktopKeepWarmWatcher {
   }
 
   /** Append a desktop event record (feature 07 FR-02.1); never fails the watcher. */
-  private recordEvent(base: DesktopBaseRecord, event: 'ping' | 'keep-warm-stop', at: string, reason?: 'end-time' | 'fork-stop'): void {
+  private recordEvent(base: DesktopBaseRecord, event: 'ping' | 'keep-warm-stop', at: string, reason?: 'end-time' | 'fork-stop' | 'off'): void {
     appendDesktopRecord(this.opts.home, {
       at,
       event,
