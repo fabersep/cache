@@ -356,31 +356,6 @@ export class DesktopKeepWarmWatcher {
     const firstStep = !this.initialized;
     this.initOnce(base, nowMs);
 
-    // FR-03.1 / AC-69: keep-warm turned off while the watcher runs stops it at its next check, with no ping.
-    // Only an off recorded after the watcher started counts: its own start records keep-warm as on.
-    if (this.turnedOff || (!firstStep && base.keepWarm?.enabled === false)) {
-      const wasLapsed = this.lapsed;
-      const alreadyOff = this.turnedOff;
-      this.turnedOff = true;
-      this.releaseHold();
-      this.reg.update(base.id, (b) => {
-        const prev = b.keepWarm ?? defaultKeepWarm(this.keepAwakeSetting);
-        b.keepWarm = {
-          ...prev,
-          enabled: false,
-          until: null,
-          state: 'off',
-          stoppedAt: alreadyOff ? prev.stoppedAt : nowIso,
-          keepAwakeActive: false,
-          heartbeatAt: nowIso,
-        };
-      });
-      // A lapsed watcher never exits (any exit wakes the base, FR-03.7): it stays idle instead.
-      if (wasLapsed) return { action: 'idle', reason: 'off' };
-      if (!alreadyOff) this.recordEvent(base, 'keep-warm-stop', nowIso, 'off');
-      return { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'off' };
-    }
-
     // FR-02.3 / AC-33: replaced base -> record "replaced", release sleep hold, stay idle without exiting.
     if (base.status === 'replaced') {
       this.releaseHold();
@@ -394,6 +369,36 @@ export class DesktopKeepWarmWatcher {
         };
       });
       return { action: 'idle', reason: 'replaced' };
+    }
+
+    // FR-03.1 / AC-69: keep-warm turned off while the watcher runs stops it at its next check, with no ping.
+    // Only an off recorded after the watcher started counts: its own start records keep-warm as on.
+    // A replaced base (above) stays idle first (AC-33). Once off, the watcher only idles and writes nothing,
+    // so a keep-warm turned on again later is never overwritten by it.
+    if (this.turnedOff) return { action: 'idle', reason: 'off' };
+    if (!firstStep && base.keepWarm?.enabled === false) {
+      this.turnedOff = true;
+      this.releaseHold();
+      const offPromptMs = Math.max(tsOrZero(base.lastBasePromptAt), tsOrZero(base.lastForkStartAt));
+      const offActivityMs = Math.max(this.watcherStartMs, offPromptMs, tsOrZero(base.keepWarm?.lastPingAt));
+      // A lapsed cache (FR-03.7): exiting would wake the base and write it again, so stay idle instead.
+      const silent = this.lapsed || nowMs - offActivityMs >= this.lifetimeMs;
+      this.reg.update(base.id, (b) => {
+        const prev = b.keepWarm ?? defaultKeepWarm(this.keepAwakeSetting);
+        if (prev.enabled !== false) return; // turned on again meanwhile: leave the new plan alone
+        b.keepWarm = {
+          ...prev,
+          until: null,
+          state: 'off',
+          // stoppedAt marks a stop wake (status counts it as activity and as a paid wake): only on exit.
+          stoppedAt: silent ? prev.stoppedAt : nowIso,
+          keepAwakeActive: false,
+          heartbeatAt: nowIso,
+        };
+      });
+      if (silent) return { action: 'idle', reason: 'off' };
+      this.recordEvent(base, 'keep-warm-stop', nowIso, 'off');
+      return { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'off' };
     }
 
     // FR-03.1 / AC-44: a new end time set while the watcher runs applies at its next check.

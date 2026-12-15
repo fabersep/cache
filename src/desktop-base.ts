@@ -1015,6 +1015,13 @@ export function resolveDesktopBaseId(
   if (hostSessionId) {
     const base = bases.find((b) => b.hostSessionId === hostSessionId);
     if (base) return base.id;
+    // A fork's shell must not fall through to the folder match and act on its parent base by accident.
+    const parent = bases.find((b) => b.forkHostIds?.includes(hostSessionId));
+    if (parent) {
+      throw new PacketError(
+        `this session is a fork of desktop base ${parent.id}; keep-warm runs on the base: pass --base ${parent.id} to change it`,
+      );
+    }
   }
   // With no session in the environment, the only current base of the project in this folder is the one meant.
   const real = (p: string): string => {

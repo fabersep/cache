@@ -458,9 +458,9 @@ last_updated: 2026-12-15
 #### Scenario AC-69: Keep-warm turned off stops a running watcher at its next check, with no ping
 - **GIVEN:** a base with keep-warm until 18:00 and a watcher waiting since 14:00 with the keep-awake hold on
 - **WHEN:** keep-warm is turned off (`--until no`) at 14:30 and the watcher's next check comes at 14:55, past the 50-minute gap
-- **THEN:** the watcher exits with the stop exit code, not ping, records keep-warm as off with no ping and releases the hold; a watcher started again on that base stops at once instead of failing; a lapsed watcher stays idle and a later prompt does not resume it
+- **THEN:** the watcher exits with the stop exit code, not ping, records keep-warm as off with no ping and releases the hold; a watcher started again on that base stops at once instead of failing; a lapsed watcher, or one whose next check comes a lifetime after the last read, stays idle with no stop recorded and a later prompt does not resume it; once off, the watcher writes nothing, so keep-warm turned on again keeps its new end time; a replaced base's watcher stays idle
 
 #### Scenario AC-70: Keep-warm commands find the base from a shell with no session ID
 - **GIVEN:** a current desktop base of a project and a shell with no `CLAUDE_CODE_SESSION_ID` (the app's `!` prompt)
 - **WHEN:** the developer runs `faber-cache desktop-keep-warm-plan --until no` with no `--base`
-- **THEN:** the base is found by the host session ID, else as the project's only current base from the project folder or a folder inside it, and keep-warm is turned off; from another folder, or with two current bases of the project, the command asks for `--base <id>` and names the bases
+- **THEN:** the base is found by the host session ID, else as the project's only current base from the project folder or a folder inside it, and keep-warm is turned off; from another folder, or with two current bases of the project, the command asks for `--base <id>` and names the bases; from a known fork's shell it names the base and asks for `--base`
