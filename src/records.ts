@@ -95,7 +95,7 @@ export interface DesktopRecord {
   /** A fork's line: the base it was forked from. */
   fromBase?: string;
   /** A keep-warm stop's reason. */
-  reason?: 'end-time' | 'fork-stop' | 'error';
+  reason?: 'end-time' | 'fork-stop' | 'error' | 'off';
   /** A sub-base's parent base (feature 06 FR-02.7). */
   parentBaseId?: string | null;
   /** False for a base with no packet (feature 06 FR-06). */

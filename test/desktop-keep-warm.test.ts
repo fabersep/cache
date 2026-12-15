@@ -869,3 +869,189 @@ test('06 AC-44: a new end time reaches a running watcher', () => {
   clock = localTime(18, 30);
   assert.deepEqual(watcher.step(), { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'stop' });
 });
+
+test('06 AC-69: keep-warm turned off stops a running watcher at its next check, with no ping', () => {
+  const e = setup();
+  let clock = localTime(14, 0);
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-68',
+    hostSessionId: 'local_sess-base-68',
+    now: clock,
+  });
+  planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '18:00', now: clock, platform: 'darwin' });
+  const hold = makeFakeHoldFactory();
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: new Date(localTime(18, 0)).toISOString(),
+    sessionId: 'sess-base-68',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: hold.factory,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+  assert.equal(hold.active, true);
+
+  clock = localTime(14, 30);
+  planDesktopKeepWarm(e.home, { baseId: res.base.id, until: 'no', now: clock });
+  // Its next check is past the 50-minute gap: it must stop, not ping.
+  clock = localTime(14, 55);
+  assert.deepEqual(watcher.step(), { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'off' });
+  assert.equal(hold.active, false, 'the keep-awake hold is released');
+  const kw = new DesktopBaseRegistry(e.home).get(res.base.id)!.keepWarm!;
+  assert.equal(kw.enabled, false);
+  assert.equal(kw.state, 'off');
+  assert.equal(kw.pings, 0);
+
+  // A watcher started again on the off base stops at once instead of failing.
+  const cliRes = e.cli(['desktop-watch', '--base', res.base.id], { CLAUDE_CODE_SESSION_ID: '' });
+  assert.equal(cliRes.code, WATCHER_EXIT_STOP, cliRes.stderr);
+  assert.match(cliRes.stdout, /keep-warm is off/);
+});
+
+test('06 AC-69: keep-warm turned off while the watcher is lapsed keeps it idle and never resumes', () => {
+  const e = setup();
+  let clock = localTime(9, 0);
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-base-68b',
+    hostSessionId: 'local_sess-base-68b',
+    now: clock,
+  });
+  planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '18:00', now: clock, platform: 'darwin' });
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: new Date(localTime(18, 0)).toISOString(),
+    sessionId: 'sess-base-68b',
+    now: () => clock,
+    platform: 'darwin',
+    createSleepHold: makeFakeHoldFactory().factory,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+  clock = localTime(11, 0); // past one lifetime: lapsed
+  assert.equal(watcher.step().action, 'idle');
+  planDesktopKeepWarm(e.home, { baseId: res.base.id, until: 'no', now: clock });
+  clock = localTime(11, 5);
+  assert.deepEqual(watcher.step(), { action: 'idle', reason: 'off' });
+  new DesktopBaseRegistry(e.home).recordPromptActivity({ sessionId: 'sess-base-68b', prompt: 'work', now: localTime(11, 10) });
+  clock = localTime(12, 30);
+  assert.deepEqual(watcher.step(), { action: 'idle', reason: 'off' }, 'a new prompt does not resume an off watcher');
+});
+
+test('06 AC-70: keep-warm commands find the base from a shell with no session ID', () => {
+  const e = setup();
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-69',
+    hostSessionId: 'local_sess-69',
+    now: localTime(9, 0),
+  });
+  // By the host session ID.
+  assert.equal(resolveDesktopBaseId(e.home, undefined, { CLAUDE_CODE_HOST_SESSION_ID: 'local_sess-69' }, '/elsewhere'), res.base.id);
+  // By the project's only current base, from the project folder or a folder inside it.
+  assert.equal(resolveDesktopBaseId(e.home, undefined, {}, e.project), res.base.id);
+  assert.equal(resolveDesktopBaseId(e.home, undefined, {}, path.join(e.project, 'docs')), res.base.id);
+  assert.throws(() => resolveDesktopBaseId(e.home, undefined, {}, '/elsewhere'), /--base <id> is required/);
+
+  // A known fork's shell is refused and told the base, rather than acting on its parent by the folder match.
+  new DesktopBaseRegistry(e.home).update(res.base.id, (b) => {
+    b.forkHostIds = ['local_fork-69'];
+  });
+  assert.throws(
+    () => resolveDesktopBaseId(e.home, undefined, { CLAUDE_CODE_HOST_SESSION_ID: 'local_fork-69' }, e.project),
+    new RegExp(`fork of desktop base ${res.base.id}.*--base ${res.base.id}`),
+  );
+
+  // The developer's own `!` command turns keep-warm off.
+  planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '18:00', now: localTime(9, 0), platform: 'darwin' });
+  assert.equal(new DesktopBaseRegistry(e.home).get(res.base.id)!.keepWarm?.enabled, true);
+  const cliRes = e.cli(['desktop-keep-warm-plan', '--until', 'no'], { CLAUDE_CODE_SESSION_ID: '', CLAUDE_CODE_HOST_SESSION_ID: '' }, '', e.project);
+  assert.equal(cliRes.code, 0, cliRes.stderr);
+  assert.match(cliRes.stdout, new RegExp(`keep-warm off for base ${res.base.id}`));
+  const kw = new DesktopBaseRegistry(e.home).get(res.base.id)!.keepWarm!;
+  assert.equal(kw.enabled, false);
+  assert.equal(kw.until, null);
+  assert.equal(kw.state, 'off');
+
+  // Two current bases of the project: the base must be named.
+  const other = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-sonnet-5-5',
+    sessionId: 'sess-69b',
+    hostSessionId: 'local_sess-69b',
+    now: localTime(9, 5),
+  });
+  assert.throws(
+    () => resolveDesktopBaseId(e.home, undefined, {}, e.project),
+    (err: Error) =>
+      /2 current desktop bases/.test(err.message) && err.message.includes(res.base.id) && err.message.includes(other.base.id),
+  );
+});
+
+/** A base with keep-warm until 18:00 and a watcher started at 14:00 (AC-69 helpers). */
+function offFixture(tag: string) {
+  const e = setup();
+  const clock = { t: localTime(14, 0) };
+  const res = startDesktopBase(e.home, e.ctx().config, {
+    project: e.project,
+    model: 'claude-opus-5-5',
+    sessionId: `sess-${tag}`,
+    hostSessionId: `local_sess-${tag}`,
+    now: clock.t,
+  });
+  planDesktopKeepWarm(e.home, { baseId: res.base.id, until: '18:00', now: clock.t, platform: 'darwin' });
+  const watcher = new DesktopKeepWarmWatcher({
+    home: e.home,
+    baseId: res.base.id,
+    until: new Date(localTime(18, 0)).toISOString(),
+    sessionId: `sess-${tag}`,
+    now: () => clock.t,
+    platform: 'darwin',
+    createSleepHold: makeFakeHoldFactory().factory,
+  });
+  assert.deepEqual(watcher.step(), { action: 'wait' });
+  return { e, clock, baseId: res.base.id, watcher, reg: new DesktopBaseRegistry(e.home) };
+}
+
+test('06 AC-69: an off watcher writes nothing later, so keep-warm turned on again keeps its new plan', () => {
+  const f = offFixture('69c');
+  f.clock.t = localTime(14, 10);
+  planDesktopKeepWarm(f.e.home, { baseId: f.baseId, until: 'no', now: f.clock.t });
+  f.clock.t = localTime(14, 11);
+  assert.deepEqual(f.watcher.step(), { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'off' });
+  // Turned on again with a new watcher; the old one (if still alive) must not undo it.
+  f.clock.t = localTime(14, 20);
+  planDesktopKeepWarm(f.e.home, { baseId: f.baseId, until: '17:00', now: f.clock.t, platform: 'darwin' });
+  f.clock.t = localTime(14, 21);
+  assert.deepEqual(f.watcher.step(), { action: 'idle', reason: 'off' });
+  const kw = f.reg.get(f.baseId)!.keepWarm!;
+  assert.equal(kw.enabled, true);
+  assert.equal(kw.until, new Date(localTime(17, 0)).toISOString());
+});
+
+test('06 AC-69: keep-warm turned off with its next check a lifetime later stays idle and wakes nothing', () => {
+  const f = offFixture('69d');
+  f.clock.t = localTime(14, 10);
+  planDesktopKeepWarm(f.e.home, { baseId: f.baseId, until: 'no', now: f.clock.t });
+  // The computer slept: the next check comes after one lifetime with no activity.
+  f.clock.t = localTime(15, 5);
+  assert.deepEqual(f.watcher.step(), { action: 'idle', reason: 'off' });
+  const kw = f.reg.get(f.baseId)!.keepWarm!;
+  assert.equal(kw.state, 'off');
+  assert.equal(kw.stoppedAt, null, 'no stop wake is recorded for a silent off');
+});
+
+test('06 AC-69: a replaced base stays idle even when keep-warm was also turned off', () => {
+  const f = offFixture('69e');
+  f.clock.t = localTime(14, 10);
+  planDesktopKeepWarm(f.e.home, { baseId: f.baseId, until: 'no', now: f.clock.t });
+  f.reg.update(f.baseId, (b) => {
+    b.status = 'replaced';
+  });
+  assert.deepEqual(f.watcher.step(), { action: 'idle', reason: 'replaced' });
+});

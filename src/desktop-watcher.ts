@@ -215,8 +215,8 @@ export interface WatcherOptions {
 
 export type WatcherStepOutcome =
   | { action: 'wait' }
-  | { action: 'idle'; reason: 'lapsed' | 'lapsed-ended' | 'replaced' }
-  | { action: 'exit'; code: number; reason: 'ping' | 'stop' | 'fork-stop' };
+  | { action: 'idle'; reason: 'lapsed' | 'lapsed-ended' | 'replaced' | 'off' }
+  | { action: 'exit'; code: number; reason: 'ping' | 'stop' | 'fork-stop' | 'off' };
 
 function tsOrZero(iso: string | null | undefined): number {
   if (!iso) return 0;
@@ -245,6 +245,7 @@ export class DesktopKeepWarmWatcher {
   private lapsed = false;
   private lapsedAtMs = 0;
   private initialized = false;
+  private turnedOff = false;
   private keepAwakeSetting = true;
   private platformNote: string | null = null;
 
@@ -352,6 +353,7 @@ export class DesktopKeepWarmWatcher {
       return { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'fork-stop' };
     }
 
+    const firstStep = !this.initialized;
     this.initOnce(base, nowMs);
 
     // FR-02.3 / AC-33: replaced base -> record "replaced", release sleep hold, stay idle without exiting.
@@ -367,6 +369,36 @@ export class DesktopKeepWarmWatcher {
         };
       });
       return { action: 'idle', reason: 'replaced' };
+    }
+
+    // FR-03.1 / AC-69: keep-warm turned off while the watcher runs stops it at its next check, with no ping.
+    // Only an off recorded after the watcher started counts: its own start records keep-warm as on.
+    // A replaced base (above) stays idle first (AC-33). Once off, the watcher only idles and writes nothing,
+    // so a keep-warm turned on again later is never overwritten by it.
+    if (this.turnedOff) return { action: 'idle', reason: 'off' };
+    if (!firstStep && base.keepWarm?.enabled === false) {
+      this.turnedOff = true;
+      this.releaseHold();
+      const offPromptMs = Math.max(tsOrZero(base.lastBasePromptAt), tsOrZero(base.lastForkStartAt));
+      const offActivityMs = Math.max(this.watcherStartMs, offPromptMs, tsOrZero(base.keepWarm?.lastPingAt));
+      // A lapsed cache (FR-03.7): exiting would wake the base and write it again, so stay idle instead.
+      const silent = this.lapsed || nowMs - offActivityMs >= this.lifetimeMs;
+      this.reg.update(base.id, (b) => {
+        const prev = b.keepWarm ?? defaultKeepWarm(this.keepAwakeSetting);
+        if (prev.enabled !== false) return; // turned on again meanwhile: leave the new plan alone
+        b.keepWarm = {
+          ...prev,
+          until: null,
+          state: 'off',
+          // stoppedAt marks a stop wake (status counts it as activity and as a paid wake): only on exit.
+          stoppedAt: silent ? prev.stoppedAt : nowIso,
+          keepAwakeActive: false,
+          heartbeatAt: nowIso,
+        };
+      });
+      if (silent) return { action: 'idle', reason: 'off' };
+      this.recordEvent(base, 'keep-warm-stop', nowIso, 'off');
+      return { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'off' };
     }
 
     // FR-03.1 / AC-44: a new end time set while the watcher runs applies at its next check.
@@ -495,7 +527,7 @@ export class DesktopKeepWarmWatcher {
   }
 
   /** Append a desktop event record (feature 07 FR-02.1); never fails the watcher. */
-  private recordEvent(base: DesktopBaseRecord, event: 'ping' | 'keep-warm-stop', at: string, reason?: 'end-time' | 'fork-stop'): void {
+  private recordEvent(base: DesktopBaseRecord, event: 'ping' | 'keep-warm-stop', at: string, reason?: 'end-time' | 'fork-stop' | 'off'): void {
     appendDesktopRecord(this.opts.home, {
       at,
       event,

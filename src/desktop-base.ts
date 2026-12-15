@@ -993,20 +993,56 @@ export function markDesktopBaseStale(home: string, config: Config, baseId: strin
 /**
  * The base a keep-warm command acts on: the `--base` given, else the current base recorded for this
  * session (`CLAUDE_CODE_SESSION_ID`), since the base command prints only file paths (AC-30).
+ * A shell with no session ID (the app's `!` prompt) falls back to the host session ID, then to the
+ * only current base of the project in the working folder (AC-70); more than one needs `--base`.
  */
 export function resolveDesktopBaseId(
   home: string,
   explicit: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  cwd: string = process.cwd(),
 ): string {
   if (explicit?.trim()) return explicit.trim();
+  const bases = [...new DesktopBaseRegistry(home).load()].reverse().filter((b) => b.status === 'current');
   const sessionId = env.CLAUDE_CODE_SESSION_ID?.trim();
-  if (!sessionId) throw new PacketError('--base <id> is required outside a desktop base session');
-  const base = [...new DesktopBaseRegistry(home).load()]
-    .reverse()
-    .find((b) => b.sessionId === sessionId && b.status === 'current');
-  if (!base) throw new PacketError('no current desktop base is recorded for this session; run faber-cache desktop-base first');
-  return base.id;
+  if (sessionId) {
+    const base = bases.find((b) => b.sessionId === sessionId);
+    if (!base) throw new PacketError('no current desktop base is recorded for this session; run faber-cache desktop-base first');
+    return base.id;
+  }
+  // A shell the developer opens from the session (the app's `!` prompt) may carry only the host session ID.
+  const hostSessionId = env.CLAUDE_CODE_HOST_SESSION_ID?.trim();
+  if (hostSessionId) {
+    const base = bases.find((b) => b.hostSessionId === hostSessionId);
+    if (base) return base.id;
+    // A fork's shell must not fall through to the folder match and act on its parent base by accident.
+    const parent = bases.find((b) => b.forkHostIds?.includes(hostSessionId));
+    if (parent) {
+      throw new PacketError(
+        `this session is a fork of desktop base ${parent.id}; keep-warm runs on the base: pass --base ${parent.id} to change it`,
+      );
+    }
+  }
+  // With no session in the environment, the only current base of the project in this folder is the one meant.
+  const real = (p: string): string => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  const dir = real(resolveProject(cwd));
+  const own = bases.filter((b) => {
+    const project = real(b.project);
+    return dir === project || dir.startsWith(project + path.sep);
+  });
+  if (own.length === 1) return own[0].id;
+  if (own.length > 1) {
+    throw new PacketError(
+      `--base <id> is required: this project has ${own.length} current desktop bases (${own.map((b) => b.id).join(', ')})`,
+    );
+  }
+  throw new PacketError('--base <id> is required outside a desktop base session: no current desktop base is recorded for this project');
 }
 
 /**
