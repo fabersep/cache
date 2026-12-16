@@ -47,7 +47,7 @@ export const MCP_TOOLS = [
   {
     name: 'cache_open_command',
     description:
-      'The shell commands `faber-cache open --print` prints (feature 11): the base build when one is needed, then the interactive fork of the base, both with the read-only profile. Accepts optional effort for the fork only (never free pass-through arguments). Builds, forks and starts nothing.',
+      'The shell commands `faber-cache open --print` prints (feature 11): the base build and its warm-up resume when one is needed, then the interactive fork of the base, all with the read-only profile. Accepts optional effort for the fork only (never free pass-through arguments). Builds, forks and starts nothing.',
     inputSchema: {
       type: 'object',
       properties: {

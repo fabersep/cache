@@ -138,10 +138,12 @@ test('05 AC-06: a terminal base gets the packet in its system prompt and the ses
   const r = e.cli(['open', '--project', e.project]);
   assert.equal(r.code, 0, r.stderr);
 
-  // Feature 11: one headless base build, then the interactive fork of it.
+  // Feature 11: one headless base build, its warm-up resume, then the interactive fork of it.
   const calls = e.calls();
-  assert.equal(calls.length, 2);
-  const [call, fork] = calls;
+  assert.equal(calls.length, 3);
+  const [call, warmup, fork] = calls;
+  assert.ok(warmup.args.includes('-p'));
+  assert.ok(warmup.args.includes('--resume') && !warmup.args.includes('--fork-session'));
   assert.ok(call.args.includes('-p'));
   assert.ok(!fork.args.includes('-p'));
   assert.ok(fork.args.includes('--fork-session'));
@@ -226,13 +228,14 @@ test('05 AC-10: print mode shows the build and fork commands and starts nothing'
   const e = setup();
   const r = e.cli(['open', '--project', e.project, '--print']);
   assert.equal(r.code, 0, r.stderr);
-  const [build, fork] = r.stdout.trim().split('\n');
-  for (const line of [build, fork]) {
+  const [build, warmup, fork] = r.stdout.trim().split('\n');
+  for (const line of [build, warmup, fork]) {
     assert.ok(line.startsWith(`cd ${e.project} && `) || line.startsWith(`cd '${e.project}' && `), line);
     assert.match(line, /--append-system-prompt-file \S+packet-[0-9a-f]+\.md/);
     assert.match(line, /--settings /);
   }
   assert.ok(build.includes(' -p '));
+  assert.match(warmup, / -p .*--resume '<new-base-session-id>'$/);
   assert.ok(!fork.includes(' -p '));
   assert.match(fork, /--resume '<new-base-session-id>' --fork-session/);
   assert.equal(e.calls().length, 0);

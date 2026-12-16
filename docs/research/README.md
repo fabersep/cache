@@ -2,7 +2,7 @@
 id: project.faber-cache.research.findings
 type: research
 status: draft
-last_updated: 2026-12-14
+last_updated: 2026-12-16
 ---
 
 # Findings ledger
@@ -42,6 +42,7 @@ Not yet measured: forks 10 and 55 minutes after the build and the cache's expiry
 
 | Date | Question | Answer | Key numbers | Source |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-16 | Why does the first resume of a terminal base read only the tools and system prompt? (feature 11 `R-01`, `R-03`) | Claude Code sends the first request's trailing `system` context message (environment, skills, ~11.5K) as a one-block list with the cache breakpoint, and as a plain string once it is history; the forms do not share a cache entry. Fixed on our side: one warm-up resume right after the build, so every fork reads the whole base | 2.1.348, Haiku. Before: build 41,931 write; resume 1 read 30,368 / write 12,139; resume 2 read 41,953. After: build 43,021; warm-up read 30,891 / write 12,398; first fork read 43,042 / write 766 | [terminal-base-first-resume](2026-12-16-terminal-base-first-resume.md) (PR open) |
 | 2026-12-14 | What do headless resume pings of a headless-built base write? (feature 11 `R-03`, first look) | Once the base's prefix is cached, a ping writes 48 to 158 tokens and reads the whole base; the first request after a cold build writes about 11K once | 2.1.346, Haiku: ping writes 11,355 (first after cold build), then 158 and 48 / reads 42,576 and 42,734 | [cli-keep-warm-and-fork-gates §8](2026-12-14-cli-keep-warm-and-fork-gates.md) |
 | 2026-12-14 | Do interactive forks of a headless-built base read it? (feature 11 `R-01`) | Yes from the second fork: the first fork reads 80% and writes the interactive part (13.7K), which later forks share; from then on forks read 100% and write 2.6K. Whether headless pings keep that interactive part warm is not measured | 2.1.346, Haiku, base 55,561 tokens: fork #1 write 13,679 / read 44,510; fork #2 write 2,615 / read 55,574 | [cli-keep-warm-and-fork-gates §7](2026-12-14-cli-keep-warm-and-fork-gates.md) |
 | 2026-12-14 | Terminal fork route (`--resume BASE --fork-session`) and headless `--resume` ping against an interactive base | Both pass and cut cost >2x vs fresh `system-prompt` opens: headless `claude -p --resume BASE` reads the interactive base at 94% (no PTY needed, inherits `--system-prompt-snapshot`), and interactive forks read 93% with 4.5K-5.0K write (~$0.050/open vs ~$0.108 on Opus 5.5) | 2.1.346, Haiku, ~37K packet. Base: 49,051 write / 10,897 read. Headless `-p --resume`: 4,283 write / 62,686 read. Interactive forks: 4,474 and 4,970 write / 63,503 read | [cli-keep-warm-and-fork-gates §4-5](2026-12-14-cli-keep-warm-and-fork-gates.md) (PR open) |

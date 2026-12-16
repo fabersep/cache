@@ -16,6 +16,7 @@ import {
   terminalRecord,
   TerminalStore,
   TERMINAL_PING_MESSAGE,
+  TERMINAL_WARMUP_MESSAGE,
 } from '../src/terminal-base.js';
 import { openTerminal, OpenTerminalDeps } from '../src/terminal-open.js';
 import { terminalLockFile, TerminalKeepWarmWatcher } from '../src/terminal-watcher.js';
@@ -74,7 +75,8 @@ function harness(e: Env, all: Omit<Partial<OpenTerminalDeps>, 'config'> & { conf
 }
 
 const builds = (e: Env) => e.calls().filter((c) => c.args.includes('-p') && !c.args.includes('--resume'));
-const pings = (e: Env) => e.calls().filter((c) => c.args.includes('-p') && c.args.includes('--resume'));
+const pings = (e: Env) => e.calls().filter((c) => c.args.includes('-p') && c.args.includes('--resume') && c.stdin !== TERMINAL_WARMUP_MESSAGE);
+const warmups = (e: Env) => e.calls().filter((c) => c.args.includes('-p') && c.stdin === TERMINAL_WARMUP_MESSAGE);
 const resumed = (args: string[]) => args[args.indexOf('--resume') + 1];
 const store = (e: Env) => new TerminalStore(e.home);
 
@@ -97,6 +99,43 @@ test('11 AC-01, AC-09: the first open builds one recorded base and forks it', as
   assert.equal(typeof build[0].first?.cacheWrite, 'number');
   assert.equal(typeof build[0].first?.cacheRead, 'number');
   assert.equal(typeof build[0].first?.input, 'number');
+});
+
+test('11 AC-88: a new base gets one warm-up resume with the build flags before any fork; a failed warm-up keeps the base', async () => {
+  const e = setup();
+  const h = harness(e);
+  const r = await openTerminal({ project: e.project }, {}, h.deps);
+  const session = r.base!.session;
+  const w = warmups(e);
+  assert.equal(w.length, 1);
+  assert.equal(resumed(w[0].args), session);
+  assert.ok(!w[0].args.includes('--fork-session'), 'the warm-up resumes the base itself');
+  // Same flags as the build, plus only the resume of the new base.
+  const b = builds(e)[0].args;
+  assert.deepEqual(w[0].args.slice(0, w[0].args.indexOf('--resume')), b);
+  const calls = e.calls();
+  assert.ok(calls.findIndex((c) => c.stdin === TERMINAL_WARMUP_MESSAGE) > calls.findIndex((c) => c.args.includes('-p') && !c.args.includes('--resume')), 'warm-up runs after the build');
+  assert.equal(h.launches.length, 1, 'the fork starts after the warm-up');
+  const rec = e.records().filter((x) => x.kind === 'warmup');
+  assert.equal(rec.length, 1);
+  assert.equal(rec[0].fromSession, session);
+  assert.equal(rec[0].outcome, 'ok');
+  assert.equal(typeof store(e).base(session)?.warmup?.cacheWrite, 'number');
+  assert.equal(pings(e).length, 0, 'a warm-up is not a keep-warm ping');
+
+  // A failed warm-up keeps the base: it is recorded and the fork still starts.
+  const e2 = setup();
+  const failWarmup = async (o: RunOptions): Promise<EngineRun> =>
+    o.stdin === TERMINAL_WARMUP_MESSAGE
+      ? { reply: '', session: null, first: null, total: null, turns: 0, ok: false, error: 'engine down', resumeError: false, stopped: false }
+      : runClaude(o);
+  const h2 = harness(e2, { runner: failWarmup });
+  const r2 = await openTerminal({ project: e2.project }, {}, h2.deps);
+  assert.equal(r2.code, 0);
+  assert.equal(h2.launches.length, 1);
+  assert.equal(store(e2).base(r2.base!.session)?.status, 'current');
+  assert.equal(store(e2).base(r2.base!.session)?.warmup, null);
+  assert.equal(e2.records().filter((x) => x.kind === 'warmup' && x.outcome === 'error').length, 1);
 });
 
 test('11 AC-02, AC-63: a later open forks the current base without a build and records the launch', async () => {
@@ -205,7 +244,7 @@ test('11 AC-10: open --print prints build and fork and creates nothing', () => {
   const e = setup();
   const r = e.cli(['open', '--project', e.project, '--print']);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(r.stdout.trim().split('\n').length, 2);
+  assert.equal(r.stdout.trim().split('\n').length, 3, 'build, warm-up resume, fork');
   assert.equal(e.calls().length, 0);
   assert.equal(e.records().length, 0);
   assert.ok(!fs.existsSync(path.join(e.home, 'terminal-bases.json')));
@@ -710,7 +749,7 @@ test('11 AC-49, AC-71: the MCP open-command tool returns read-only build and for
   const before = e.calls().length;
   const res = await new McpServer(e.ctx()).callTool('cache_open_command', { project: e.project });
   const out = JSON.parse(res.content[0].text) as { commands: string[] };
-  assert.equal(out.commands.length, 2, 'the developer base does not serve the read-only profile');
+  assert.equal(out.commands.length, 3, 'the developer base does not serve the read-only profile');
   for (const c of out.commands) {
     assert.match(c, /--tools Read,Glob,Grep/);
     assert.match(c, /--permission-mode dontAsk/);
