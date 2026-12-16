@@ -2,6 +2,14 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.9.2](https://github.com/fabersep/cache/compare/v0.9.1...v0.9.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **terminal:** warm up a new terminal base so the first fork reads all of it ([#62](https://github.com/fabersep/cache/issues/62)) ([b9e0996](https://github.com/fabersep/cache/commit/b9e0996ea0b06e073f13725653f3fd232441e67c))
+* **terminal:** write the missing open record for a fork that died without cleanup ([#63](https://github.com/fabersep/cache/issues/63)) ([8f94ecb](https://github.com/fabersep/cache/commit/8f94ecb95337d04ef40889183644e41bddcb8702))
+
 ## [0.9.1](https://github.com/fabersep/cache/compare/v0.9.0...v0.9.1) (2026-12-15)
 
 
