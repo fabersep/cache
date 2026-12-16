@@ -232,12 +232,18 @@ export function sweepDeadLiveForks(home: string, checkAlive: LiveCheckFn = isLiv
         appendRecord(home, recoveredOpenRecord(home, entry));
         recorded.add(entry.forkId);
       }
-    } finally {
+    } catch (err) {
       try {
-        fs.unlinkSync(claimed);
+        fs.renameSync(claimed, file);
       } catch {
-        // Already removed.
+        // Leave claimed file in place if restoring fails.
       }
+      throw err;
+    }
+    try {
+      fs.unlinkSync(claimed);
+    } catch {
+      // Already removed.
     }
     removed += 1;
   }

@@ -105,3 +105,29 @@ test('11 AC-89: sweeping twice, or a fork that already wrote its record, writes 
   assert.deepEqual(opens.map((r) => r.forkId).sort(), ['dead-a', 'written'], 'one record per fork');
   assert.deepEqual(listLiveForks(e.home).map((x) => x.forkId), ['alive'], 'the live fork keeps its entry');
 });
+
+test('11 AC-89: faber-cache stats sweeps dead live entries and counts the recovered open', () => {
+  const e = setup();
+  writeLiveFork(
+    e.home,
+    entry(e.project, {
+      forkId: 'cli-dead',
+      pid: 999_999,
+      engineVersion: '2.1.347',
+      packetHash: 'p1',
+      tools: 'all',
+    }),
+  );
+  const res = e.cli(['stats', '--project', e.project, '--json']);
+  assert.equal(res.code, 0, res.stderr);
+  assert.equal(listLiveForks(e.home).length, 0, 'CLI stats swept the dead live entry');
+  const opens = readRecords(e.home).filter((r) => r.kind === 'open');
+  assert.equal(opens.length, 1);
+  assert.equal(opens[0].forkId, 'cli-dead');
+  assert.equal(opens[0].recovered, true);
+  const rows = JSON.parse(res.stdout) as Array<{ mode: string; opens?: number; activeOpens?: number }>;
+  const row = rows.find((x) => x.mode === 'terminal-base');
+  assert.ok(row, 'CLI stats output includes the recovered open');
+  assert.equal(row.opens, 1);
+  assert.equal(row.activeOpens, 0);
+});

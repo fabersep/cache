@@ -212,3 +212,5 @@ Measured from real use, through records and `stats`, not as a release gate (owne
 | 2026-12-14 | waiver | NG-01 (library open functions removed) | — | — | owner: few users yet, the breaking removal ships as `feat!:` | private |
 | 2026-12-14 | discussion | NG-05, FR-01.2, FR-01.4, FR-01.8 to FR-01.10, FR-02.1, FR-07.2, FR-07.3, §1, §6, §7 (R-04, OQ-04, OQ-05), §8, AC-45, AC-72 to AC-87 | gemini-4-neon-medium | claude-opus (medium) | done | private |
 | 2026-12-14 | approval | NG-05, FR-01.2, FR-01.4, FR-01.8 to FR-01.10, FR-02.1, FR-07.2, FR-07.3, §1, §6, §7 (R-04, OQ-04, OQ-05), §8, AC-45, AC-72 to AC-87 | — | — | approved by the owner with all proposed defaults | private |
+| 2026-12-16 | waiver | FR-01.8 (recover missing open record from dead live entry), §6, AC-89 | — | — | owner: approved the fix directly, no discussion round | private |
+| 2026-12-16 | approval | FR-01.8 (recover missing open record from dead live entry), §6, AC-89 | — | — | approved by the owner | private |
