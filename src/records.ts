@@ -59,6 +59,8 @@ export interface RunRecord {
   health?: { state: string; cause: string };
   /** Unique live fork identifier for terminal `open` records, used to deduplicate active opens in `stats` (feature 11 FR-01.8). */
   forkId?: string;
+  /** True on an `open` record written by a later sweep because the fork died before writing it (feature 11 FR-01.8). */
+  recovered?: boolean;
 }
 
 export function recordsDir(home: string): string {

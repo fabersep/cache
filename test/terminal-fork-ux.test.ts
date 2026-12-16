@@ -390,9 +390,15 @@ test('11 AC-82, AC-83, AC-84: nested open isolation, non-zero exit records open,
   assert.equal(readLiveFork(e.home, seenForkId!), null, 'live entry removed after exit');
   assert.equal(listLiveForks(e.home).length, 0, 'AC-84: dead and PID-reused entries swept');
   const opens = readRecords(e.home).filter((r) => r.kind === 'open');
-  assert.equal(opens.length, 1);
-  assert.equal(opens[0].outcome, 'ok', 'AC-83: non-zero interactive exit still records as ok open');
-  assert.equal(opens[0].forkId, seenForkId, 'final record carries forkId');
+  const own = opens.filter((r) => !r.recovered);
+  assert.equal(own.length, 1);
+  assert.equal(own[0].outcome, 'ok', 'AC-83: non-zero interactive exit still records as ok open');
+  assert.equal(own[0].forkId, seenForkId, 'final record carries forkId');
+  assert.deepEqual(
+    opens.filter((r) => r.recovered).map((r) => r.forkId).sort(),
+    ['dead-1', 'reused-1'],
+    'AC-89: the swept dead and PID-reused forks get their missing open records',
+  );
 });
 
 test('07 AC-40, AC-41, AC-42, AC-43: active opens in stats, deduplication/PID-reuse, legacy system-prompt opens, and --card exclusion', () => {

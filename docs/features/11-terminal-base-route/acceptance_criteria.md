@@ -104,6 +104,7 @@ last_updated: 2026-12-16
 | `AC-86` | `FR-07.2` | Edge Case | Without the fork-identifier environment variable and without telemetry, the band falls back to base-only before the first message and `unknown` first-request outcome after | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
 | `AC-87` | `FR-07.2` | Edge Case | After a cold first request (zero cache read), the status band shows `cold` with written tokens | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
 | `AC-88` | `FR-01.3` | Happy Path | A new base gets one warm-up resume before any fork; a failed warm-up keeps the base | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-89` | `FR-01.8` | Edge Case | A fork that died without writing its open record gets one recovered open record from its live entry on the next `open` or `stats`, counted in `stats` | `Passed` (automated, `test/terminal-live-recover.test.ts`, `test/terminal-fork-ux.test.ts`) |
 
 ---
 
@@ -575,3 +576,8 @@ last_updated: 2026-12-16
 - **WHEN:** the developer runs `faber-cache open`
 - **THEN:** after the build and before the fork, one headless resume of the new base (no `--fork-session`) runs with the build's flags and the fixed warm-up message, is recorded as a warm-up with its token counts, and is not counted as a keep-warm ping; `open --print` prints the build, the warm-up and the fork command
 - **AND:** when the warm-up fails, it is recorded as failed, the base stays current, and the fork still starts
+
+#### Scenario AC-89: Recovered open record for a fork that died without cleanup
+- **GIVEN:** a live fork entry whose `open` process is dead (or its PID reused) and no open record for its fork identifier, one with a first request reported and one that never sent a request, and a live fork that is still running
+- **WHEN:** the next `open` or `stats` sweeps dead live entries, twice
+- **THEN:** each dead fork gets exactly one open record, dated at its launch, marked as recovered, with its base session, its session and first-request usage when known (none otherwise) and no session total, before its live entry is removed; a dead fork that already has a record gets no second one; the running fork keeps its entry; and `stats` counts the recovered forks as closed opens

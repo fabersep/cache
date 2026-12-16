@@ -8,7 +8,7 @@ import { parseKeepWarm, prepareTerminal, stopTerminalWatchers, TerminalError, Te
 import { defaultOpenDeps, openCommands, openTerminal, refuseOpenRoute } from './terminal-open.js';
 import { TerminalKeepWarmWatcher, terminalLockFile } from './terminal-watcher.js';
 import { renderTerminalBand } from './terminal-status.js';
-import { FORK_ID_ENV } from './terminal-live.js';
+import { FORK_ID_ENV, sweepDeadLiveForks } from './terminal-live.js';
 import { acquire, unlock } from './lock.js';
 import {
   DesktopBaseRegistry,
@@ -668,6 +668,8 @@ async function main(argv: string[]): Promise<number> {
         return 2;
       }
       const project = values.project ? resolveProject(values.project) : undefined;
+      // Feature 11 FR-01.8: a fork that died without cleanup gets its open record before counting.
+      sweepDeadLiveForks(ctx.home);
       const summary = computeSummary(ctx.home, period, { project, includeActive: !values.card });
       if (values.card) {
         if (summary.empty) {
