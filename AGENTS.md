@@ -4,7 +4,7 @@ Entry file for AI coding agents working on `@fabersep/cache` (`fabersep/cache`).
 
 ## Project
 
-FaberSEP Cache keeps a project's stable context warm in each engine's prompt cache and starts tasks as forks of a shared base session (CLI `faber-cache`, library, stdio MCP server). Status: feature 01 approved, v0.1 (Claude Code adapter) in progress; features 02 and 03 (context control, Claude Code adapter) approved, v0.3 built. Features 05 (Claude Code usage, terminal and runners) and 06 (desktop base plugin) are drafts. Features 07 (usage stats and share card), 08 (session hand-off) and 09 (cache health and failure reporting) are approved and built (v0.6). Feature 10 (packet files) is a draft. Feature 11 (terminal base route and keep-warm) is approved and built (v0.8). Feature 12 (savings benchmark) is a draft.
+FaberSEP Cache keeps a project's stable context warm in each engine's prompt cache and starts tasks as forks of a shared base session (CLI `faber-cache`, library, stdio MCP server). Status: feature 01 approved, v0.1 (Claude Code adapter) in progress; features 02 and 03 (context control, Claude Code adapter) approved, v0.3 built. Features 05 (Claude Code usage, terminal and runners) and 06 (desktop base plugin) are drafts. Features 07 (usage stats and share card), 08 (session hand-off) and 09 (cache health and failure reporting) are approved and built (v0.6). Feature 10 (packet files) is a draft. Feature 11 (terminal base route and keep-warm) is approved and built (v0.8). Feature 12 (savings benchmark) is approved, not built yet.
 
 ## Map
 

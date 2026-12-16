@@ -2,7 +2,7 @@
 id: feature.savings-benchmark.acceptance_criteria
 type: acceptance_criteria
 feature: savings-benchmark
-status: draft
+status: in_review
 last_updated: 2026-12-16
 ---
 

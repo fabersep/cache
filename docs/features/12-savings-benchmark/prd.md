@@ -2,7 +2,7 @@
 id: feature.savings-benchmark.prd
 type: prd
 feature: savings-benchmark
-status: draft
+status: in_review
 last_updated: 2026-12-16
 ---
 
@@ -171,11 +171,11 @@ flowchart TD
 
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
-| **OQ-01** | Are the targets in §2.3 right, or should the README only report measured numbers with no targets? With the conservative fresh-start price the 2026-12-12 desktop day gives about 82% per start, so the targets are set at 80% (desktop) and 75% (terminal) instead of the first draft's 85% and 80%. Proposed: keep them as publishing targets at these values | What "proven" means in the README | `Open` |
-| **OQ-02** | Which project for the working day: this repository, or a larger one with a bigger packet (the 2026-12-15 day used another FaberSEP project)? Proposed: the same project as 2026-12-15, so the before/after warm-up comparison holds | Comparability | `Open` |
-| **OQ-03** | Opus 5.5 for the working day (real cost, as the developer works) and Haiku for the scripted runs? Proposed: yes; token shares carry over, and every dollar figure is priced at Opus 5.5 list prices, labelled (`NG-05`) | Cost of running the benchmark | `Open` |
-| **OQ-04** | Does the day benchmark need one controlled long task done both ways (one long session against hand-offs), or is the counterfactual from real request sizes enough? Proposed: counterfactual only in v1.0 (owner rule: only tests that prove the core value) | `FR-03` cost and credibility | `Open` |
-| **OQ-05** | Should the headless task check (`FR-05`) get a publishing target, or stay reported only? Proposed: reported only (`SC-07`); the README's claim rests on the start and day benchmarks | README claims for runners | `Open` |
+| **OQ-01** | Are the targets in §2.3 right, or should the README only report measured numbers with no targets? With the conservative fresh-start price the 2026-12-12 desktop day gives about 82% per start, so the targets are set at 80% (desktop) and 75% (terminal) instead of the first draft's 85% and 80%. Proposed: keep them as publishing targets at these values | What "proven" means in the README | `Closed` (owner, 2026-12-16): as proposed |
+| **OQ-02** | Which project for the working day: this repository, or a larger one with a bigger packet (the 2026-12-15 day used another FaberSEP project)? Proposed: the same project as 2026-12-15, so the before/after warm-up comparison holds | Comparability | `Closed` (owner, 2026-12-16): as proposed |
+| **OQ-03** | Opus 5.5 for the working day (real cost, as the developer works) and Haiku for the scripted runs? Proposed: yes; token shares carry over, and every dollar figure is priced at Opus 5.5 list prices, labelled (`NG-05`) | Cost of running the benchmark | `Closed` (owner, 2026-12-16): as proposed |
+| **OQ-04** | Does the day benchmark need one controlled long task done both ways (one long session against hand-offs), or is the counterfactual from real request sizes enough? Proposed: counterfactual only in v1.0 (owner rule: only tests that prove the core value) | `FR-03` cost and credibility | `Closed` (owner, 2026-12-16): as proposed |
+| **OQ-05** | Should the headless task check (`FR-05`) get a publishing target, or stay reported only? Proposed: reported only (`SC-07`); the README's claim rests on the start and day benchmarks | README claims for runners | `Closed` (owner, 2026-12-16): as proposed |
 | **D-01** | The terminal records must hold each fork's first request (feature 11 `FR-01.8`, built in v0.9.2) | `FR-02.5` | `Met` |
 
 ---
@@ -187,3 +187,4 @@ flowchart TD
 | Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-16 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
+| 2026-12-16 | approval | whole spec | — | — | approved by the owner, `OQ-01` to `OQ-05` as proposed | private |
