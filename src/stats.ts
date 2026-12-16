@@ -115,7 +115,7 @@ export function computeStats(
     // Feature 07 FR-01.2: an open record's total is the whole interactive session, never cache overhead, in every mode.
     const paidList =
       meta.mode === 'terminal-base'
-        ? list.filter((r) => r.kind === 'build' || r.kind === 'ping')
+        ? list.filter((r) => r.kind === 'build' || r.kind === 'warmup' || r.kind === 'ping')
         : list.filter((r) => r.kind !== 'open');
     const paid = paidList.reduce((n, r) => n + inputEquivalents(r.total), 0);
     const overhead = [...builds, ...warmups].reduce((n, r) => n + inputEquivalents(r.total), 0);

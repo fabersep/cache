@@ -28,6 +28,8 @@ import {
   sharedArgs,
   spawnTerminalWatcher,
   TERMINAL_BUILD_MESSAGE,
+  TERMINAL_WARMUP_MESSAGE,
+  pingArgs,
   terminalRecord,
   terminalSettings,
   TerminalBase,
@@ -192,6 +194,9 @@ export function openCommands(
   if (d.case !== 'warm') {
     const build = ['-p', '--output-format', 'stream-json', '--verbose', ...shared];
     commands.push(`${cd}echo ${shellQuote(TERMINAL_BUILD_MESSAGE)} | ${[bin, ...build].map(shellQuote).join(' ')}`);
+    // FR-01.3: the warm-up resume writes the resumed form of the base's history once, before any fork.
+    const warmup = ['-p', '--output-format', 'stream-json', '--verbose', ...pingArgs(shared, session)];
+    commands.push(`${cd}echo ${shellQuote(TERMINAL_WARMUP_MESSAGE)} | ${[bin, ...warmup].map(shellQuote).join(' ')}`);
   }
   commands.push(`${cd}${[bin, ...forkArgs(shared, session, { effort: req.effort, extraArgs: req.extraArgs })].map(shellQuote).join(' ')}`);
   return { commands, prepared: t, decision: d, warnings, note: PRINT_STATUSLINE_NOTE };
