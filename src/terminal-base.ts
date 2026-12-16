@@ -26,6 +26,12 @@ import { appendRecord, RunRecord, Usage } from './records.js';
 
 /** The fixed first message of a terminal base (FR-01.3). */
 export const TERMINAL_BUILD_MESSAGE = 'Reply with the single word: ready';
+/**
+ * The fixed message of the warm-up resume sent right after a build (FR-01.3). Claude Code sends the
+ * build's trailing context message in another form than every later resume of the same history, so the
+ * build's own cache entry for the message part is never read; this one resume writes the form forks read.
+ */
+export const TERMINAL_WARMUP_MESSAGE = 'Base warm-up: reply with the single word: ok';
 /** The fixed message of a keep-warm ping (FR-05.2). */
 export const TERMINAL_PING_MESSAGE = 'Keep-warm check: reply with the single word: ok';
 /** A ping is due when the base's last read is this old (the lifetime less 10 minutes, FR-05.1). */
@@ -71,6 +77,8 @@ export interface TerminalBase {
   /** The last ping's first-request write, for the cost line (`R-03`). */
   lastPingWrite?: number | null;
   build: Usage | null;
+  /** The first request of the warm-up resume after the build, when it succeeded (FR-01.3). */
+  warmup?: Usage | null;
   /** When the first fork's first request was reported (it writes the interactive part, FR-01.3). */
   firstForkAt: string | null;
   firstForkWrite: number | null;
@@ -473,12 +481,18 @@ function money(c: { equivalents: number; usd: number | null }): string {
 }
 
 /** Recorded counts of the stem's latest build and forks, for the cost line (FR-03.1). */
-function recordedCounts(bases: TerminalBase[], t: TerminalPrepared): { build: Usage | null; firstForkWrite: number | null; fork: TerminalBase | null } {
+function recordedCounts(
+  bases: TerminalBase[],
+  t: TerminalPrepared,
+): { build: Usage | null; warmupWrite: number | null; firstForkWrite: number | null; fork: TerminalBase | null } {
   const mine = bases.filter((b) => b.stem === t.stem).sort((a, b) => Date.parse(b.builtAt) - Date.parse(a.builtAt));
-  const build = mine.find((b) => b.build)?.build ?? null;
-  const firstForkWrite = mine.find((b) => b.firstForkWrite !== null)?.firstForkWrite ?? null;
+  const built = mine.find((b) => b.build) ?? null;
+  const build = built?.build ?? null;
+  const warmupWrite = built?.warmup ? built.warmup.input + built.warmup.cacheWrite : null;
+  const firstForkWrite =
+    (built?.warmup ? mine.find((b) => b.warmup && b.firstForkWrite !== null) : mine.find((b) => b.firstForkWrite !== null))?.firstForkWrite ?? null;
   const fork = mine.find((b) => b.forkWrite !== null && b.forkRead !== null) ?? null;
-  return { build, firstForkWrite, fork };
+  return { build, warmupWrite, firstForkWrite, fork };
 }
 
 /** The one status line every `open` prints before Claude Code starts (FR-03.1). */
@@ -498,7 +512,7 @@ export function openLine(d: OpenDecision, bases: TerminalBase[], t: TerminalPrep
         ? `expired: rebuilding base (${d.cause})`
         : `packet changed: rebuilding base (${d.changedFiles.join(', ') || 'packet files'})`;
   if (counts.build) {
-    const write = counts.build.input + counts.build.cacheWrite + (counts.firstForkWrite ?? 0);
+    const write = counts.build.input + counts.build.cacheWrite + (counts.warmupWrite ?? 0) + (counts.firstForkWrite ?? 0);
     const c = usageCost(t.model, { input: 0, cacheWrite: write, cacheRead: counts.build.cacheRead });
     return `${head}; build and first fork write ~${write} tokens, ${money(c)} (estimated)`;
   }
@@ -553,7 +567,45 @@ export function terminalRecord(
   return rec;
 }
 
-/** Build one headless base (FR-01.3); a failure is retried once (FR-01.6). */
+/**
+ * The warm-up resume right after a build (FR-01.3): one headless resume of the new base, so the resumed
+ * form of its history is written once, under the build's lock, and every fork reads the whole base. A
+ * failed warm-up keeps the base (the first fork or ping then writes that part, as before); it is recorded.
+ */
+async function warmUpTerminalBase(
+  home: string,
+  t: TerminalPrepared,
+  shared: string[],
+  session: string,
+  runner: (o: RunOptions) => Promise<EngineRun>,
+  now: () => number,
+): Promise<Usage | null> {
+  const run = await runner({
+    mode: 'system-prompt',
+    profile: t.profile,
+    model: t.model,
+    cwd: t.projectDir,
+    stdin: TERMINAL_WARMUP_MESSAGE,
+    rawArgs: pingArgs(shared, session),
+  });
+  terminalRecord(
+    home,
+    { ...t, packetHash: t.packet.hash },
+    {
+      kind: 'warmup',
+      fromSession: session,
+      session: run.session,
+      first: run.first,
+      total: run.total,
+      outcome: run.ok ? 'ok' : 'error',
+      ...(run.ok ? {} : { error: run.error ?? 'warm-up failed' }),
+    },
+    now(),
+  );
+  return run.ok ? (run.first ?? null) : null;
+}
+
+/** Build one headless base and warm it up (FR-01.3); a failed build is retried once (FR-01.6). */
 export async function buildTerminalBase(
   home: string,
   t: TerminalPrepared,
@@ -589,6 +641,7 @@ export async function buildTerminalBase(
       now(),
     );
     if (ok) {
+      const warmup = await warmUpTerminalBase(home, t, shared, run.session!, runner, now);
       const at = new Date(now()).toISOString();
       const base: TerminalBase = {
         session: run.session!,
@@ -612,6 +665,7 @@ export async function buildTerminalBase(
         forks: 0,
         pings: 0,
         build: run.first,
+        warmup,
         firstForkAt: null,
         firstForkWrite: null,
         forkWrite: null,
@@ -701,7 +755,8 @@ export function keepWarmCost(base: TerminalBase, model: string, spanMs: number):
   const ping = usageCost(model, { input: 0, cacheWrite: pingWrite, cacheRead: size });
   const pings = Math.floor(spanMs / (TERMINAL_IDLE_GAP_MIN * 60_000));
   const idle = { equivalents: ping.equivalents * pings, usd: ping.usd === null ? null : ping.usd * pings };
-  const rebuildWrite = base.build ? base.build.input + base.build.cacheWrite : base.packetTokens;
+  const rebuildWrite =
+    (base.build ? base.build.input + base.build.cacheWrite : base.packetTokens) + (base.warmup ? base.warmup.input + base.warmup.cacheWrite : 0);
   const rebuild = usageCost(model, { input: 0, cacheWrite: rebuildWrite + (base.firstForkWrite ?? 0), cacheRead: 0 });
   return { ping: money(ping), idle: `${money(idle)} (${pings} ping${pings === 1 ? '' : 's'})`, rebuild: money(rebuild) };
 }

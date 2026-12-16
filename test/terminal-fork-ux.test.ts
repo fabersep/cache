@@ -67,9 +67,11 @@ test('11 AC-72: --effort and extra -- args go to the fork only, never the base b
   const e = setup();
   const h = makeDeps(e);
   await openTerminal({ project: e.project, effort: 'high', extraArgs: ['--verbose'] }, {}, h.deps);
-  assert.equal(h.builds.length, 1);
-  assert.ok(!h.builds[0].rawArgs?.includes('--effort'), 'base build omits --effort');
-  assert.ok(!h.builds[0].rawArgs?.includes('--verbose'), 'base build omits extra args');
+  assert.equal(h.builds.length, 2, 'build and its warm-up resume');
+  for (const b of h.builds) {
+    assert.ok(!b.rawArgs?.includes('--effort'), 'base build and warm-up omit --effort');
+    assert.ok(!b.rawArgs?.includes('--verbose'), 'base build and warm-up omit extra args');
+  }
   assert.equal(h.launches.length, 1);
   const fargs = h.launches[0].args;
   const idx = fargs.indexOf('--effort');
@@ -128,11 +130,13 @@ test('11 AC-74: prefix-affecting flags after -- warn and pass through to the for
 test('11 AC-75: open --print puts per-fork flags on the fork command only and notes status-band fallback', () => {
   const e = setup();
   const out = openCommands(e.home, e.ctx().config, { project: e.project, effort: 'high', extraArgs: ['--debug'] }, T0);
-  assert.equal(out.commands.length, 2);
-  assert.ok(!out.commands[0].includes('--effort'), 'build command omits --effort');
-  assert.ok(!out.commands[0].includes('--debug'), 'build command omits extra args');
-  assert.ok(out.commands[1].includes('--effort high'), 'fork command includes --effort high');
-  assert.ok(out.commands[1].includes('--debug'), 'fork command includes --debug');
+  assert.equal(out.commands.length, 3);
+  for (const c of out.commands.slice(0, 2)) {
+    assert.ok(!c.includes('--effort'), 'build and warm-up commands omit --effort');
+    assert.ok(!c.includes('--debug'), 'build and warm-up commands omit extra args');
+  }
+  assert.ok(out.commands[2].includes('--effort high'), 'fork command includes --effort high');
+  assert.ok(out.commands[2].includes('--debug'), 'fork command includes --debug');
   assert.equal(out.note, PRINT_STATUSLINE_NOTE);
   assert.match(out.note, /base-only before the first message/);
 });
@@ -143,9 +147,10 @@ test('11 AC-76: MCP cache_open_command accepts effort only and has no free pass-
   const res = await srv.callTool('cache_open_command', { project: e.project, effort: 'high' });
   assert.ok(!res.isError);
   const body = JSON.parse(res.content[0].text) as { commands: string[]; note: string };
-  assert.equal(body.commands.length, 2);
+  assert.equal(body.commands.length, 3);
   assert.ok(!body.commands[0].includes('--effort'));
-  assert.ok(body.commands[1].includes('--effort high'));
+  assert.ok(!body.commands[1].includes('--effort'));
+  assert.ok(body.commands[2].includes('--effort high'));
   assert.ok(body.note.includes('base-only'));
 });
 
