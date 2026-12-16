@@ -45,6 +45,12 @@ last_updated: 2026-12-16
 | `AC-27` | `FR-07` | Edge Case | Unmet target is published with the measured number | `Pending` |
 | `AC-28` | `FR-07` | Edge Case | Incomplete day is reported but does not redraw the README | `Pending` |
 | `AC-29` | `FR-07` | Happy Path | Research ledger gets one row per answer | `Pending` |
+| `AC-30` | `FR-01` | Happy Path | Base-only turns are not part of the project context | `Pending` |
+| `AC-31` | `FR-02` | Edge Case | Fork on another model than its base is excluded | `Pending` |
+| `AC-32` | `FR-02` | Happy Path | Terminal fork after a keep-warm ping is reported as such | `Pending` |
+| `AC-33` | `FR-03` | Happy Path | A compaction in the counterfactual is priced | `Pending` |
+| `AC-34` | `FR-04` | Happy Path | Gap answers are written into the specs they close | `Pending` |
+| `AC-35` | `FR-05` | Edge Case | Scripted session above 100K on Haiku is flagged | `Pending` |
 
 ---
 
@@ -61,12 +67,12 @@ last_updated: 2026-12-16
 ### Group A: The fresh-start comparison
 
 #### Scenario AC-01: Fresh start prices the head as read and the rest as written
-- **GIVEN:** a fork whose first request carried a 70K prefix, and a measured fresh session on the same surface whose head is 20K
+- **GIVEN:** a measured fresh session on the same surface whose head is 20K, a base whose project context is 40K, and a fork whose own new part is 3K
 - **WHEN:** the benchmark prices the same start as a fresh session
-- **THEN:** the fresh start is 20K read at the cache read price plus 50K written at the one-hour cache write price plus the fork's own new part, and the saving is computed against that
+- **THEN:** the fresh start is 20K read at the cache read price plus 40K written at the one-hour cache write price plus the fork's 3K own part as the fork paid for it, and the saving compares only the input side of both starts, with the reply's output tokens shown separately
 
 #### Scenario AC-02: Both fresh-start figures are labelled
-- **GIVEN:** the same fork
+- **GIVEN:** a fork with a 70K first-request prefix, a 20K measured head and a 40K project context
 - **WHEN:** the report is written
 - **THEN:** it shows the conservative figure (head read) and the whole-prefix-written figure side by side, each labelled, and the README table uses the conservative one
 
@@ -80,7 +86,7 @@ last_updated: 2026-12-16
 #### Scenario AC-04: Per-fork start figures for terminal forks
 - **GIVEN:** a day with 5 terminal forks opened with the current release on one project
 - **WHEN:** the benchmark runs on that day
-- **THEN:** the report lists each of the 5 forks with its first-request prefix size, share read from cache, write, cost, fresh-start cost and saving
+- **THEN:** the report lists each of the 5 forks with its first-request prefix size, its base read share (cache read divided by the base's prefix), its first-request read share, its write, its cost, its fresh-start cost and its saving
 
 #### Scenario AC-05: Per-fork start figures for desktop forks
 - **GIVEN:** a day with one desktop base and 5 forks of it
@@ -112,11 +118,11 @@ last_updated: 2026-12-16
 #### Scenario AC-10: Two one-long-session counterfactuals
 - **GIVEN:** the requests of a measured day
 - **WHEN:** the day benchmark runs
-- **THEN:** the report shows the day's total with base and forks, the total as one session that grows to 500K then compacts, the total as one session that compacts at 200K, and the saving against each
+- **THEN:** the report shows the day's total with base and forks, the total as one session that compacts each time it reaches 500K, the total as one session that compacts each time it reaches 200K, the total with every fork as a fresh session, and the saving against each
 
 #### Scenario AC-11: Idle gap in the counterfactual
-- **GIVEN:** a measured day with a 90-minute gap between two forks
-- **WHEN:** the one-long-session counterfactual reaches that gap
+- **GIVEN:** a measured day where, across all forks in time order, no request was sent for 90 minutes
+- **WHEN:** the one-long-session counterfactual reaches the first request after that gap
 - **THEN:** its next request writes the whole context of that session again at the one-hour write price
 
 #### Scenario AC-12: Forks past 200K and the hand-off estimate
@@ -151,7 +157,7 @@ last_updated: 2026-12-16
 #### Scenario AC-17: Plain arm loads the project itself
 - **GIVEN:** a project with an entry file the engine loads at start
 - **WHEN:** the plain arm runs a task
-- **THEN:** it starts a fresh headless session in the project folder with the same model and tools as the cache arm, and the project context reaches the model only through the engine's own loading and the task's tool calls
+- **THEN:** it starts a fresh headless session in a throwaway copy of the project with the same model and tools as the cache arm, and the project context reaches the model only through the engine's own loading and the task's tool calls
 
 #### Scenario AC-18: Headless check figures
 - **GIVEN:** runs of 1, 3 and 10 tasks in both arms
@@ -161,7 +167,7 @@ last_updated: 2026-12-16
 #### Scenario AC-19: Earlier cache helps neither arm
 - **GIVEN:** two runs of the headless check on the same day
 - **WHEN:** the second run starts
-- **THEN:** its context carries a new run marker, so neither arm reads cache written by the first run, and each arm has run first once across the pair
+- **THEN:** its throwaway project copy has an entry file that starts with a new run marker, so neither arm reads cache written by the first run, the real project's files are unchanged, and each arm has run first once across the pair
 
 #### Scenario AC-20: Old results stay
 - **GIVEN:** the benchmark results of 2026-11-29 in the results folder
@@ -216,3 +222,35 @@ last_updated: 2026-12-16
 - **GIVEN:** a run that answers the gap check and measures a fresh-session head
 - **WHEN:** the report is published
 - **THEN:** the research ledger gains one row for each answer with the key numbers and a link to the report
+
+### Group H: Added coverage
+
+#### Scenario AC-30: Base-only turns are not part of the project context
+- **GIVEN:** a desktop base whose packet-loading turn ended at 60K with a 20K head, followed by two keep-warm pings
+- **WHEN:** the benchmark sets the project context for the fresh-start price
+- **THEN:** the project context is 40K, and neither the base skill's own instructions and replies beyond that turn nor the pings, the warm-up or the stop add to it
+
+#### Scenario AC-31: Fork on another model is excluded
+- **GIVEN:** a day where one fork ran on another model than its base and wrote the whole base again
+- **WHEN:** the report is written
+- **THEN:** that fork is listed as a model switch and is not part of the median, the lowest saving or the base read check
+
+#### Scenario AC-32: Terminal fork after a keep-warm ping
+- **GIVEN:** a terminal day where one fork was opened after the base's last read was a keep-warm ping
+- **WHEN:** the report is written
+- **THEN:** that fork is marked "after a ping" with its base read share, which answers whether a headless ping keeps an interactive fork's read at the bar
+
+#### Scenario AC-33: A compaction in the counterfactual is priced
+- **GIVEN:** a one-long-session counterfactual that reaches 200K in the variant that compacts at 200K
+- **WHEN:** the compaction happens
+- **THEN:** one request reading the whole 200K context and writing a 5K summary as output is added, and the next request writes the head, the project context and a 50K summary again
+
+#### Scenario AC-34: Gap answers are written into the specs they close
+- **GIVEN:** a finished gap check
+- **WHEN:** its report is published
+- **THEN:** feature 01's measurement requirement and the cache-lifetime half of feature 11's open gap question show the answer with a link to the report, and the interactive half of feature 11's question is answered only from the terminal day
+
+#### Scenario AC-35: Scripted session above 100K on Haiku is flagged
+- **GIVEN:** a scripted run on Haiku 5.5 where one session's request passes 100K
+- **WHEN:** the report is written
+- **THEN:** that session is flagged as having entered Haiku's higher price tier above 100K, and the report keeps pricing its tokens at Opus list prices
