@@ -3,7 +3,7 @@ id: feature.terminal-base-route.acceptance_criteria
 type: acceptance_criteria
 feature: terminal-base-route
 status: verified
-last_updated: 2026-12-14
+last_updated: 2026-12-16
 ---
 
 # Terminal Base Route and Keep-Warm — Acceptance Criteria (BDD)
@@ -103,6 +103,7 @@ last_updated: 2026-12-14
 | `AC-85` | `FR-07.2` | Happy Path | On the first status-line call with the fork identifier set, the session ID is stored in the live entry | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
 | `AC-86` | `FR-07.2` | Edge Case | Without the fork-identifier environment variable and without telemetry, the band falls back to base-only before the first message and `unknown` first-request outcome after | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
 | `AC-87` | `FR-07.2` | Edge Case | After a cold first request (zero cache read), the status band shows `cold` with written tokens | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
+| `AC-89` | `FR-01.8` | Edge Case | A fork that died without writing its open record gets one recovered open record from its live entry on the next `open` or `stats`, counted in `stats` | `Passed` (automated, `test/terminal-live-recover.test.ts`, `test/terminal-fork-ux.test.ts`) |
 
 ---
 
@@ -568,3 +569,8 @@ last_updated: 2026-12-14
 - **GIVEN:** a fork whose first request had 0 cache read, 42,000 cache write and 100 uncached input tokens
 - **WHEN:** the terminal status band is drawn after the first message
 - **THEN:** it shows the first-request outcome as `cold` with 42K written tokens and 0 read alongside the fork's own cache expiry and context size
+
+#### Scenario AC-89: Recovered open record for a fork that died without cleanup
+- **GIVEN:** a live fork entry whose `open` process is dead (or its PID reused) and no open record for its fork identifier, one with a first request reported and one that never sent a request, and a live fork that is still running
+- **WHEN:** the next `open` or `stats` sweeps dead live entries, twice
+- **THEN:** each dead fork gets exactly one open record, dated at its launch, marked as recovered, with its base session, its session and first-request usage when known (none otherwise) and no session total, before its live entry is removed; a dead fork that already has a record gets no second one; the running fork keeps its entry; and `stats` counts the recovered forks as closed opens

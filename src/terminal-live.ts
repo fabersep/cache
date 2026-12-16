@@ -4,13 +4,13 @@
  * Each running `faber-cache open` fork maintains a small JSON file under `<home>/terminal-live/<forkId>.json`
  * so `statusline` can display the fork's own cache and first-request outcome and `stats` can count active
  * opens immediately. Entries are removed only after the final `RunRecord` is written; dead or PID-reused
- * entries are ignored by `stats` and swept on later `open` launches.
+ * entries are ignored by `stats` and swept (writing a missing `open` record first) by later `open` and `stats` runs.
  */
 import { execFileSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { Usage } from './records.js';
+import { appendRecord, readRecords, RunRecord, Usage } from './records.js';
 
 export const FORK_ID_ENV = 'FABER_CACHE_FORK_ID';
 
@@ -35,6 +35,11 @@ export interface LiveTerminalFork {
   first: Usage | null;
   firstSource?: 'telemetry' | 'statusline' | null;
   lastRequestAt: string | null;
+  /** Record fields kept so a fork that dies without cleanup can still get its `open` record (FR-01.8). */
+  engineVersion?: string;
+  packetHash?: string;
+  tools?: string;
+  keyParts?: Record<string, unknown>;
 }
 
 export function terminalLiveDir(home: string): string {
@@ -154,14 +159,87 @@ export function listActiveLiveForks(home: string, checkAlive: LiveCheckFn = isLi
   return listLiveForks(home).filter((e) => checkAlive(e.pid, e.pidStart));
 }
 
-/** Remove live entries whose owning process is dead or whose PID was reused (FR-01.8). */
+/** The base's own fields, for entries written before the live entry kept them. */
+function baseFields(home: string, baseSession: string): { engineVersion?: string; packetHash?: string } {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(home, 'terminal-bases.json'), 'utf8')) as { bases?: unknown };
+    const bases = Array.isArray(raw.bases) ? (raw.bases as Array<Record<string, unknown>>) : [];
+    const b = bases.find((x) => x && x.session === baseSession);
+    if (!b) return {};
+    return {
+      engineVersion: typeof b.engineVersion === 'string' ? b.engineVersion : undefined,
+      packetHash: typeof b.packetHash === 'string' ? b.packetHash : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+/** The `open` record a fork would have written on exit, built from its live entry (FR-01.8). */
+export function recoveredOpenRecord(home: string, entry: LiveTerminalFork): RunRecord {
+  const fallback = entry.engineVersion && entry.packetHash ? {} : baseFields(home, entry.baseSession);
+  return {
+    at: entry.launchAt,
+    kind: 'open',
+    project: entry.project,
+    profile: entry.profile,
+    mode: 'terminal-base',
+    engine: entry.engine,
+    engineVersion: entry.engineVersion ?? fallback.engineVersion ?? 'unknown',
+    model: entry.model,
+    tools: entry.tools ?? 'all',
+    key: entry.key,
+    route: 'terminal-base',
+    packetHash: entry.packetHash ?? fallback.packetHash,
+    ...(entry.keyParts ? { keyParts: entry.keyParts } : {}),
+    fromSession: entry.baseSession,
+    session: entry.sessionId,
+    base: 'with-base',
+    first: entry.first,
+    total: null,
+    refPrefix: null,
+    readShare: null,
+    ownTokens: null,
+    cacheMiss: false,
+    outcome: 'ok',
+    forkId: entry.forkId,
+    recovered: true,
+  };
+}
+
+/**
+ * Remove live entries whose owning process is dead or whose PID was reused (FR-01.8). A dead fork that
+ * never wrote its `open` record (its terminal was closed, or the process was killed) gets that record
+ * first, built from the live entry, so stats still count it. The entry is claimed by an atomic rename,
+ * so two sweeps at once write the record only once.
+ */
 export function sweepDeadLiveForks(home: string, checkAlive: LiveCheckFn = isLiveForkAlive): number {
   let removed = 0;
+  let recorded: Set<string> | null = null;
   for (const entry of listLiveForks(home)) {
-    if (!checkAlive(entry.pid, entry.pidStart)) {
-      removeLiveFork(home, entry.forkId);
-      removed += 1;
+    if (checkAlive(entry.pid, entry.pidStart)) continue;
+    const file = liveForkPath(home, entry.forkId);
+    if (!file) continue;
+    const claimed = `${file}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.sweep`;
+    try {
+      fs.renameSync(file, claimed);
+    } catch {
+      continue; // Another sweep or the fork's own exit got it first.
     }
+    try {
+      recorded ??= new Set(readRecords(home).flatMap((r) => (r.forkId ? [r.forkId] : [])));
+      if (!recorded.has(entry.forkId)) {
+        appendRecord(home, recoveredOpenRecord(home, entry));
+        recorded.add(entry.forkId);
+      }
+    } finally {
+      try {
+        fs.unlinkSync(claimed);
+      } catch {
+        // Already removed.
+      }
+    }
+    removed += 1;
   }
   return removed;
 }
