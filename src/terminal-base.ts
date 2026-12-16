@@ -489,7 +489,8 @@ function recordedCounts(
   const built = mine.find((b) => b.build) ?? null;
   const build = built?.build ?? null;
   const warmupWrite = built?.warmup ? built.warmup.input + built.warmup.cacheWrite : null;
-  const firstForkWrite = mine.find((b) => b.firstForkWrite !== null)?.firstForkWrite ?? null;
+  const firstForkWrite =
+    (built?.warmup ? mine.find((b) => b.warmup && b.firstForkWrite !== null) : mine.find((b) => b.firstForkWrite !== null))?.firstForkWrite ?? null;
   const fork = mine.find((b) => b.forkWrite !== null && b.forkRead !== null) ?? null;
   return { build, warmupWrite, firstForkWrite, fork };
 }
@@ -596,7 +597,6 @@ async function warmUpTerminalBase(
       session: run.session,
       first: run.first,
       total: run.total,
-      costUsd: run.costUsd ?? null,
       outcome: run.ok ? 'ok' : 'error',
       ...(run.ok ? {} : { error: run.error ?? 'warm-up failed' }),
     },

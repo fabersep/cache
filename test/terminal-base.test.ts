@@ -120,6 +120,7 @@ test('11 AC-88: a new base gets one warm-up resume with the build flags before a
   assert.equal(rec.length, 1);
   assert.equal(rec[0].fromSession, session);
   assert.equal(rec[0].outcome, 'ok');
+  assert.equal(rec[0].costUsd, undefined, 'resumed warm-up omits costUsd');
   assert.equal(typeof store(e).base(session)?.warmup?.cacheWrite, 'number');
   assert.equal(pings(e).length, 0, 'a warm-up is not a keep-warm ping');
 
@@ -926,7 +927,7 @@ test('11 feature 09: a broken terminal base and a failed watcher appear in the r
   assert.match(rep.text, new RegExp(`build terminal-base key ${r.prepared.key}`));
 });
 
-test('11 stats: the terminal block counts builds and pings only as paid', async () => {
+test('11 stats: the terminal block counts builds, warm-ups and pings only as paid', async () => {
   const e = setup();
   const r = await openTerminal({ project: e.project }, {}, harness(e).deps);
   const t = { ...r.prepared, packetHash: r.base!.packetHash };
@@ -937,7 +938,8 @@ test('11 stats: the terminal block counts builds and pings only as paid', async 
   const { inputEquivalents } = await import('../src/cost.js');
   const rows = computeStats(e.home, { now: T0 + 2 * MIN }).filter((x) => x.mode === 'terminal-base');
   assert.equal(rows.length, 1);
-  const paidKinds = e.records().filter((x) => x.kind === 'build' || x.kind === 'ping');
+  const paidKinds = e.records().filter((x) => x.kind === 'build' || x.kind === 'warmup' || x.kind === 'ping');
+  assert.ok(paidKinds.some((x) => x.kind === 'warmup' && inputEquivalents(x.total) > 0), 'warm-up is counted in paid');
   const all = e.records().filter((x) => x.mode === 'terminal-base');
   const expected = Math.round(paidKinds.reduce((n, x) => n + inputEquivalents(x.total), 0));
   assert.equal(rows[0].paidEquivalents, expected);
