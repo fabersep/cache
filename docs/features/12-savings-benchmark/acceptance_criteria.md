@@ -1,0 +1,218 @@
+---
+id: feature.savings-benchmark.acceptance_criteria
+type: acceptance_criteria
+feature: savings-benchmark
+status: draft
+last_updated: 2026-12-16
+---
+
+# Savings Benchmark (Claude Code, terminal and desktop) — Acceptance Criteria (BDD)
+
+> **Purpose:** Defines the testable behavioral contract for the Savings Benchmark using atomic **GIVEN / WHEN / THEN** scenarios. Discussions and approvals of these scenarios are recorded in the PRD's **Review & Approval Record** ([prd.md](prd.md)), not here.
+
+---
+
+## 1. Scenario Coverage & Traceability Matrix
+
+| Scenario ID | Requirement | Group | Summary | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `AC-01` | `FR-01` | Happy Path | Fresh start prices the head as read and the rest as written | `Pending` |
+| `AC-02` | `FR-01` | Happy Path | Both fresh-start figures are labelled; the README uses the conservative one | `Pending` |
+| `AC-03` | `FR-01` | Happy Path | Every figure in tokens and dollars, with the price source named | `Pending` |
+| `AC-04` | `FR-02` | Happy Path | Per-fork start figures for terminal forks | `Pending` |
+| `AC-05` | `FR-02` | Happy Path | Per-fork start figures for desktop forks | `Pending` |
+| `AC-06` | `FR-02` | Happy Path | Median, lowest saving and the fork at which the base paid for itself | `Pending` |
+| `AC-07` | `FR-02` | Edge Case | First request taken from the session file when the record lacks it | `Pending` |
+| `AC-08` | `FR-02` | Edge Case | Fork with no first request anywhere is listed and left out of medians | `Pending` |
+| `AC-09` | `FR-03` | Happy Path | Day total counts each session's own requests once | `Pending` |
+| `AC-10` | `FR-03` | Happy Path | Two one-long-session counterfactuals and the saving against each | `Pending` |
+| `AC-11` | `FR-03` | Edge Case | Idle gap over an hour makes the counterfactual rewrite its context | `Pending` |
+| `AC-12` | `FR-03` | Happy Path | Forks past 200K are listed with the hand-off estimate at 150K | `Pending` |
+| `AC-13` | `FR-03` | Happy Path | Counterfactual figures are labelled as a model | `Pending` |
+| `AC-14` | `FR-04` | Happy Path | Gap series without keep-warm: each fork's read share, misses marked | `Pending` |
+| `AC-15` | `FR-04` | Happy Path | Gap series with keep-warm: 65-minute fork's read and the pings between | `Pending` |
+| `AC-16` | `FR-04` | Edge Case | Engine update during a run is marked and excluded | `Pending` |
+| `AC-17` | `FR-05` | Happy Path | Plain arm is a fresh session that loads the project itself | `Pending` |
+| `AC-18` | `FR-05` | Happy Path | Headless check reports per-task and total cost, read share, wall time and break-even | `Pending` |
+| `AC-19` | `FR-05` | Edge Case | Run marker and arm order keep earlier cache from helping either arm | `Pending` |
+| `AC-20` | `FR-05` | Happy Path | Old benchmark results stay, marked as superseded | `Pending` |
+| `AC-21` | `FR-06` | Happy Path | Measured fresh session sets the head size | `Pending` |
+| `AC-22` | `FR-06` | Edge Case | Measured fresh session differs from the assumed head | `Pending` |
+| `AC-23` | `FR-07` | Happy Path | Result file holds versions, model, token counts and prices | `Pending` |
+| `AC-24` | `FR-07` | Validation | Result files and report hold no private data | `Pending` |
+| `AC-25` | `FR-07` | Happy Path | Report states each success criterion as met or not met | `Pending` |
+| `AC-26` | `FR-07` | Happy Path | Met targets lead to a redrawn README table and chart | `Pending` |
+| `AC-27` | `FR-07` | Edge Case | Unmet target is published with the measured number | `Pending` |
+| `AC-28` | `FR-07` | Edge Case | Incomplete day is reported but does not redraw the README | `Pending` |
+| `AC-29` | `FR-07` | Happy Path | Research ledger gets one row per answer | `Pending` |
+
+---
+
+## 2. BDD Authoring Rules
+
+1. **Behavior Over Implementation:** Describe observable outcomes of the benchmark and its report, not script internals.
+2. **Atomic Scenarios:** Each scenario verifies one concrete outcome.
+3. **Observable Assertions:** Every assertion names a figure, a label or a file the maintainer can check.
+
+---
+
+## 3. Detailed BDD Scenarios
+
+### Group A: The fresh-start comparison
+
+#### Scenario AC-01: Fresh start prices the head as read and the rest as written
+- **GIVEN:** a fork whose first request carried a 70K prefix, and a measured fresh session on the same surface whose head is 20K
+- **WHEN:** the benchmark prices the same start as a fresh session
+- **THEN:** the fresh start is 20K read at the cache read price plus 50K written at the one-hour cache write price plus the fork's own new part, and the saving is computed against that
+
+#### Scenario AC-02: Both fresh-start figures are labelled
+- **GIVEN:** the same fork
+- **WHEN:** the report is written
+- **THEN:** it shows the conservative figure (head read) and the whole-prefix-written figure side by side, each labelled, and the README table uses the conservative one
+
+#### Scenario AC-03: Every figure in tokens and dollars
+- **GIVEN:** a run on Claude Opus 5.5
+- **WHEN:** the report is written
+- **THEN:** every start, base and day figure shows its token counts and its dollar amount, and the report names the list prices used
+
+### Group B: Start benchmark
+
+#### Scenario AC-04: Per-fork start figures for terminal forks
+- **GIVEN:** a day with 5 terminal forks opened with the current release on one project
+- **WHEN:** the benchmark runs on that day
+- **THEN:** the report lists each of the 5 forks with its first-request prefix size, share read from cache, write, cost, fresh-start cost and saving
+
+#### Scenario AC-05: Per-fork start figures for desktop forks
+- **GIVEN:** a day with one desktop base and 5 forks of it
+- **WHEN:** the benchmark runs on that day
+- **THEN:** the report lists each of the 5 forks with the same figures as the terminal forks
+
+#### Scenario AC-06: Median, lowest saving and pay-back fork
+- **GIVEN:** a surface with forks whose savings are 93%, 92%, 94%, 90% and 93%, and base costs (build, warm-up, pings, stop) equal to the savings of the first two forks
+- **WHEN:** the report is written
+- **THEN:** it shows a median of 93%, a lowest of 90%, the base's own costs by kind, and that the base paid for itself at the second fork
+
+#### Scenario AC-07: First request from the session file
+- **GIVEN:** a terminal fork whose record was recovered after its terminal was closed and holds no first request
+- **WHEN:** the benchmark reads that fork
+- **THEN:** it takes the first request from the fork's own session file, counting only that session's requests, and marks the source
+
+#### Scenario AC-08: Fork with no first request
+- **GIVEN:** a fork that was launched but never sent a request
+- **WHEN:** the report is written
+- **THEN:** the fork is listed as "no first request" and is not part of the median or the lowest saving
+
+### Group C: Day benchmark
+
+#### Scenario AC-09: Day total counts each session's own requests once
+- **GIVEN:** a day with one base and forks whose session files also hold the base's copied history
+- **WHEN:** the day total is computed
+- **THEN:** every request is counted once, in the session that sent it, and the copied history of each fork is not counted again
+
+#### Scenario AC-10: Two one-long-session counterfactuals
+- **GIVEN:** the requests of a measured day
+- **WHEN:** the day benchmark runs
+- **THEN:** the report shows the day's total with base and forks, the total as one session that grows to 500K then compacts, the total as one session that compacts at 200K, and the saving against each
+
+#### Scenario AC-11: Idle gap in the counterfactual
+- **GIVEN:** a measured day with a 90-minute gap between two forks
+- **WHEN:** the one-long-session counterfactual reaches that gap
+- **THEN:** its next request writes the whole context of that session again at the one-hour write price
+
+#### Scenario AC-12: Forks past 200K and the hand-off estimate
+- **GIVEN:** a day where two forks went past 200K of context
+- **WHEN:** the report is written
+- **THEN:** it lists both forks with their peak context, what they cost above 150K, and the estimated cost had each been handed off at 150K with a 5K summary and a new fork
+
+#### Scenario AC-13: Counterfactuals labelled as a model
+- **GIVEN:** any day report
+- **WHEN:** a reader looks at the one-long-session figures
+- **THEN:** they are labelled as a model built from the day's measured request sizes, not as a separate run
+
+### Group D: Gap check
+
+#### Scenario AC-14: Gap series without keep-warm
+- **GIVEN:** a terminal base on the cheapest model with keep-warm off
+- **WHEN:** forks start 10, 55 and 65 minutes after the base's last read
+- **THEN:** the report shows for each fork the share of the base read and its write, and marks every fork that wrote the base again as a miss
+
+#### Scenario AC-15: Gap series with keep-warm
+- **GIVEN:** a terminal base on the cheapest model with keep-warm on
+- **WHEN:** a fork starts 65 minutes after the last fork's first request
+- **THEN:** the report shows whether the fork read the base, the pings sent in between and their writes
+
+#### Scenario AC-16: Engine update during a run
+- **GIVEN:** a run during which the Claude Code version changes
+- **WHEN:** the first request after the change writes the base again
+- **THEN:** that request is marked "engine update", reported with both versions and left out of the medians and the gap verdict
+
+### Group E: Headless task check
+
+#### Scenario AC-17: Plain arm loads the project itself
+- **GIVEN:** a project with an entry file the engine loads at start
+- **WHEN:** the plain arm runs a task
+- **THEN:** it starts a fresh headless session in the project folder with the same model and tools as the cache arm, and the project context reaches the model only through the engine's own loading and the task's tool calls
+
+#### Scenario AC-18: Headless check figures
+- **GIVEN:** runs of 1, 3 and 10 tasks in both arms
+- **WHEN:** the report is written
+- **THEN:** it shows per task and in total each arm's cost, cache read share and wall time, and the smallest number of tasks at which the cache arm is cheaper
+
+#### Scenario AC-19: Earlier cache helps neither arm
+- **GIVEN:** two runs of the headless check on the same day
+- **WHEN:** the second run starts
+- **THEN:** its context carries a new run marker, so neither arm reads cache written by the first run, and each arm has run first once across the pair
+
+#### Scenario AC-20: Old results stay
+- **GIVEN:** the benchmark results of 2026-11-29 in the results folder
+- **WHEN:** the new headless check is published
+- **THEN:** the old files stay with their date and the benchmark page marks them as superseded with the reason
+
+### Group F: Fresh-session reference
+
+#### Scenario AC-21: Measured fresh session sets the head
+- **GIVEN:** a new Claude Code version on the developer's machine
+- **WHEN:** the fresh-session reference runs on a surface
+- **THEN:** the report holds that session's first-request read and write, and the head size used by the fresh-start comparison equals the measured read
+
+#### Scenario AC-22: Measured fresh session differs from the assumed head
+- **GIVEN:** a measured fresh session that read 14K where the previous reference was 20K
+- **WHEN:** the report is written
+- **THEN:** it shows both values and computes every fresh start of that run with 14K
+
+### Group G: Report and publishing
+
+#### Scenario AC-23: Result file contents
+- **GIVEN:** a finished run
+- **WHEN:** its result file is written
+- **THEN:** the file holds the date, surface, Claude Code version, FaberSEP Cache version, model, token counts per request kind and the prices used
+
+#### Scenario AC-24: No private data
+- **GIVEN:** a run on a real project
+- **WHEN:** the result file and the report are written
+- **THEN:** they contain no message text, file contents, project names, folder paths, session IDs, account names or e-mail addresses; sessions appear as neutral labels such as "fork 3"
+
+#### Scenario AC-25: Success criteria stated
+- **GIVEN:** a complete run
+- **WHEN:** the benchmark page is written
+- **THEN:** it lists each success criterion with its target, the measured value and "met" or "not met"
+
+#### Scenario AC-26: Met targets redraw the README
+- **GIVEN:** a complete run that meets every P0 target
+- **WHEN:** the report is published
+- **THEN:** the README's measured-savings table and chart show the new measured numbers, and the savings page marks which of its rows are measured and which come from the cost model
+
+#### Scenario AC-27: Unmet target published
+- **GIVEN:** a run where the terminal median start saving is 76% against an 80% target
+- **WHEN:** the report is published
+- **THEN:** the benchmark page shows 76%, "not met" and the known cause, and the README does not claim the target
+
+#### Scenario AC-28: Incomplete day
+- **GIVEN:** a working day with 3 desktop forks
+- **WHEN:** the report is written
+- **THEN:** it is marked incomplete, its figures are shown, and the README is not redrawn from it
+
+#### Scenario AC-29: Research ledger rows
+- **GIVEN:** a run that answers the gap check and measures a fresh-session head
+- **WHEN:** the report is published
+- **THEN:** the research ledger gains one row for each answer with the key numbers and a link to the report
