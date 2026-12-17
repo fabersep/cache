@@ -3,7 +3,7 @@ id: feature.claude-desktop-base.acceptance_criteria
 type: acceptance_criteria
 feature: claude-desktop-base
 status: in_review
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 ---
 
 # Claude Desktop Base Plugin — Acceptance Criteria (BDD)
@@ -394,12 +394,12 @@ last_updated: 2026-12-15
 ### Group G: Context-size warning (`v0.6`)
 
 #### Scenario AC-57: The band warns when a fork's context reaches the hand-off threshold
-- **GIVEN:** the plugin's status band is on in a fork of a base, with the default threshold
+- **GIVEN:** the plugin's status band is on in a fork of a base whose recorded hand-off point is 150K (feature 08 `FR-05.7`)
 - **WHEN:** the last request reports 140,000 read, 9,000 written and 1,500 input
-- **THEN:** the band shows the context as about 151K and the warning to run `/faber-handoff` and fork the base for the same task, or fork the base for a new task
+- **THEN:** the band shows the context as about 151K, the point, and the warning to run `/faber-handoff` and fork the base for the same task, or fork the base for a new task
 
 #### Scenario AC-58: No warning below the threshold, without usage, or in the base
-- **GIVEN:** the plugin's status band is on with the default threshold
+- **GIVEN:** the plugin's status band is on, with a recorded hand-off point of 150K for each session
 - **WHEN:** a fork's last request reports 120,000 tokens in total, or a fork reports no usage, or a base with a packet reports a last request of 160,000
 - **THEN:** the band shows no hand-off warning in any of the three
 

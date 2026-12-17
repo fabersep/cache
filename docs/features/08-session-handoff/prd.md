@@ -2,13 +2,13 @@
 id: feature.session-handoff.prd
 type: prd
 feature: session-handoff
-status: approved
-last_updated: 2026-12-12
+status: in_review
+last_updated: 2026-12-17
 ---
 
 # Session Hand-off — Product Requirements Document (PRD)
 
-> **Purpose:** how a developer moves one long task to a fresh session that starts from the cached project context, in the terminal (`faber-cache open`, [feature 05](../05-claude-usage/prd.md)) and in the desktop app (a fork of the morning base, [feature 06](../06-claude-desktop-base/prd.md)): a warning when a session reaches about 150K tokens of context, a `faber-handoff` skill that writes a short summary of the task, and a `faber-continue` skill that reads it in the new session. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [session-length research](../../research/2026-12-12-session-length.md).
+> **Purpose:** how a developer moves one long task to a fresh session that starts from the cached project context, in the terminal (`faber-cache open`, [feature 05](../05-claude-usage/prd.md)) and in the desktop app (a fork of the morning base, [feature 06](../06-claude-desktop-base/prd.md)): a warning when a session reaches its hand-off point (about 150K tokens of context for a 50K base, computed for each session), a `faber-handoff` skill that writes a short summary of the task, and a `faber-continue` skill that reads it in the new session. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [session-length research](../../research/2026-12-12-session-length.md).
 
 ---
 
@@ -21,6 +21,7 @@ last_updated: 2026-12-12
 | **Context-size warning, desktop**: the status band (feature 06 `FR-05.6`) | `v0.6` | `P1` | Developer in the desktop app | `Draft` |
 | **Context-size warning, terminal**: a status line for `faber-cache open` sessions | `v0.6` | `P2` | Developer in the terminal | `Draft`; research gate `R-01` |
 | **Docs**: when to move on, and why `/compact` is or is not enough on each surface | `v0.6` | `P1` | Developer | `Draft` |
+| **Hand-off point per session**: the warning point computed from the cost model for each session (start size, growth per request, model prices) in place of a fixed 150K | `v0.11` | `P1` | Developer on both surfaces | `Draft` |
 
 ---
 
@@ -31,7 +32,7 @@ Every request reads the whole session from cache, so a long session gets dearer 
 
 ### 2.2 Expected Outcome
 - A new, unrelated task always starts in a new session from the cached context (a fork of the base in the app, `/clear` or a new `faber-cache open` in the terminal).
-- When one task's session reaches about 150K, the developer sees a warning that moving on is cheaper from there. If they choose to move on, they run `faber-handoff`, start the new session, run `faber-continue`, and go on with each request reading the cached context plus a 2K to 3K summary. Keeping the session, or keeping it warm over a break (feature 06 `FR-06`), stays their choice (`OQ-01`).
+- When one task's session reaches its hand-off point (`FR-05.5`: about 100K above the session's start, so about 150K for a 50K base and about 200K for a 100K start; below 100K on Haiku 5.5), the developer sees a warning that moving on is cheaper from there. If they choose to move on, they run `faber-handoff`, start the new session, run `faber-continue`, and go on with each request reading the cached context plus a 2K to 3K summary. Keeping the session, or keeping it warm over a break (feature 06 `FR-06`), stays their choice (`OQ-01`).
 - The developer always knows where the summary is and when it goes away: `faber-continue` removes it once read, and an unused one is removed after 7 days.
 - The summary never copies the cached project files (master PRD, architecture, `CLAUDE.md`, `AGENTS.md`, the memory index).
 
@@ -43,7 +44,7 @@ Every request reads the whole session from cache, so a long session gets dearer 
 | New session for the same task | `/clear` in the same session, or a new `faber-cache open` | The app's Fork action on the **base** (not on the long fork) |
 | Cost of moving on | The summary only | The summary plus the fork's own notes (about 2.5K written) |
 | `/compact` | Keeps the project context: compaction keeps the system prompt, which Claude Code renders again from the same launch flags and the same packet file (reasoning from the snapshot documentation; `R-02`). A guided `/compact` is an acceptable alternative; `faber-handoff` gives a summary file and the leave-out rules | Loses it: the packet files are part of the summarized history, and the compacted session no longer starts from the warm base. Use `faber-handoff` |
-| Warning at 150K | Status line (`R-01`) | Status band (feature 06 `FR-05.6`) |
+| Warning at the hand-off point | Status line (`R-01`) | Status band (feature 06 `FR-05.6`) |
 
 ---
 
@@ -82,13 +83,23 @@ Every request reads the whole session from cache, so a long session gets dearer 
 1. Both skills ship in the FaberSEP Cache Claude plugin (feature 06 `FR-01`), which Claude Code loads in the terminal as well as in the desktop app; the plugin's description and README say it serves both. The command is `faber-cache handoff` (not desktop-only).
 
 ### FR-05: Context-size warning
-1. The warning threshold is 150,000 tokens by default, set by `handoffWarnAt` in the plugin's settings file (`~/.faber/cache/desktop-plugin.json`), read by both surfaces.
+1. The warning threshold is the session's hand-off point, computed for each session (`FR-05.5` to `FR-05.8`). When the developer sets `handoffWarnAt` in the plugin's settings file (`~/.faber/cache/desktop-plugin.json`), that fixed number replaces the computed point on both surfaces, the Haiku cap (`FR-05.6`) included. (Until `v0.11` the threshold was a fixed 150,000.)
 2. A session's context is its last request's cache read, cache write and input together, as a documented output reports it.
 3. **Desktop app:** the status band shows it (feature 06 `FR-05.6`).
 4. **Terminal:** `faber-cache statusline` prints one line for Claude Code's `statusLine` setting: the context size, and at or above the threshold the warning "same task: /faber-handoff, then /clear and /faber-continue; new task: /clear". `faber-cache open` sets it for its own session only, through the per-run settings it already passes (feature 05 `FR-02.2`), and only when the developer has no status line of their own; otherwise it sets nothing and the docs show how to call `faber-cache statusline` from the developer's own status line script. Below the threshold, or when the status line input reports no usage, it prints the context size alone or nothing. Built only if `R-01` confirms a documented status line field for the current context.
+5. **Hand-off point (`v0.11`):** `C* = B + sqrt(2 · R · d / r)`, the best point of the cost model ([research](../../research/2026-12-12-session-length.md) §1) with no idle breaks (`p` = 0), rounded to the nearest 5K:
+   - `B`, the session's start: the context of its first own request (desktop: the `FR-05.4` first request of the fork or no-packet base; terminal: the first context the status line sees for the session).
+   - `d`, growth per request: `(C - B) / (n - 1)`, where `C` is the current context and `n` the session's own requests, once `n` is at least 4; 10K before that.
+   - `r`, the cache-read ratio of the session's model family in `data/list-prices.json` (0.05 for Opus 5.5 and Sonnet 5.5); 0.1 for a model not in the table.
+   - `R`, the cost of moving on in input-token units: a 4K summary written as output and to the 1-hour cache, `(output + write1h) · 4K`, plus in the desktop app the new fork's own notes, `write1h · 2.5K`. On Opus 5.5 prices: 33K units in the app, 28K in the terminal.
+   - The growth part `C* - B` is kept between 60K and 200K, so a tiny or huge `d` cannot put the warning at once or never.
+   - Worked examples (desktop, `d` = 10K): Opus 5.5 with `B` = 50K gives 165K, with `B` = 100K gives 215K; a model at read 0.1 with `B` = 50K gives 130K. Terminal, Opus 5.5, `B` = 50K: 155K.
+6. **Price step (Haiku 5.5):** a model family whose list price rises above a prompt size (`priceStepAbove` in `data/list-prices.json`; Haiku 5.5: 100,000 tokens, five times the price) caps the point at 95% of that size (95K on Haiku 5.5), whatever `FR-05.5` gives. When the cap applies, the warning says so ("Haiku price rises above 100K"). A session whose start is already at or above the cap shows the warning from its first request. The table gains a Haiku 5.5 family (its ratios and dollar price, list prices checked 2026-12-12), which `stats` also uses (feature 07 `FR-05`). Assumed: the step counts the whole prompt, cache reads included (research note §2).
+7. **Where the inputs live:** desktop, the `Stop` hook works the point out from what `FR-05.4` already records for the session (first request, last request size, request count, first model) and stores it with the session's usage as the point and its inputs; the band reads it and, before the first `Stop`, uses the 150K fallback. Terminal, `faber-cache statusline` keeps one small file per session under `statusline/<session id>.json` in the cache home (first context, last context, number of distinct contexts seen, model, time); files untouched for 7 days are removed by the same clean-up as hand-off files (`FR-01.4`). Neither keeps message content.
+8. **What the developer sees:** below the point, the context and the point (`context ~120K of ~165K`); at or above it, the context, the point and the warning (`context ~170K, hand-off point ~165K: same task: ...`). The desktop band (feature 06 `FR-05.6`) also says how the point was worked out: "start 50K, +10K a request, Opus 5.5", or "set in settings" when `handoffWarnAt` is set, or the Haiku cap. Before `d` is measured (`n` below 4) the point is marked as an estimate (`~` and "estimate").
 
 ### FR-06: Docs
-1. The README says when to move on (new task: always; same task: about 150K, no later than 200K), what the summary holds and leaves out, and for each surface what `/compact` does (§2.3), with the cost model linked.
+1. The README says when to move on (new task: always; same task: at the hand-off point the warning computes for the session, about 100K above its start, below 100K on Haiku 5.5), what the summary holds and leaves out, and for each surface what `/compact` does (§2.3), with the cost model linked.
 
 ---
 
@@ -96,7 +107,7 @@ Every request reads the whole session from cache, so a long session gets dearer 
 
 ```mermaid
 flowchart TD
-    A["Working on one task"] --> B{"Warning: about 150K?"}
+    A["Working on one task"] --> B{"Warning: hand-off point reached?"}
     B -->|"No"| A
     B -->|"Yes, new task"| N["Desktop: fork the base. Terminal: /clear"]
     B -->|"Yes, same task"| C["/faber-handoff: summary file, cached files left out"]
@@ -120,6 +131,11 @@ flowchart TD
 | **Terminal: the developer has their own status line** | `open` does not replace it; no warning unless the developer calls `faber-cache statusline` from it (`FR-05.4`) |
 | **Terminal: packet file changed during the session** | After `/clear` or `/compact` the new prompt holds the new packet and is written once; the hand-off still applies |
 | **Status line or band reports no usage** | No warning (`FR-05.4`, feature 06 `FR-05.6`) |
+| **Fewer than 4 requests in the session** | The point uses 10K growth per request and is marked as an estimate (`FR-05.5`, `FR-05.8`) |
+| **Model not in the price table** | Read ratio 0.1 and no price step (`FR-05.5`) |
+| **Session starts at or above the Haiku cap** | The warning shows from the first request and names the price step (`FR-05.6`) |
+| **`handoffWarnAt` set** | The fixed number wins on both surfaces, the Haiku cap included (`FR-05.1`) |
+| **Terminal session file cannot be written** | The status line uses the current context as the start for that call and the 10K fallback; the line still prints (`FR-05.7`) |
 | **Two tasks of one project hand off on the same day** | Each writes its own file; `faber-continue` takes the newest, `--id` picks another |
 | **Hand-off files older than 7 days** | Removed by the next `handoff`, `desktop-base` or `open` call (`FR-01.4`) |
 | **A hand-off is continued** | `faber-continue` removes it after reading it (`FR-03.4`); a hand-off never continued stays until the 7-day clean-up |

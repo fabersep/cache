@@ -2,8 +2,8 @@
 id: feature.session-handoff.acceptance_criteria
 type: acceptance_criteria
 feature: session-handoff
-status: approved
-last_updated: 2026-12-12
+status: in_review
+last_updated: 2026-12-17
 ---
 
 # Session Hand-off — Acceptance Criteria (BDD)
@@ -37,6 +37,13 @@ last_updated: 2026-12-12
 | `AC-19` | `FR-02` | Happy Path | The hand-off reply says where the summary is and when it is removed | `Draft` |
 | `AC-20` | `FR-03` | Happy Path | Continue removes the hand-off after reading it | `Draft` |
 | `AC-21` | `FR-03` | Error Handling | Continue keeps the hand-off when it cannot read it | `Draft` |
+| `AC-22` | `FR-05` | Happy Path | The hand-off point grows with the session's start | `Draft` |
+| `AC-23` | `FR-05` | Happy Path | The hand-off point follows the measured growth per request | `Draft` |
+| `AC-24` | `FR-05` | Edge Case | Before four requests the point is an estimate at 10K growth | `Draft` |
+| `AC-25` | `FR-05` | Edge Case | Haiku 5.5 is capped below its price step | `Draft` |
+| `AC-26` | `FR-05` | Edge Case | A developer's `handoffWarnAt` replaces the computed point | `Draft` |
+| `AC-27` | `FR-05` | Happy Path | The terminal status line keeps the session's start between calls | `Draft` |
+| `AC-28` | `FR-05` | Edge Case | Old terminal session files are cleaned up | `Draft` |
 
 ---
 
@@ -85,12 +92,12 @@ last_updated: 2026-12-12
 ### Group B: Terminal warning
 
 #### Scenario AC-07: The terminal status line warns at the threshold
-- **GIVEN:** the default threshold, and status line input whose current usage is 140,000 read, 9,000 written and 1,500 input
+- **GIVEN:** `handoffWarnAt` set to 150000, and status line input whose current usage is 140,000 read, 9,000 written and 1,500 input
 - **WHEN:** `faber-cache statusline` runs with that input
 - **THEN:** it prints the context as about 151K and the warning to run `/faber-handoff`, then `/clear` and `/faber-continue` for the same task, or `/clear` for a new task
 
 #### Scenario AC-08: The terminal status line below the threshold or without usage shows no warning
-- **GIVEN:** the default threshold
+- **GIVEN:** `handoffWarnAt` set to 150000
 - **WHEN:** `faber-cache statusline` runs with a current usage of 120,000 in total, or with input that reports no usage
 - **THEN:** it prints no warning in either case
 
@@ -134,7 +141,7 @@ last_updated: 2026-12-12
 #### Scenario AC-16: The README says when to move on and what the summary holds and leaves out
 - **GIVEN:** the released README
 - **WHEN:** a reader looks for moving to a new session
-- **THEN:** it says a new task always moves on, the same task at about 150K and no later than 200K, lists what the summary holds and leaves out, and says for each surface what `/compact` does, marked as not yet measured until research gates `R-02` and `R-03` answer
+- **THEN:** it says a new task always moves on, the same task at the hand-off point the warning computes for the session (about 100K above its start, below 100K on Haiku 5.5), lists what the summary holds and leaves out, and says for each surface what `/compact` does, marked as not yet measured until research gates `R-02` and `R-03` answer
 
 #### Scenario AC-17: A long session kept warm with no packet can hand off to a fork of the morning base
 - **GIVEN:** a desktop session kept warm with no packet and a morning base of the same project on the same model
@@ -160,3 +167,40 @@ last_updated: 2026-12-12
 - **GIVEN:** a hand-off file the session cannot read (for example its permission is removed)
 - **WHEN:** the developer runs `/faber-continue`
 - **THEN:** the skill reports the read error and the file is still there
+
+### Group D: Hand-off point per session (`v0.11`)
+
+#### Scenario AC-22: The hand-off point grows with the session's start
+- **GIVEN:** no `handoffWarnAt` set, two desktop forks on Opus 5.5 with 11 own requests each growing 10K a request, one whose first request was 50K and one whose first request was 100K
+- **WHEN:** the `Stop` hook records each fork
+- **THEN:** the first fork's hand-off point is 165K and the second's is 215K, and the band shows each as `of ~165K` and `of ~215K` below the point
+
+#### Scenario AC-23: The hand-off point follows the measured growth per request
+- **GIVEN:** no `handoffWarnAt` set, a desktop fork on Opus 5.5 whose first request was 50K, now at 450K after 11 own requests (40K a request)
+- **WHEN:** the `Stop` hook records it
+- **THEN:** the hand-off point is 250K (the 200K growth limit), and the band shows the hand-off warning with the point
+
+#### Scenario AC-24: Before four requests the point is an estimate at 10K growth
+- **GIVEN:** no `handoffWarnAt` set, a desktop fork on Opus 5.5 whose first request was 50K, with 2 own requests
+- **WHEN:** the band draws
+- **THEN:** the point is 165K and is marked as an estimate
+
+#### Scenario AC-25: Haiku 5.5 is capped below its price step
+- **GIVEN:** no `handoffWarnAt` set, a terminal session on Haiku 5.5 whose first context was 50K, and another whose first context was 98K
+- **WHEN:** `faber-cache statusline` runs for each with a current context of 96K
+- **THEN:** both print the hand-off warning with a point of 95K and the words "Haiku price rises above 100K"; the second showed the warning from its first call
+
+#### Scenario AC-26: A developer's `handoffWarnAt` replaces the computed point
+- **GIVEN:** `handoffWarnAt` is 120000, a desktop fork on Opus 5.5 whose first request was 100K, and a terminal session on Haiku 5.5
+- **WHEN:** each session reaches a context of 121K
+- **THEN:** both show the hand-off warning with a point of 120K, and the band's details say "set in settings"
+
+#### Scenario AC-27: The terminal status line keeps the session's start between calls
+- **GIVEN:** no `handoffWarnAt` set, a terminal session on Opus 5.5 whose first status line call reported a 50K context
+- **WHEN:** later calls report 60K, 70K, 80K and 90K for the same session ID
+- **THEN:** the last call prints `context ~90K of ~155K`, and the session's file under `statusline/` holds the 50K start and no message text
+
+#### Scenario AC-28: Old terminal session files are cleaned up
+- **GIVEN:** a `statusline/` session file untouched for 8 days and one written today
+- **WHEN:** `faber-cache handoff --latest --project .` runs
+- **THEN:** the 8-day-old file is gone and today's file stays
