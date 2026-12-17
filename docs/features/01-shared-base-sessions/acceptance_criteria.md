@@ -2,8 +2,8 @@
 id: feature.shared-base-sessions.acceptance_criteria
 type: acceptance_criteria
 feature: shared-base-sessions
-status: verified
-last_updated: 2026-11-29
+status: in_review
+last_updated: 2026-12-17
 ---
 
 # Shared Base Sessions — Acceptance Criteria (BDD)
@@ -138,7 +138,7 @@ last_updated: 2026-11-29
 
 #### Scenario AC-09: Headless run uses fixed-prompt mode
 - **GIVEN:** no base for a project and no mode given by the caller
-- **WHEN:** `faber-cache run --project . --uses 3 "task"` runs
+- **WHEN:** `faber-cache run --project . --route fork --uses 3 "task"` runs
 - **THEN:** the build record names the fixed-prompt mode and the registry entry holds no warm session ID
 
 #### Scenario AC-10: A task reads the stable part from cache
@@ -352,7 +352,7 @@ last_updated: 2026-11-29
 
 #### Scenario AC-48: Second call builds the base
 - **GIVEN:** no base for a project, in a mode whose break-even count is 2
-- **WHEN:** `faber-cache run --project . "task A"` and then `faber-cache run --project . "task B"` run within the lifetime, neither with `--uses`
+- **WHEN:** `faber-cache run --project . --mode default "task A"` and then `faber-cache run --project . --mode default "task B"` run within the lifetime, neither with `--uses`
 - **THEN:** the first record shows a run with no base, and the second shows a build followed by a fork
 
 #### Scenario AC-49: Launching `open`
@@ -402,7 +402,7 @@ last_updated: 2026-11-29
 
 #### Scenario AC-58: First call builds when a base costs no more than a run
 - **GIVEN:** no base for a project, in the fixed-prompt mode whose break-even count is 1
-- **WHEN:** `faber-cache run --project . "task A"` runs without `--uses`
+- **WHEN:** `faber-cache run --project . --route fork "task A"` runs without `--uses`
 - **THEN:** its records show a build followed by a fork, and the registry holds the base
 
 #### Scenario AC-59: Global model

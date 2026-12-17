@@ -2,8 +2,8 @@
 id: feature.shared-base-sessions.prd
 type: prd
 feature: shared-base-sessions
-status: verified
-last_updated: 2026-11-29
+status: in_review
+last_updated: 2026-12-17
 ---
 
 # Shared Base Sessions — Product Requirements Document (PRD)
@@ -70,7 +70,7 @@ Any caller asks for "a task on project P with engine E and tool profile T" and g
 1. Building a base sends the packet once and stores the session's ID.
 2. Each mode has a "needs warm-up" flag set from its measurement (`FR-11`). When set, the build is followed by one **warm-up fork** with a fixed short message, and tasks fork the warm-up, not the base. Measured 2026-11-28: default-prompt mode needs it (gap about 12K tokens); fixed-prompt mode passes the bar without it (gap about 650 tokens).
 3. A build records the base's and the warm-up's cache write and read, so the real cost of a base is known.
-4. Headless `run` uses the fixed-prompt mode unless the caller asks for the default-prompt mode; `open` uses the default-prompt mode.
+4. Headless `run` uses the fixed-prompt mode unless the caller asks for the default-prompt mode; `open` uses the default-prompt mode. Changed by feature 05 `FR-11` (2026-12-17): a `run` that names neither route nor mode uses the fork route in default-prompt mode; `--route fork` without a mode keeps the fixed-prompt mode.
 
 ### FR-03: Registry and locks
 1. A host-local registry holds per key: base session ID, warm session ID (when the mode needs one), created time, last read time, number of uses, the warm session's first-request prefix size, and the settings it was made with.
@@ -213,3 +213,13 @@ flowchart TD
 | **OQ-08** | With no expected uses given, build on the second call within the lifetime, for modes whose break-even count is above 1 (`FR-04.4`) | Cost | `Decided` (2026-11-29) |
 | **OQ-09** | Interactive `open` prints the packet (the base's first message) when it resumes the session. Move the packet into the system prompt for default-prompt mode (`--append-system-prompt-file`, repeated on every fork) so nothing is drawn. Measured: cached the same, first fork 95% read, later forks 100% (research §1e). Needs `FR-02`, `FR-06` and `FR-11` changes and a re-measure | `FR-02`, `FR-06` | `Proposed`, awaiting approval |
 | **DEP-01** | Existing in-house fork scripts keep running until this package replaces them; their callers (runners, discussion skills, tests) are specified in their own repositories | Adoption | `Dependency` |
+
+---
+
+## 8. Review & Approval Record
+
+> One row per event, appended at the end, never rewritten. **Kind:** `discussion`, `waiver` or `approval`. **Scope:** the requirement and scenario IDs covered, an ID-less item by section and first words, or `whole spec`. **Outcome** of a discussion: `done`, `cap`, `budget`, `stalemate`, `stopped` or `error` (only `done` qualifies); a waiver holds the owner's reason, an approval the approver. **Ledger:** a publishable reference, or `private`. Rules: `rules/documentation-rules.md` §6. Earlier approvals are in the note at the top of this file.
+
+| Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-17 | discussion | FR-02.4 note (feature 05 `FR-11`), AC-09, AC-48, AC-58 | claude-opus-5-5 | gpt-6.3-astra (high) | done | private |

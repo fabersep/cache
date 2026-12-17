@@ -37,7 +37,7 @@ Measured on 2026-12-09 (findings ledger): every fresh Claude Code session writes
 - Inside one session, Claude Code's own fork subagents already read the parent's prefix (98 to 99%), so no cache route is needed there.
 
 ### 2.2 Expected Outcome
-- In the terminal, the developer opens normal sessions and runs normal tasks; each one reads the project context from cache after the first of the hour. There is no base to manage and no warm-up cost, except one small request before a parallel fan-out.
+- In the terminal, the developer opens normal sessions and runs normal tasks; each one reads the project context from cache after the first of the hour. On the system-prompt route there is no base to manage and no warm-up cost, except one small request before a parallel fan-out. Since 2026-12-17 a headless `run` forks one base by default (`FR-11`): a new base costs one build and one warm-up, and a fresh base is forked with neither.
 - In the desktop app, the developer starts one base session in the morning with a skill, forks it for each task, and may let it keep itself warm until a time they choose (feature 06).
 - The developer can see, from the terminal (and in the desktop app through feature 06), whether the project's context is warm, since when, until when at least, how often it was refreshed and what that cost, with what this tool cannot see stated as such.
 - Files that change too often for a cached packet are flagged, as FaberSEP Memory flags a changing memory index.
@@ -72,6 +72,7 @@ Measured on 2026-12-09 (findings ledger): every fresh Claude Code session writes
 6. Runs on this route are not classified as hit or miss at run time: the counters cannot tell a packet read from a read of Claude Code's shared head, nor a packet write from other writes. Records and `status` show the raw numbers; the first run of a new key (a model, version, packet, tool or login change) is marked **new key** with the changed part. Whether the route reads the packet is proven by the release gate (§8), not per run. One exception, added by feature 09 `FR-02.1` (approved 2026-12-12): a run whose first-request cache read falls below its key's reference read by at least half the packet's tokens marks the key broken.
 
 ### FR-03: Runner fan-out
+This section is the system-prompt route's fan-out; on the default fork route a fan-out builds or reuses one base instead (`FR-11.4`).
 1. A fan-out is one `faber-cache run --tasks` call (feature 01 `FR-05.3`), or one `cache_run` MCP call with several tasks; concurrent calls for the same key wait on the key's lock (feature 01 `FR-03.2`).
 2. Every fan-out of two or more tasks first sends one short warm-up request with the packet and waits for it; the tasks start only after it has finished. When the cache is already warm the warm-up only reads the packet (0.1 × the input price), so no warmth check is needed. A call that waited on the lock behind another call's warm-up sends its own warm-up too (one more cheap read).
 3. A single task sends no warm-up.
@@ -119,15 +120,33 @@ Moved to feature 06 (`FR-05`) on 2026-12-10.
 | `agy` | Prefix route | Unchanged |
 
 ### FR-11: Fork route as the default of `run` (owner, 2026-12-17)
-1. For Claude Code, `faber-cache run`, the MCP tool `cache_run` and the library's `runTask` and `runTasks` use the fork route of feature 01 in default-prompt mode when the caller names no route. `--route system-prompt` (MCP and library: `route: "system-prompt"`) keeps the route of `FR-02`. `--mode fixed` or `--mode default` without `--route` selects that mode on the fork route.
-2. Why (feature 12 `FR-05`, [benchmark](../../benchmark.md) "Headless task check", 2026-12-17): over ten tasks against plain `claude -p` sessions, the system-prompt route saved 7 to 11% when the tasks needed the project docs and lost 4 to 8% on simple tasks; the fork route in default-prompt mode saved 64% and 30 to 35% on the same tasks and paid back by task 2 or 3. Every new session writes about 9K tokens of session context (environment, skills list, hook text) again; a fork of one base reads that part from cache too.
+1. **Route and mode chosen** for Claude Code by `faber-cache run`, `faber-cache warm`, the MCP tools `cache_run` and `cache_warm`, and the library's `runTask`, `runTasks` and `warm`:
+
+   | Caller names | Route and mode |
+   | :--- | :--- |
+   | neither route nor mode | fork route, default-prompt mode (falls back per `FR-11.5`) |
+   | `--route system-prompt` (or the library's `mode: "system-prompt"`) | system-prompt route of `FR-02`, as before |
+   | `--route fork` without a mode | fork route, fixed-prompt mode, as before (feature 01 `FR-02.4`) |
+   | `--mode default` or `--mode fixed`, with or without `--route fork` | fork route in that mode; without `--route` this was refused before and is now accepted |
+   | `--route system-prompt` with `--mode fixed` or `default` | refused, as before |
+
+2. **Why** (feature 12 `FR-05`, [benchmark](../../benchmark.md) "Headless task check", 2026-12-17): over ten tasks against plain `claude -p` sessions, the system-prompt route saved 7 to 11% when the tasks needed the project docs and lost 4 to 8% on simple tasks; the fork route in default-prompt mode saved 64% (context tasks) and 30 to 35% (simple tasks), and its running total first came out ahead at task 2 to 3 (context) and 3 to 5 (simple). In that check every task was sent as its own one-task fan-out, so the first task built the base at once. Every new session writes about 9K tokens of session context (environment, skills list, hook text) again; a fork of one base reads that part from cache too. These pay-back counts compare against plain sessions; the break-even count of feature 01 `FR-04.3` compares a base against tasks run with the packet in front. They are different comparisons, and neither guarantees a saving for a given number of tasks.
 3. Default-prompt mode keeps the developer's own settings, hooks, MCP servers, plugins and skills, as `FR-02.1` does; the tool profile's tools and permission mode apply on top (read-only by default, feature 01 `FR-01.2`).
-4. Base building is feature 01's, unchanged (`FR-04.3`, `FR-04.4`, `FR-05`): a fresh base is forked; with no fresh base, one is built and warmed (default-prompt mode needs the warm-up) when the caller's expected uses reach the mode's break-even count (2 for default-prompt mode, as measured), or on the second call for the key within the lifetime; the first call of the hour then runs once with the packet in front of the task and is recorded as a no-base run. A fan-out of two or more tasks builds or reuses one base and warms it once.
-5. When default-prompt mode would be refused because `excludeDynamicSystemPromptSections` is off (feature 01 `FR-01.6`) and the caller named neither route nor mode, the run does not fail: it falls back to the system-prompt route of `FR-02`, prints one line that names the setting which turns the fork route on, and its record carries the note "fork route needs excludeDynamicSystemPromptSections". With an explicit `--route fork` or `--mode default`, the refusal stays.
-6. `faber-cache warm` and MCP `cache_warm` with no route build and warm the same fork base, in default-prompt mode, that `run` then forks; `--route system-prompt` sends the warm-up of `FR-03`.
+4. **When a base is built** on the default route (no route and no mode named), for one call:
+
+   | Base for the key | Expected uses | Result |
+   | :--- | :--- | :--- |
+   | fresh | any | forks the warm session; no build, no warm-up |
+   | none or expired | not given, or 2 or more | builds the base, sends one warm-up fork, then forks the warm-up for each task |
+   | none or expired | 1 | runs the task with the packet in front, recorded as a no-base run; no base is built |
+
+   With `--uses` omitted, the call builds (the "not given" row), whatever the number of tasks. With `--uses` given, expected uses are the larger of its value and the number of tasks, so `--uses 1` with three tasks builds and `--uses 1` with one task, alone or as a one-task list, does not. Every task given is run. This replaces feature 01's second-call rule (`FR-04.4`) on the default route only (`OQ-06`): the first call of the hour builds, as the measurement did. An explicit `--route fork` or `--mode` keeps feature 01's rules unchanged. A one-task call and a one-task list behave the same.
+5. **Fallback.** When `excludeDynamicSystemPromptSections` is off, so default-prompt mode would be refused (feature 01 `FR-01.6`), and the caller named neither route nor mode, `run` and `warm` do not fail: they use the system-prompt route of `FR-02` (and its warm-up, `FR-03`), print one line on standard error naming the setting that turns the fork route on, and each record's note includes "fork route needs excludeDynamicSystemPromptSections" (added to any other note, such as "warm-up failed", never replacing it). Machine-readable output (`--json`, MCP results) is unchanged apart from that record note. With an explicit `--route fork --mode default` or `--mode default`, the refusal stays.
+6. `warm` with no route builds and warms the fork base of the same key that a later `run` with no route forks: same project, profile, model, engine version, settings and packet. MCP `cache_warm` takes no model, so it warms the project's configured model; a `cache_run` with another model uses another key.
 7. MCP callers keep the read-only profile, the limits and the refusal inside a fork of feature 01 `FR-08`; the tool descriptions name the fork route as the default.
-8. Unchanged: `open` (feature 11's terminal base), `agy` (prefix route), and `status`, which keeps showing both the system-prompt keys and the fork-route bases of a project (`FR-06.6`). Fork-route runs keep feature 01's hit and miss flags (`KPI-01`, `KPI-03`); system-prompt runs keep `FR-02.6`.
-9. Every flag, MCP argument, library field and record field that was valid before stays valid; only the default changes (`OQ-05`).
+8. **Failures** follow feature 01 and today's behavior unchanged: a lock wait that times out runs the task with no base, recorded as "lock timeout" (`FR-03.2`); a build that fails ends the call with its error and runs no task; a build whose warm-up fails twice runs the tasks with no base (`FR-03.3`); a resume error drops the entry and rebuilds (`FR-03.5`). Known limits that this feature does not change: two forks that hit resume errors at once may each rebuild; and the fork key holds no project path, so two checkouts with the same key inputs can select the same stored session; the tool tries to resume it in the requesting checkout, and only a recognized missing-session error triggers a rebuild. How such a cross-checkout resume behaves is not verified (§6). A no-base run is never flagged as a miss (feature 01 `FR-09.4`); a fork under the bar is flagged (`KPI-01`, `KPI-03`). System-prompt runs keep `FR-02.6`.
+9. Unchanged: `open` (feature 11's terminal base), `agy` (prefix route), and `status`, which keeps showing both the system-prompt keys and the fork-route bases of a project (`FR-06.6`).
+10. Every flag, MCP argument, library field and record field that was valid before stays valid; only the default changes (`OQ-05`). Scenarios of this feature and of feature 01 that relied on the old default now name their route (`AC-16`, `AC-48`, `AC-64`; feature 01 `AC-09`).
 
 ---
 
@@ -159,7 +178,10 @@ flowchart TD
 | **The developer logs in to another account** | With `R-08` answered: a new key. Before that: `status` may show likely warm wrongly (`FR-09.3`); fan-outs still send their warm-up |
 | **Claude Code is updated, or the model changes** | A new key: the first session writes the packet again; `status` names the changed key part |
 | **Warm-up fails twice** | Tasks run anyway; each record says "warm-up failed" |
-| **Tasks started in parallel** | One warm-up first, always (`FR-03`); without it every task would write a cold packet |
+| **Tasks started in parallel on the system-prompt route** | One warm-up first, always (`FR-03`); without it every task would write a cold packet. On the default fork route: one warm-up only when a new base is built (`FR-11.4`) |
+| **`excludeDynamicSystemPromptSections` is off and `run` names no route** | Runs on the system-prompt route with one line naming the setting (`FR-11.5`) |
+| **Lock timeout, failed build or resume error on the default fork route** | Feature 01's handling, unchanged (`FR-11.8`) |
+| **Two checkouts (for example git worktrees) with the same packet** | Existing limit: one fork key, so both may select the same stored session; a recognized missing-session error rebuilds, other cross-checkout resume behavior is not verified. Not changed by `FR-11`; a project part in the key is a later fix |
 
 ---
 
@@ -179,7 +201,9 @@ flowchart TD
 | **OQ-02** | Desktop status line in this package or as a separate add-on? | `FR-07` | `Closed` (owner, 2026-12-10): a separate Claude plugin, feature 06 |
 | **OQ-03** | Keep-warm cost | `FR-05` | Moved to feature 06 `OQ-01` |
 | **OQ-04** | The new default route for Claude Code covers `run`, `open`, `warm`, the MCP tools and the library (`FR-10`); `agy` unchanged. Recommended: yes, with `--route fork` for today's behavior | `FR-10` | `Closed` (owner, 2026-12-11): yes, as recommended; `--route fork` keeps today's behavior |
-| **OQ-05** | Is the new default of `run` (`FR-11`) a breaking change (`feat!:`)? Recommended: no (`feat:`): every flag, argument and field stays valid, only the route and its cost change, and a setup that cannot fork falls back instead of failing (`FR-11.5`) | `FR-11` | `Open` |
+| **OQ-05** | Is the new default of `run` (`FR-11`) a breaking change (`feat!:`)? Recommended: no (`feat:`): every flag, argument and field stays valid, only the route and its cost change, and a setup that cannot fork falls back instead of failing (`FR-11.5`) | `FR-11` | `Closed` (owner, 2026-12-17): `feat:` |
+| **OQ-06** | On the default route, does the first call of the hour build a base at once (as measured), or keep feature 01's second-call rule (first call with no base)? Recommended: build at once; `--uses 1` skips the base for a known one-off task | `FR-11.4` | `Closed` (owner, 2026-12-17): build at once |
+| **OQ-07** | Is the re-run headless check (`AC-75`) a pass/fail gate, or reported only, as feature 12 measures? Recommended: reported only | `AC-75` | `Closed` (owner, 2026-12-17): reported only |
 
 ## 8. What is measured to prove it (release gate and benchmark input)
 
@@ -211,3 +235,4 @@ Benchmark input:
 | 2026-12-12 | discussion | NG-06 (transcript token counts exception) | claude-opus-5-5 | gpt-6.2-sol | budget | private |
 | 2026-12-12 | discussion | NG-06 (transcript token counts exception) | claude-opus-5-5 | gemini-4-neon-medium | done | private |
 | 2026-12-14 | discussion | FR-10 `faber-cache open` row (replaced by feature 11) | claude-opus-5-5 | gpt-6.2-astra (high) | done | private |
+| 2026-12-17 | discussion | FR-11, FR-10 notes, FR-03 note, §2.2, §6 rows, OQ-05 to OQ-07, AC-16, AC-48, AC-60, AC-64, AC-66 to AC-85 | claude-opus-5-5 | gpt-6.3-astra (high) | done | private |
