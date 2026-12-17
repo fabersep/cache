@@ -14,6 +14,8 @@ A base holds the project context once. A **fork** of the base starts with the ba
 | Fork of a warm base | $0.030 |
 | Keep-warm ping (2 requests that read the base) | $0.026 |
 
+These are the cost model's figures. **Measured** ([benchmark](benchmark.md), 2026-12-17 and earlier real days): a terminal fork's start $0.03 against $0.28 for the same start fresh (89%), a desktop fork's $0.04 to $0.06 against $0.41 to $0.43 (87 to 90%).
+
 ## Session starts in a day
 
 A base kept warm all day (up to 10 pings), plus one fork per session, against the same number of fresh sessions:
@@ -63,11 +65,13 @@ With a base, a new task is a cheap new fork, so sessions stay short. On the real
 | One session, compacted at 200K | $57.18 | 18% |
 | One session, compacted at 400K | $71.76 | 35% |
 
+**Measured on more days** ([benchmark](benchmark.md)): against one session that compacts at 500K, the day with base and forks cost 23 to 34% less on every day with 4 or more forks; against compaction at 200K, 12 to 24%.
+
 **Move on at about 150K.** When one task keeps going, a short summary and a new fork are cheaper than carrying the context ([session length](research/2026-12-12-session-length.md)). On the real day, 8 forks went past 150K; the two longest (268K and 298K) were 36% of the day's cost, and moving on at 150K would have saved about $3.50. `/faber-handoff` and `/faber-continue` do this in two steps.
 
 ## Headless tasks (terminal)
 
-The same six tasks cost **63 to 72% less** as forks of one base (`faber-cache run`) than as six fresh sessions with the same context ([bench](../bench/README.md)).
+Measured 2026-12-17 against plain `claude -p` sessions that load the project themselves ([benchmark](benchmark.md#headless-task-check-fr-05)): `faber-cache run` on its default route saved 7 to 11% after 10 tasks that need the project docs and nothing on tasks that do not; on the fork route (`--route fork --mode default`) it saved 64% and 30 to 35%. The earlier figure of 63 to 72% (2026-11-29) gave the plain sessions the whole packet in front of each task and is superseded.
 
 ## When it does not pay
 

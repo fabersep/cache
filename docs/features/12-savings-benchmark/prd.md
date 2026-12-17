@@ -3,7 +3,7 @@ id: feature.savings-benchmark.prd
 type: prd
 feature: savings-benchmark
 status: in_review
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 
 # Savings Benchmark (Claude Code, terminal and desktop) — Product Requirements Document (PRD)
@@ -188,3 +188,4 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-16 | discussion | whole spec | claude-opus-5-5 | gemini-4-neon-medium | done | private |
 | 2026-12-16 | approval | whole spec | — | — | approved by the owner, `OQ-01` to `OQ-05` as proposed | private |
+| 2026-12-17 | waiver | `FR-07.3`, `AC-26`: README redrawn before the complete working day | — | — | owner: the scripted terminal check (real interactive forks, measured head) proves the terminal start, and the earlier real days cover the desktop starts and the day; the README is revised from these numbers now, the working day stays the full check | private |

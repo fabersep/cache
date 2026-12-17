@@ -43,8 +43,8 @@ About two hours on Haiku. Two terminal bases in throwaway projects (one per seri
 ## Headless check (`ab.mjs`)
 
 ```bash
-node bench/ab.mjs --order cache-first --out bench/results/2026-12-17-headless-cache-first.json
-node bench/ab.mjs --order plain-first --out bench/results/2026-12-17-headless-plain-first.json
+node bench/ab.mjs --order cache-first --out bench/results/2026-12-17-headless-simple-system-prompt-cache-first.json
+node bench/ab.mjs --order plain-first --out bench/results/2026-12-17-headless-simple-system-prompt-plain-first.json
 ```
 
 Ten tool-using tasks per arm, one after another, in a throwaway copy of this repository whose entry file starts with a new run marker. The plain arm is a fresh `claude -p` with the same model, tools and permission mode; the cache arm calls `faber-cache run` once per task. `--set context` uses tasks that need the PRD or the architecture; `--route fork` runs the cache arm on the fork route (`--mode default`, Claude Code's own system prompt, as the plain arm).
