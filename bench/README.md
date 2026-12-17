@@ -1,32 +1,44 @@
-# Benchmark: with and without FaberSEP Cache
+# Savings benchmark
 
-`bench/ab.mjs` runs the same six short tasks twice on Claude Code:
+The scripts behind [docs/benchmark.md](../docs/benchmark.md) (feature 12, [spec](../docs/features/12-savings-benchmark/prd.md)). Build first: `npm run build`. Every dollar figure is priced at Claude Opus 5.5 list prices from each request's own token counts, whatever model ran it. Result files hold neutral labels and token counts only: no paths, project names, session IDs or message text; a script refuses to write a file that would.
 
-- **plain:** every task is a fresh `claude -p` session with the project context (the packet) in front of the task: what you would do without this tool.
-- **cache:** `faber-cache` builds one base session from the same packet and forks it for every task.
+| Script | What it measures | Spec |
+| :--- | :--- | :--- |
+| `day-report.mjs` | One real working day: each fork's start against the same start as a fresh session, and the whole day against one long session that compacts at 500K or 200K | `FR-01`, `FR-02`, `FR-03`, `FR-06`, `FR-07` |
+| `gap-check.mjs` | Forks 10, 55 and 65 minutes after a terminal base's last read, with keep-warm off and on | `FR-04` |
+| `ab.mjs` | `faber-cache run` against plain `claude -p` sessions that load the project themselves, after 1, 3 and 10 tasks | `FR-05` |
 
-Both arms use the same system prompt, tools, model and packet. A random run ID goes at the head of the packet, so cache left behind by an earlier run cannot help either arm. Each mode runs twice, once with each arm first.
+## A working day (`day-report.mjs`)
+
+On one day, in one project, on one model:
+
+1. Open one plain `claude` session in the project in the terminal and one plain session in the desktop app (not a fork), send each one short message, and close them. These are the fresh-session references (`FR-06`).
+2. Work normally with at least 5 terminal forks (`faber-cache open`), at least one of them after the base's keep-warm ping, and one desktop base (`/faber-cache-base`) with at least 5 forks.
+3. Write the report:
 
 ```bash
-npm run build
-node bench/ab.mjs --mode fixed --order cache-first --out bench/results/my-run.json
+node bench/day-report.mjs --date 2026-12-18 --project . --fresh-terminal auto --fresh-desktop auto --out bench/results/2026-12-18-day.json --md bench/results/2026-12-18-day.md
 ```
 
-## Results (2026-11-29, Claude Code 2.1.330, Haiku 5.5, packet of about 20K tokens)
+`auto` takes the day's latest plain session of that surface in the project; a session ID can be given instead. A day with fewer forks, no fresh reference or no fork after a ping is reported and marked incomplete.
 
-| Mode | Order | Plain, 6 tasks | With cache, 6 tasks | Saved |
-|---|---|---|---|---|
-| fixed | cache first | $0.0221 | $0.0067 | **70%** |
-| fixed | plain first | $0.0222 | $0.0067 | **70%** |
-| default | cache first | $0.0271 | $0.0099 | **63%** |
-| default | plain first | $0.0271 | $0.0076 | **72%** |
+## Gap check (`gap-check.mjs`)
 
-Raw numbers: [`results/`](results/).
+```bash
+node bench/gap-check.mjs --out bench/results/2026-12-17-gap-check.json
+```
 
-**Why.** Claude Code already caches the fixed head of every session (system prompt and tools: 2.6K tokens in fixed mode, 10.7K in default mode), and every plain session read exactly that much from cache. The project context comes after it, in the first message, so each plain session wrote it to cache again at twice the input price (about 17.7K tokens per task). A fork of the base reads the context from cache (97 to 100% of it) and writes only its own task, about 1K tokens.
+About two hours on Haiku. Two terminal bases in throwaway projects (one per series), each built and warmed up as `faber-cache open` does, then one headless fork after each gap. With keep-warm on, the script sends the watcher's own ping when the base has been idle for 50 minutes.
 
-**When it pays.** Building the base costs about one plain run. In these runs one task alone cost about 10 to 60% more with the cache, two tasks already cost less, and six tasks cost 63 to 72% less. Every current Claude model uses the same price ratios (cache write 2x for one hour, cache read 0.1x, output 5x of the input price), so the shares carry over to other models. The dollar amounts scale with the model's price.
+## Headless check (`ab.mjs`)
 
-**How the costs are counted.** Claude Code reports `total_cost_usd` for a session. For a fresh session that is its own cost (the bench checks that pricing its tokens gives the same number, `plainPricedMinusReported`). For a forked session the report also includes the parent session's cost, so the bench prices every step from its own tokens at the rate the fresh sessions' reports give.
+```bash
+node bench/ab.mjs --order cache-first --out bench/results/2026-12-17-headless-cache-first.json
+node bench/ab.mjs --order plain-first --out bench/results/2026-12-17-headless-plain-first.json
+```
 
-**Not measured here.** Forks 10 and 55 minutes after the build, and the cache's expiry (spec `FR-11.2`). Interactive `faber-cache open` (`OQ-04`). Long, multi-turn tasks: their later turns are cached by Claude Code either way, so the share saved shrinks as a task grows. The amount saved per task stays about the same.
+Ten tool-using tasks per arm, one after another, in a throwaway copy of this repository whose entry file starts with a new run marker. The plain arm is a fresh `claude -p` with the same model, tools and permission mode; the cache arm calls `faber-cache run` once per task.
+
+## Earlier results
+
+The four `2026-11-29-*.json` files are the first headless A/B (Claude Code 2.1.330): six one-sentence tasks with the packet glued in front of each plain task. **Superseded** by the headless check above: its plain arm was not what a developer runs (a session that loads `CLAUDE.md` / `AGENTS.md` itself), its tasks used no tools, and the product's routes have changed since. The files stay for the record.
