@@ -3,7 +3,7 @@ id: feature.claude-desktop-base.prd
 type: prd
 feature: claude-desktop-base
 status: in_review
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 ---
 
 # Claude Desktop Base Plugin — Product Requirements Document (PRD)
@@ -123,6 +123,7 @@ The watcher pings only after 50 minutes with no prompt in the base or its forks,
 5. The `statusLine` setting is not used: it did not run in the desktop app (`R-03`). When mods are turned off, no band is drawn and `faber-cache status` stays the source.
 6. **Context-size warning:** when the last request's context (its size as recorded by `FR-05.4`; not the session's cumulative totals) reaches the hand-off threshold (default 150,000 tokens; `handoffWarnAt` in the plugin's settings), the band adds a warning: the context size and "same task: /faber-handoff, then fork the base and run /faber-continue; new task: fork the base" (feature 08). It is advice, not a step: the band never blocks or changes the session, and the developer may keep going. Below the threshold, or when the session reports no usage, there is no warning. In a base with a packet (a morning base) the warning is not shown, since tasks do not run there; a base with no packet (`FR-06`) is a long task session and shows it, and its hand-off goes to a fork of the project's morning base on the same model (feature 08 `FR-01.2`).
 7. **Band colors (two levels):** the band draws dim when nothing needs attention. It draws in the **alarm color (red)** when the next message pays for the cache again or the cache is known to be broken: the cache likely expired (`FR-05.2`), a health state of `broken` on the base or on a fork's base (feature 09 `FR-01.1`), or keep-warm stopped with an error. It draws in the **warning color (yellow)** for advice and for signals that are not yet a loss: the context-size warning (`FR-05.6`), a health state of `likely dropped` or `unknown`, a changed packet, or keep-warm stopped with no watcher. When signals of both levels apply, the alarm color wins. The color only adds to the text: every warning is also written in the band, so the band reads the same without color.
+8. **One short line, details on request:** the band draws one short line by default, with a button to show the details and, once shown, a button to hide them again. The short line keeps the kind ("base" or "fork"), the likely-warm end time or the likely-expired warning (`FR-05.2`), and every active warning in a short form (a health state, keep-warm stopped, the context size with "hand-off advised"), so no warning is hidden and the color (`FR-05.7`) is the same as with the details shown. The details are the rest of the line as `FR-05.1` and `FR-05.6` describe it: keep-warm and its pings, the number of forks, a fork's start read from the base, the health cause and advice, the full hand-off advice and the report line. The choice holds for the session across redraws and app restarts; a new session starts with the short line. Where the host draws no button, the band shows the full line as before.
 
 ---
 
