@@ -236,3 +236,4 @@ Benchmark input:
 | 2026-12-12 | discussion | NG-06 (transcript token counts exception) | claude-opus-5-5 | gemini-4-neon-medium | done | private |
 | 2026-12-14 | discussion | FR-10 `faber-cache open` row (replaced by feature 11) | claude-opus-5-5 | gpt-6.2-astra (high) | done | private |
 | 2026-12-17 | discussion | FR-11, FR-10 notes, FR-03 note, §2.2, §6 rows, OQ-05 to OQ-07, AC-16, AC-48, AC-60, AC-64, AC-66 to AC-85 | claude-opus-5-5 | gpt-6.3-astra (high) | done | private |
+| 2026-12-17 | approval | FR-11, FR-10 notes, FR-03 note, §2.2, §6 rows, OQ-05 to OQ-07, AC-16, AC-48, AC-60, AC-64, AC-66 to AC-85 | — | — | approved by the owner | private |

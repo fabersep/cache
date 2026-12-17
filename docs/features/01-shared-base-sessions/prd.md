@@ -223,3 +223,4 @@ flowchart TD
 | Date | Kind | Scope | Author model | Reviewer model | Outcome | Ledger |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-17 | discussion | FR-02.4 note (feature 05 `FR-11`), AC-09, AC-48, AC-58 | claude-opus-5-5 | gpt-6.3-astra (high) | done | private |
+| 2026-12-17 | approval | FR-02.4 note (feature 05 `FR-11`), AC-09, AC-48, AC-58 | — | — | approved by the owner | private |
