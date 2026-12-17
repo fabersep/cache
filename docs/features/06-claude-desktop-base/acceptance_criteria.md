@@ -436,7 +436,7 @@ last_updated: 2026-12-17
 - **THEN:** each fork's first request reads the whole base from cache, each fork has its task's name as its title, and the base keeps its own
 
 #### Scenario AC-65: A base with no packet shows the warning
-- **GIVEN:** a session kept warm with `faber-cache-keep-warm` (a base with no packet) and the default threshold
+- **GIVEN:** a session kept warm with `faber-cache-keep-warm` (a base with no packet) whose recorded hand-off point is 150K (feature 08 `FR-05.7`)
 - **WHEN:** its last request reports 160,000 tokens
 - **THEN:** the band shows the hand-off warning, naming a fork of the project's morning base as the next step
 
