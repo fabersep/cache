@@ -12,8 +12,13 @@
 
 export const DEFAULT_LIFETIME_MS = 60 * 60_000;
 export const DEFAULT_RECORDS_PATH = '~/.faber/cache/desktop-bases.json';
-/** Hand-off warning threshold (feature 06 FR-05.6, feature 08 FR-05.1); `handoffWarnAt` in desktop-plugin.json. */
-export const DEFAULT_HANDOFF_WARN_AT = 150_000;
+/**
+ * Hand-off point before a session's first `Stop` and for old records (feature 08 FR-05.7). After it, the
+ * point the `Stop` hook worked out (`sessionUsage[id].handoff`); `handoffWarnAt` in desktop-plugin.json replaces both.
+ */
+export const FALLBACK_HANDOFF_POINT = 150_000;
+/** A price step caps the point at this share of its prompt size (feature 08 FR-05.6). */
+export const PRICE_STEP_SHARE = 0.95;
 /** At most this many sessions keep their observed usage in memory (FR-05.4); the oldest is dropped first. */
 export const MAX_LIVE_SESSIONS = 32;
 export const FORK_HANDOFF_WARNING = 'same task: /faber-handoff, then fork the base and run /faber-continue; new task: fork the base';
@@ -106,18 +111,64 @@ export function formatTokens(n) {
   return `${(n / 1_000_000).toFixed(2)}M`.replace(/\.?0+M$/, 'M');
 }
 
+function priceStepFor(model, priceSteps) {
+  if (!model || !Array.isArray(priceSteps)) return null;
+  const m = String(model).toLowerCase();
+  const step = priceSteps.find((p) => Array.isArray(p?.match) && p.match.some((s) => m.includes(String(s))));
+  return step && typeof step.above === 'number' && step.above > 0 ? step : null;
+}
+
+/**
+ * The session's hand-off point (feature 08 FR-05.1, FR-05.7): the developer's `handoffWarnAt`; else the
+ * point the `Stop` hook recorded; else 150K, capped by the price step of the observed request's model, or
+ * of the base's model when the observed request names none.
+ */
+export function bandHandoffPoint({ usage, live = null, base = null, priceSteps = null, warnAt = null }) {
+  if (typeof warnAt === 'number' && Number.isInteger(warnAt) && warnAt > 0) {
+    return { point: warnAt, source: 'settings', estimate: false, cap: null, details: 'set in settings' };
+  }
+  const rec = usage?.handoff;
+  if (rec && typeof rec.point === 'number' && rec.point > 0) {
+    const cap = rec.cap && typeof rec.cap.above === 'number' ? rec.cap : null;
+    return { point: rec.point, source: rec.source, estimate: rec.estimate === true, cap, details: recordedDetails(rec, cap) };
+  }
+  const step = priceStepFor(live?.lastModel || base?.model, priceSteps);
+  const capAt = step ? Math.round(step.above * PRICE_STEP_SHARE) : null;
+  if (capAt !== null && capAt < FALLBACK_HANDOFF_POINT) {
+    return { point: capAt, source: 'fallback', estimate: false, cap: step, details: capWords(step) };
+  }
+  return { point: FALLBACK_HANDOFF_POINT, source: 'fallback', estimate: true, cap: null, details: '' };
+}
+
+function capWords(step) {
+  return `${step.name} price rises above ${formatTokens(step.above)}`;
+}
+
+function recordedDetails(rec, cap) {
+  if (rec.source === 'settings') return 'set in settings';
+  if (cap) return capWords(cap);
+  if (rec.source !== 'computed') return '';
+  const parts = [`start ${formatTokens(rec.start)}`, `+${formatTokens(rec.growth)} a request`];
+  if (rec.modelLabel) parts.push(rec.modelLabel);
+  return parts.join(', ');
+}
+
 /**
  * The context part of the band (FR-05.6): the last request's size as the `Stop` hook recorded it
- * (FR-05.4), never the session's totals; at or above the threshold, the hand-off warning. A base with a
- * packet shows neither (tasks do not run there); unknown size shows nothing.
+ * (FR-05.4), never the session's totals, with the session's hand-off point (feature 08 FR-05.8); at or
+ * above the point, the hand-off warning. A base with a packet shows neither (tasks do not run there);
+ * unknown size shows nothing.
  */
-export function contextPart({ usage, kind, base, warnAt = DEFAULT_HANDOFF_WARN_AT }) {
+export function contextPart({ usage, kind, base, live = null, priceSteps = null, warnAt = null }) {
   if (kind === 'base' && base?.packet !== false) return null;
   const size = numOrNull(usage?.lastRequestSize);
   if (size === null || size <= 0) return null;
+  const hp = bandHandoffPoint({ usage, live, base, priceSteps, warnAt });
   const label = `context ~${formatTokens(size)}`;
-  if (size < warnAt) return label;
-  return `${label}: ${kind === 'base' ? NO_PACKET_HANDOFF_WARNING : FORK_HANDOFF_WARNING}`;
+  const details = hp.details ? ` · ${hp.details}` : '';
+  if (size < hp.point) return `${label} of ~${formatTokens(hp.point)}${hp.estimate ? ' (estimate)' : ''}${details}`;
+  const warning = kind === 'base' ? NO_PACKET_HANDOFF_WARNING : FORK_HANDOFF_WARNING;
+  return `${label}, hand-off point ~${formatTokens(hp.point)}: ${warning}${details}`;
 }
 
 /** Warning mark of a band whose cache has likely expired (FR-05.2). */
@@ -205,7 +256,8 @@ export function statusBand({
   live = null,
   nowMs = Date.now(),
   lifetimeMs = DEFAULT_LIFETIME_MS,
-  handoffWarnAt = DEFAULT_HANDOFF_WARN_AT,
+  handoffWarnAt = null,
+  priceSteps = null,
 }) {
   if (recordsUnreadable || !base) return { text: '', tone: null };
   const usage = mergeLiveUsage((sessionId && base.sessionUsage && base.sessionUsage[sessionId]) || null, live);
@@ -240,7 +292,7 @@ export function statusBand({
         : `warm until ~${localHHMM(warmUntilMs)}`;
   const keepWarmFailed = kind === 'base' && (base.keepWarm || {}).state === 'error';
   const needsReport = Boolean(health) || keepWarmFailed;
-  const ctxPart = contextPart({ usage, kind, base, warnAt: handoffWarnAt });
+  const ctxPart = contextPart({ usage, kind, base, live, priceSteps, warnAt: handoffWarnAt });
 
   const parts = [];
   if (kind === 'base') {
@@ -305,15 +357,15 @@ export async function resolveRecordsPath($, options = {}) {
   return expand(DEFAULT_RECORDS_PATH);
 }
 
-/** `handoffWarnAt` from `desktop-plugin.json` next to the records, else the default (FR-05.6). */
+/** `handoffWarnAt` from `desktop-plugin.json` next to the records when it is a positive whole number, else null (feature 08 FR-05.9). */
 export async function readHandoffWarnAt($, recordsPath) {
   try {
     const file = recordsPath.replace(/desktop-bases\.json$/, 'desktop-plugin.json');
     const raw = await $.fs.read(file);
     const v = JSON.parse(typeof raw === 'string' ? raw : String(raw ?? ''))?.handoffWarnAt;
-    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : DEFAULT_HANDOFF_WARN_AT;
+    return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null;
   } catch {
-    return DEFAULT_HANDOFF_WARN_AT;
+    return null;
   }
 }
 
@@ -352,18 +404,20 @@ export async function renderStatusBandView($, e, options = {}) {
   const liveBySession = options.live || null;
 
   let bases = null;
+  let priceSteps = null;
   let recordsUnreadable = false;
   try {
     const raw = await $.fs.read(recordsPath);
     const parsed = JSON.parse(typeof raw === 'string' ? raw : String(raw ?? ''));
     bases = Array.isArray(parsed?.bases) ? parsed.bases : [];
+    priceSteps = Array.isArray(parsed?.priceSteps) ? parsed.priceSteps : null;
   } catch {
     recordsUnreadable = true;
   }
 
   const ctx = await sessionContext($, e);
   const match = recordsUnreadable ? null : findMatchingBase(bases, ctx);
-  const handoffWarnAt = match ? (options.handoffWarnAt ?? (await readHandoffWarnAt($, recordsPath))) : DEFAULT_HANDOFF_WARN_AT;
+  const handoffWarnAt = match ? (options.handoffWarnAt ?? (await readHandoffWarnAt($, recordsPath))) : null;
 
   return statusBand({
     base: match?.base ?? null,
@@ -376,6 +430,7 @@ export async function renderStatusBandView($, e, options = {}) {
     nowMs,
     lifetimeMs,
     handoffWarnAt,
+    priceSteps,
   });
 }
 
@@ -422,7 +477,7 @@ export const register = (on, options = {}) => {
       const { sessionId: sid } = await sessionContext($, e);
       if (sid) {
         if (!live[sid]) {
-          live[sid] = { first: null, last: null, lastAt: 0 };
+          live[sid] = { first: null, last: null, lastAt: 0, lastModel: null };
           liveOrder.push(sid);
           while (liveOrder.length > MAX_LIVE_SESSIONS) delete live[liveOrder.shift()];
         }
@@ -430,6 +485,9 @@ export const register = (on, options = {}) => {
         if (!entry.first) entry.first = u;
         entry.last = u;
         entry.lastAt = at;
+        // Feature 08 FR-05.7: the observed request's model, when the response names one, for the price-step cap.
+        const model = result?.model ?? result?.message?.model ?? null;
+        if (typeof model === 'string' && model) entry.lastModel = model;
       }
       // Redraw now, not on the next minute tick, so the start and context show during the turn.
       try {

@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DesktopBaseRegistry, recordKeepWarmSession, saveDesktopPluginSettings, startDesktopBase } from '../src/desktop-base.js';
 import { handoffsRoot, projectHandoffDir } from '../src/handoff.js';
-import { formatStatusLine } from '../src/statusline.js';
+import { formatHandoffLine } from '../src/statusline.js';
 import { Env, setup } from './helpers.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -180,18 +180,21 @@ const usage = (read: number, write: number, input: number) => ({
 
 test('08 AC-07: the terminal status line warns at the threshold', () => {
   const e = setup();
+  saveDesktopPluginSettings(e.home, { keepAwake: true, handoffWarnAt: 150_000 });
   const r = e.cli(['statusline'], TERMINAL, JSON.stringify(usage(140_000, 9_000, 1_500)));
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /context ~151K/);
+  assert.match(r.stdout, /context ~151K, hand-off point ~150K/);
   assert.match(r.stdout, /same task: \/faber-handoff, then \/clear and \/faber-continue; new task: \/clear/);
 });
 
 test('08 AC-08: the terminal status line below the threshold or without usage shows no warning', () => {
   const e = setup();
+  saveDesktopPluginSettings(e.home, { keepAwake: true, handoffWarnAt: 150_000 });
   const below = e.cli(['statusline'], TERMINAL, JSON.stringify(usage(110_000, 9_000, 1_000)));
-  assert.equal(below.stdout.trim(), 'context ~120K');
+  assert.equal(below.stdout.trim(), 'context ~120K of ~150K');
   assert.equal(e.cli(['statusline'], TERMINAL, JSON.stringify({ context_window: {} })).stdout, '');
-  assert.equal(formatStatusLine(usage(0, 0, 0), 150_000), '', 'zeros after /compact count as no usage');
+  assert.equal(e.cli(['statusline'], TERMINAL, JSON.stringify(usage(0, 0, 0))).stdout, '', 'zeros after /compact count as no usage');
+  assert.equal(formatHandoffLine(null, null), '');
   saveDesktopPluginSettings(e.home, { keepAwake: true, handoffWarnAt: 100_000 });
   assert.match(e.cli(['statusline'], TERMINAL, JSON.stringify(usage(100_000, 4_000, 1_000))).stdout, /faber-handoff/);
 });
@@ -239,7 +242,9 @@ test('08 AC-16, AC-19 to AC-21 (skill text): the README and skills say when to m
   // The README keeps the short version; the details live in the user guide it links to.
   const readme = ['README.md', 'docs/guide.md'].map((f) => fs.readFileSync(path.join(REPO_ROOT, f), 'utf8')).join('\n');
   assert.match(readme, /New task: new fork/);
-  assert.match(readme, /around 150K tokens of context: summarize and move on, no later than 200K/);
+  assert.match(readme, /at the session's hand-off point: summarize and move on/);
+  assert.match(readme, /computes the point for each session/);
+  assert.match(readme, /On Haiku 5\.5 it stays at 95K/);
   assert.match(readme, /never includes the files every new session already has from cache/);
   assert.match(readme, /desktop `\/compact` row is reasoning, not yet measured/);
   const handoff = fs.readFileSync(path.join(REPO_ROOT, 'plugin', 'skills', 'faber-handoff', 'SKILL.md'), 'utf8');
@@ -281,7 +286,7 @@ function forkBase(lastRequestSize: number | null, extra: Record<string, unknown>
 test('06 AC-57: the band warns when a fork\'s context reaches the hand-off threshold', async () => {
   const mod = await band();
   const text = mod.formatStatusBand({ base: forkBase(150_500), kind: 'fork', sessionId: 'fork-s' });
-  assert.match(text, /context ~151K: same task: \/faber-handoff, then fork the base and run \/faber-continue; new task: fork the base/);
+  assert.match(text, /context ~151K, hand-off point ~150K: same task: \/faber-handoff, then fork the base and run \/faber-continue; new task: fork the base/);
 });
 
 test('06 AC-58: no warning below the threshold, without usage, or in the base', async () => {
@@ -304,13 +309,14 @@ test('06 AC-59: the hand-off threshold follows the plugin setting', async () => 
     session: { id: async () => 'fork-s', cwd: async () => e.project },
   };
   const text = await mod.renderStatusBand(host, {}, { recordsPath: records });
-  assert.match(text, /context ~105K: same task: \/faber-handoff/);
+  assert.match(text, /context ~105K, hand-off point ~100K: same task: \/faber-handoff/);
+  assert.match(text, /set in settings/);
 });
 
 test('06 AC-65: a base with no packet shows the warning, naming the morning base', async () => {
   const mod = await band();
   const text = mod.formatStatusBand({ base: forkBase(120_000, { packet: false }), kind: 'base', sessionId: 'base-s' });
-  assert.match(text, /context ~160K: same task: \/faber-handoff, then fork the project's morning base/);
+  assert.match(text, /context ~160K, hand-off point ~150K: same task: \/faber-handoff, then fork the project's morning base/);
 });
 
 test('06 AC-66: the warning uses the last request, not the session\'s totals', async () => {

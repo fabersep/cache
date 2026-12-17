@@ -14,7 +14,11 @@ export interface PriceRatios {
 
 export interface PriceFamily {
   family: string;
+  /** Display name, e.g. "Opus 5.5". */
+  label?: string;
   match: string[];
+  /** Prompt size above which the family's list price rises (feature 08 FR-05.6); stats ignore it. */
+  priceStepAbove?: number;
   /** Dollars per million fresh input tokens; null when the family's list price is not in the table. */
   inputUsdPerMTok: number | null;
   ratios: PriceRatios;
