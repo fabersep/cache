@@ -2,6 +2,13 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.10.0](https://github.com/fabersep/cache/compare/v0.9.2...v0.10.0) (2026-12-17)
+
+
+### Features
+
+* **bench:** savings benchmark day report, gap check and headless check ([#66](https://github.com/fabersep/cache/issues/66)) ([4bf57e0](https://github.com/fabersep/cache/commit/4bf57e0135a7e10d0d00714e3527dafc47d3a5c4))
+
 ## [0.9.2](https://github.com/fabersep/cache/compare/v0.9.1...v0.9.2) (2026-12-16)
 
 
