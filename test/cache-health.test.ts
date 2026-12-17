@@ -37,7 +37,7 @@ async function runAt(e: Env, steps: Array<{ at: number; read: number }>) {
   const results = [];
   for (const s of steps) {
     now = s.at;
-    results.push(await runTask(ctx, { project: e.project }, 'task'));
+    results.push(await runTask(ctx, { project: e.project, route: 'system-prompt' }, 'task'));
   }
   return { ctx, results, setNow: (t: number) => (now = t) };
 }
@@ -364,13 +364,13 @@ test('09 AC-20: doctor shows the day\'s counted forks', () => {
 function brokenKey(e: Env): void {
   // Two CLI runs on the fake engine: the second reads far less than the first.
   packetOf(e, 30000);
-  assert.equal(e.cli(['run', '--project', e.project, 'one'], { FAKE_FIRST_READ: '75000' }).code, 0);
+  assert.equal(e.cli(['run', '--project', e.project, '--route', 'system-prompt', 'one'], { FAKE_FIRST_READ: '75000' }).code, 0);
 }
 
 test('09 AC-21: the warning goes to standard error with the report line', () => {
   const e = setup();
   brokenKey(e);
-  const r = e.cli(['run', '--project', e.project, 'two'], { FAKE_FIRST_READ: '45000' });
+  const r = e.cli(['run', '--project', e.project, '--route', 'system-prompt', 'two'], { FAKE_FIRST_READ: '45000' });
   assert.equal(r.code, 0, r.stderr);
   const last = r.stderr.trim().split('\n').at(-1)!;
   assert.match(last, /warning: cache key \S+ broken: .*; .*\. Report it: faber-cache report$/);
@@ -380,7 +380,7 @@ test('09 AC-21: the warning goes to standard error with the report line', () => 
 test('09 AC-22: JSON output keeps its shape and gains the state', () => {
   const e = setup();
   brokenKey(e);
-  const r = e.cli(['run', '--project', e.project, '--json', 'two'], { FAKE_FIRST_READ: '45000' });
+  const r = e.cli(['run', '--project', e.project, '--route', 'system-prompt', '--json', 'two'], { FAKE_FIRST_READ: '45000' });
   const out = JSON.parse(r.stdout)[0];
   for (const k of ['task', 'ok', 'reply', 'record', 'health']) assert.ok(k in out, k);
   assert.equal(out.health, 'broken');
@@ -389,7 +389,7 @@ test('09 AC-22: JSON output keeps its shape and gains the state', () => {
 test('09 AC-23: status ends with the report line when an entry is not ok', () => {
   const e = setup();
   brokenKey(e);
-  e.cli(['run', '--project', e.project, 'two'], { FAKE_FIRST_READ: '45000' });
+  e.cli(['run', '--project', e.project, '--route', 'system-prompt', 'two'], { FAKE_FIRST_READ: '45000' });
   const r = e.cli(['status', '--project', e.project]);
   assert.equal(r.stdout.trim().split('\n').at(-1), REPORT_LINE);
   assert.match(r.stdout, /broken: /);
@@ -400,7 +400,7 @@ test('09 AC-25: an unexpected error prints one line and is logged', () => {
   // A records folder that is a file makes the run fail outside the tool's known errors.
   fs.mkdirSync(e.home, { recursive: true });
   fs.writeFileSync(path.join(e.home, 'records'), 'not a folder');
-  const r = e.cli(['run', '--project', e.project, 'task']);
+  const r = e.cli(['run', '--project', e.project, '--route', 'system-prompt', 'task']);
   assert.equal(r.code, 1);
   const lines = r.stderr.trim().split('\n');
   assert.equal(lines.length, 1, r.stderr);

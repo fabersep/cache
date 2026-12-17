@@ -269,8 +269,10 @@ test('AC-20: warm builds ahead of a batch and leaves no process', async () => {
 test('AC-48: with no expected uses and break-even above 1, the second call builds the base', async () => {
   const e = setup();
   process.env.FABER_CACHE_MEASURED = measuredFile(e, {}); // unmeasured: break-even 2
-  const a = await runTask(e.ctx(), { project: e.project, route: 'fork' }, 'task A');
-  const b = await runTask(e.ctx(), { project: e.project, route: 'fork' }, 'task B');
+  // Feature 05 FR-11.1: a mode named without a route runs the fork route with feature 01's rules.
+  const a = await runTask(e.ctx(), { project: e.project, mode: 'default' }, 'task A');
+  const b = await runTask(e.ctx(), { project: e.project, mode: 'default' }, 'task B');
+  assert.equal(a.record.route, 'fork');
   assert.equal(a.record.base, 'no-base');
   assert.equal(b.record.base, 'with-base');
   const kinds = e.records().map((r) => r.kind);

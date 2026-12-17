@@ -18,9 +18,9 @@ test('05 AC-34: status shows a key runs and an unconfirmed likely-warm time', as
   const t0950 = Date.parse('2026-12-11T09:50:00.000Z');
   const t1000 = Date.parse('2026-12-11T10:00:00.000Z');
 
-  await runTask(e.ctx({ now: () => t0900 }), { project: e.project }, 'first');
-  await runTask(e.ctx({ now: () => t0920 }), { project: e.project }, 'second');
-  await runTask(e.ctx({ now: () => t0950 }), { project: e.project }, 'third');
+  await runTask(e.ctx({ now: () => t0900 }), { project: e.project, route: 'system-prompt' }, 'first');
+  await runTask(e.ctx({ now: () => t0920 }), { project: e.project, route: 'system-prompt' }, 'second');
+  await runTask(e.ctx({ now: () => t0950 }), { project: e.project, route: 'system-prompt' }, 'third');
 
   const st = status(e.ctx({ now: () => t1000 }), { project: e.project });
   assert.equal(st.systemPromptKeys.length, 1);
@@ -37,9 +37,9 @@ test('05 AC-34: status shows a key runs and an unconfirmed likely-warm time', as
   // Also verify CLI output with relative timestamps (CLI uses real Date.now()) shows runs, likely warm until, and not confirmed.
   const eCli = setup();
   const now = Date.now();
-  await runTask(eCli.ctx({ now: () => now - 60 * 60_000 }), { project: eCli.project }, 'first');
-  await runTask(eCli.ctx({ now: () => now - 40 * 60_000 }), { project: eCli.project }, 'second');
-  await runTask(eCli.ctx({ now: () => now - 10 * 60_000 }), { project: eCli.project }, 'third');
+  await runTask(eCli.ctx({ now: () => now - 60 * 60_000 }), { project: eCli.project, route: 'system-prompt' }, 'first');
+  await runTask(eCli.ctx({ now: () => now - 40 * 60_000 }), { project: eCli.project, route: 'system-prompt' }, 'second');
+  await runTask(eCli.ctx({ now: () => now - 10 * 60_000 }), { project: eCli.project, route: 'system-prompt' }, 'third');
 
   const cliRes = eCli.cli(['status', '--project', eCli.project]);
   assert.equal(cliRes.code, 0, cliRes.stderr);
@@ -48,7 +48,7 @@ test('05 AC-34: status shows a key runs and an unconfirmed likely-warm time', as
   assert.match(cliRes.stdout, /not confirmed/i);
 
   // Verify warm-up cost line (FR-06.4) appears when warm-ups exist.
-  await runTasks(e.ctx({ now: () => t0950 }), { project: e.project }, ['w1', 'w2']);
+  await runTasks(e.ctx({ now: () => t0950 }), { project: e.project, route: 'system-prompt' }, ['w1', 'w2']);
   const stWithWarmup = status(e.ctx({ now: () => t1000 }), { project: e.project });
   assert.equal(stWithWarmup.systemPromptKeys[0].warmupCount, 1);
   assert.ok(stWithWarmup.systemPromptKeys[0].warmupCostEquivalents > 0);
@@ -60,7 +60,7 @@ test('05 AC-37: status shows a key with no run in the lifetime as likely expired
   const now = Date.now();
   const ninetyMinAgo = now - 90 * 60_000;
 
-  await runTask(e.ctx({ now: () => ninetyMinAgo }), { project: e.project }, 'old run');
+  await runTask(e.ctx({ now: () => ninetyMinAgo }), { project: e.project, route: 'system-prompt' }, 'old run');
 
   const st = status(e.ctx({ now: () => now }), { project: e.project });
   assert.equal(st.systemPromptKeys.length, 1);
@@ -88,8 +88,8 @@ test('05 AC-38: status with no record says so', () => {
 
 test('05 AC-39: status says once that sessions it did not start are not seen', async () => {
   const e = setup();
-  await runTask(e.ctx(), { project: e.project }, 'task 1');
-  await runTask(e.ctx(), { project: e.project }, 'task 2');
+  await runTask(e.ctx(), { project: e.project, route: 'system-prompt' }, 'task 1');
+  await runTask(e.ctx(), { project: e.project, route: 'system-prompt' }, 'task 2');
 
   const cliRes = e.cli(['status', '--project', e.project]);
   assert.equal(cliRes.code, 0, cliRes.stderr);
