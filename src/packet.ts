@@ -339,7 +339,7 @@ export function renderPacket(home: string, packet: Packet, opts: RenderPacketOpt
     fs.mkdirSync(dir, { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, packet.renderedText, 'utf8');
-    fs.renameSync(tmp, file);
+    renameIntoPlace(tmp, file, packet.renderedText);
   }
   const project = opts.project ?? packet.project;
   if (project) {
@@ -348,6 +348,46 @@ export function renderPacket(home: string, packet: Packet, opts: RenderPacketOpt
     recordPacketRender(home, project, packet.hash, fileHashes, opts.now ?? Date.now());
   }
   return file;
+}
+
+const RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const RENAME_RETRY_DELAYS_MS = [10, 25, 50, 100, 200];
+
+/**
+ * Move a written temp file onto a content-addressed target. On Windows a rename fails with
+ * EPERM, EBUSY or EACCES while another process holds the target open (for example a parallel
+ * call writing or reading the same packet). The rename is retried a few times with short
+ * delays; if it still fails and the target already holds the same bytes, the temp file is
+ * removed and the target is kept, since the name is the content hash.
+ */
+export function renameIntoPlace(
+  tmp: string,
+  file: string,
+  expected: string,
+  rename: (from: string, to: string) => void = fs.renameSync,
+  delays: readonly number[] = RENAME_RETRY_DELAYS_MS,
+): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rename(tmp, file);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? '';
+      if (!RENAME_RETRY_CODES.has(code)) throw err;
+      let same = false;
+      try {
+        same = fs.readFileSync(file, 'utf8') === expected;
+      } catch {
+        // Target not readable yet.
+      }
+      if (same) {
+        fs.rmSync(tmp, { force: true });
+        return;
+      }
+      if (attempt >= delays.length) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delays[attempt]);
+    }
+  }
 }
 
 function formatFinding(label: string, h: HygieneFinding): string {
