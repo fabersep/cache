@@ -3,7 +3,7 @@ id: feature.savings-benchmark.acceptance_criteria
 type: acceptance_criteria
 feature: savings-benchmark
 status: in_review
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 
 # Savings Benchmark (Claude Code, terminal and desktop) — Acceptance Criteria (BDD)
@@ -16,41 +16,41 @@ last_updated: 2026-12-16
 
 | Scenario ID | Requirement | Group | Summary | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `AC-01` | `FR-01` | Happy Path | Fresh start prices the head as read and the rest as written | `Pending` |
-| `AC-02` | `FR-01` | Happy Path | Both fresh-start figures are labelled; the README uses the conservative one | `Pending` |
-| `AC-03` | `FR-01` | Happy Path | Every figure in tokens and dollars, with the price source named | `Pending` |
-| `AC-04` | `FR-02` | Happy Path | Per-fork start figures for terminal forks | `Pending` |
-| `AC-05` | `FR-02` | Happy Path | Per-fork start figures for desktop forks | `Pending` |
-| `AC-06` | `FR-02` | Happy Path | Median, lowest saving and the fork at which the base paid for itself | `Pending` |
-| `AC-07` | `FR-02` | Edge Case | First request taken from the session file when the record lacks it | `Pending` |
-| `AC-08` | `FR-02` | Edge Case | Fork with no first request anywhere is listed and left out of medians | `Pending` |
-| `AC-09` | `FR-03` | Happy Path | Day total counts each session's own requests once | `Pending` |
-| `AC-10` | `FR-03` | Happy Path | Two one-long-session counterfactuals and the saving against each | `Pending` |
-| `AC-11` | `FR-03` | Edge Case | Idle gap over an hour makes the counterfactual rewrite its context | `Pending` |
-| `AC-12` | `FR-03` | Happy Path | Forks past 200K are listed with the hand-off estimate at 150K | `Pending` |
-| `AC-13` | `FR-03` | Happy Path | Counterfactual figures are labelled as a model | `Pending` |
+| `AC-01` | `FR-01` | Happy Path | Fresh start prices the head as read and the rest as written | `Passing` |
+| `AC-02` | `FR-01` | Happy Path | Both fresh-start figures are labelled; the README uses the conservative one | `Passing` |
+| `AC-03` | `FR-01` | Happy Path | Every figure in tokens and dollars, with the price source named | `Passing` |
+| `AC-04` | `FR-02` | Happy Path | Per-fork start figures for terminal forks | `Passing` |
+| `AC-05` | `FR-02` | Happy Path | Per-fork start figures for desktop forks | `Passing` |
+| `AC-06` | `FR-02` | Happy Path | Median, lowest saving and the fork at which the base paid for itself | `Passing` |
+| `AC-07` | `FR-02` | Edge Case | First request taken from the session file when the record lacks it | `Passing` |
+| `AC-08` | `FR-02` | Edge Case | Fork with no first request anywhere is listed and left out of medians | `Passing` |
+| `AC-09` | `FR-03` | Happy Path | Day total counts each session's own requests once | `Passing` |
+| `AC-10` | `FR-03` | Happy Path | Two one-long-session counterfactuals and the saving against each | `Passing` |
+| `AC-11` | `FR-03` | Edge Case | Idle gap over an hour makes the counterfactual rewrite its context | `Passing` |
+| `AC-12` | `FR-03` | Happy Path | Forks past 200K are listed with the hand-off estimate at 150K | `Passing` |
+| `AC-13` | `FR-03` | Happy Path | Counterfactual figures are labelled as a model | `Passing` |
 | `AC-14` | `FR-04` | Happy Path | Gap series without keep-warm: each fork's read share, misses marked | `Pending` |
 | `AC-15` | `FR-04` | Happy Path | Gap series with keep-warm: 65-minute fork's read and the pings between | `Pending` |
-| `AC-16` | `FR-04` | Edge Case | Engine update during a run is marked and excluded | `Pending` |
+| `AC-16` | `FR-04` | Edge Case | Engine update during a run is marked and excluded | `Passing` |
 | `AC-17` | `FR-05` | Happy Path | Plain arm is a fresh session that loads the project itself | `Pending` |
 | `AC-18` | `FR-05` | Happy Path | Headless check reports per-task and total cost, read share, wall time and break-even | `Pending` |
 | `AC-19` | `FR-05` | Edge Case | Run marker and arm order keep earlier cache from helping either arm | `Pending` |
 | `AC-20` | `FR-05` | Happy Path | Old benchmark results stay, marked as superseded | `Pending` |
-| `AC-21` | `FR-06` | Happy Path | Measured fresh session sets the head size | `Pending` |
-| `AC-22` | `FR-06` | Edge Case | Measured fresh session differs from the assumed head | `Pending` |
-| `AC-23` | `FR-07` | Happy Path | Result file holds versions, model, token counts and prices | `Pending` |
-| `AC-24` | `FR-07` | Validation | Result files and report hold no private data | `Pending` |
-| `AC-25` | `FR-07` | Happy Path | Report states each success criterion as met or not met | `Pending` |
+| `AC-21` | `FR-06` | Happy Path | Measured fresh session sets the head size | `Passing` |
+| `AC-22` | `FR-06` | Edge Case | Measured fresh session differs from the assumed head | `Passing` |
+| `AC-23` | `FR-07` | Happy Path | Result file holds versions, model, token counts and prices | `Passing` |
+| `AC-24` | `FR-07` | Validation | Result files and report hold no private data | `Passing` |
+| `AC-25` | `FR-07` | Happy Path | Report states each success criterion as met or not met | `Passing` |
 | `AC-26` | `FR-07` | Happy Path | Met targets lead to a redrawn README table and chart | `Pending` |
-| `AC-27` | `FR-07` | Edge Case | Unmet target is published with the measured number | `Pending` |
-| `AC-28` | `FR-07` | Edge Case | Incomplete day is reported but does not redraw the README | `Pending` |
+| `AC-27` | `FR-07` | Edge Case | Unmet target is published with the measured number | `Passing` |
+| `AC-28` | `FR-07` | Edge Case | Incomplete day is reported but does not redraw the README | `Passing` |
 | `AC-29` | `FR-07` | Happy Path | Research ledger gets one row per answer | `Pending` |
-| `AC-30` | `FR-01` | Happy Path | Base-only turns are not part of the project context | `Pending` |
-| `AC-31` | `FR-02` | Edge Case | Fork on another model than its base is excluded | `Pending` |
-| `AC-32` | `FR-02` | Happy Path | Terminal fork after a keep-warm ping is reported as such | `Pending` |
-| `AC-33` | `FR-03` | Happy Path | A compaction in the counterfactual is priced | `Pending` |
+| `AC-30` | `FR-01` | Happy Path | Base-only turns are not part of the project context | `Passing` |
+| `AC-31` | `FR-02` | Edge Case | Fork on another model than its base is excluded | `Passing` |
+| `AC-32` | `FR-02` | Happy Path | Terminal fork after a keep-warm ping is reported as such | `Passing` |
+| `AC-33` | `FR-03` | Happy Path | A compaction in the counterfactual is priced | `Passing` |
 | `AC-34` | `FR-04` | Happy Path | Gap answers are written into the specs they close | `Pending` |
-| `AC-35` | `FR-05` | Edge Case | Scripted session above 100K on Haiku is flagged | `Pending` |
+| `AC-35` | `FR-05` | Edge Case | Scripted session above 100K on Haiku is flagged | `Passing` |
 
 ---
 

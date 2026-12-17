@@ -1,0 +1,118 @@
+---
+id: project.faber-cache.benchmark
+type: research
+status: draft
+last_updated: 2026-12-17
+---
+
+# Savings benchmark
+
+> **What this page is:** the measured answer to the two claims FaberSEP Cache makes to a Claude Code user: (1) a new session starts much cheaper as a fork of a warm base than as a fresh session, and (2) a working day costs less in total, because cheap starts let you move to a new session at about 150K to 200K of context instead of letting one session grow. Spec: [feature 12](features/12-savings-benchmark/prd.md). Scripts and raw results: [`bench/`](../bench/README.md).
+
+Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-hour cache write $8, cache read $0.20, output $20 per million tokens) from each request's own token counts, whatever model ran it. Scripted runs use Haiku 5.5 for their own cost; their token counts carry over to other models, their dollar figures here are Opus-priced and labelled.
+
+## Status
+
+| Benchmark | State | Result |
+| :--- | :--- | :--- |
+| Start benchmark, terminal (`FR-02.1`) | Scripted check run (2026-12-17); working day pending | Every fork read 100% of its base; median start saving 89%; base paid back at fork 2 |
+| Start benchmark, desktop (`FR-02.2`) | Earlier real days reported; working day pending | Median start saving 87% to 90% on the days with 5 or more forks |
+| Day benchmark (`FR-03`) | Earlier real days reported; working day pending | 23% to 34% below one session compacting at 500K on the days with 4 or more forks |
+| Gap check (`FR-04`) | Not run yet | Script ready: `bench/gap-check.mjs` (about 75 minutes, keep-warm off and on in parallel) |
+| Headless task check (`FR-05`) | Run (2026-12-17) | Default route: 7 to 11% saved at 10 tasks that need the project docs, none on tasks that do not; fork route: 64% and 30 to 35% |
+
+The README's "What it saves, measured" table and chart are redrawn only from a complete working day that meets every `P0` target (feature 12 §2.3). Until then they stay as they are.
+
+## Method
+
+### The start: a fork against a fresh session (`FR-01`)
+
+For every fork, its **first request** is compared with the same start as a fresh Claude Code session in the same project and model. Only the input side counts (fresh input, cache write, cache read); the reply is the same either way, so its output tokens are shown next to the figures but not in the saving.
+
+- **Conservative fresh start (the headline):** the engine's head (system prompt and tools) read from cache, as a fresh session reads it when another session ran in the last hour; the **project context** written at the one-hour price; the fork's own new part as the fork paid for it. This is the case least favourable to the base.
+- **Project context** is the base's size after the turn that loaded the packet (desktop: the base's recorded skill-turn size; terminal: the build request), less the head. What only a base carries (the skill's own turns, the warm-up, pings, the stop) is not in it.
+- **Head:** measured from one real fresh session per surface on the day (`FR-06`), never assumed for a complete day.
+- **Whole prefix written:** the simpler figure of the 2026-12-15 check (the fork's whole first-request prefix written) is shown next to it, labelled; the README uses the conservative one.
+- **Base read share** (`SC-01`): the fork's first-request cache read divided by the base's prefix.
+- **Pay-back fork** (`SC-04`): the fork, in time order, at which the forks' start savings add up to the base's own costs (build, warm-up, pings, stop).
+- Left out of the medians, but listed: a fork with no first request, a fork on another model than its base (model switch), and a fork whose first request after a Claude Code update wrote the base again (engine update).
+
+### The day: base and forks against one long session (`FR-03`)
+
+The day's total is every request of every base and fork, each request once, in the session that sent it (a fork's file can hold its parent's requests under the fork's own ID; those are dropped by message ID).
+
+The comparison is **a model built from the day's measured request sizes, not a second run**: the forks' own requests in time order as one session that started fresh once with the project context, each request reading the session's context so far and writing its own new part. Two variants: it compacts when it reaches 500K, or 200K. A compaction is one request that reads the whole context and writes a 5K summary as output; the next context is the head, the project context and a 50K summary, written again. An idle gap of over an hour between two requests makes the next one write the whole context again. A third baseline is every fork as a fresh session.
+
+Forks that went past 200K are listed with their cost above 150K and the estimated cost had they been handed off at 150K (a 5K summary, then a new fork of the base).
+
+## Gap check (`FR-04`)
+
+Not run yet. `bench/gap-check.mjs` builds a terminal base on Haiku and starts a headless fork 10, 55 and 65 minutes after the base's last read, once with keep-warm off and once with it on ([how](../bench/README.md#gap-check-gap-checkmjs)). The result will answer feature 01 `FR-11` and the cache-lifetime half of feature 11 `R-02`.
+
+## Headless task check (`FR-05`)
+
+Runs of 2026-12-17: Claude Code 2.1.348, FaberSEP Cache 0.9.2, Haiku 5.5, ten tasks per arm, one after another, each arm first once ([raw](../bench/results/)). Plain arm: a fresh `claude -p` in a throwaway copy of this repository, loading `CLAUDE.md` / `AGENTS.md` itself. Cache arm: `faber-cache run` once per task, packet `AGENTS.md`, `CLAUDE.md`, master PRD and architecture (about 9K tokens). Opus-priced from each session's own tokens; no session passed 100K.
+
+Two task sets: **simple** (each task reads one source file; the PRD and architecture are not needed) and **context** (each task needs the PRD or the architecture, which a plain session reads with its tools).
+
+| Tasks | Cache route | Saved after 1 task | after 3 | after 10 | Break-even |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| simple | system-prompt (default) | −65% / −85% | −28% / −40% | **−4% / −8%** | never in 10 |
+| context | system-prompt (default) | −45% / −38% | −13% / −3% | **7% / 11%** | 7 tasks |
+| simple | fork (`--route fork --mode default`) | −144% / −85% | −22% / 9% | **30% / 35%** | 3 to 5 tasks |
+| context | fork (`--route fork --mode default`) | −93% / −53% | 25% / 31% | **64% / 64%** | 2 to 3 tasks |
+
+(cache-first run / plain-first run.)
+
+**Why the default route saves little.** Both arms write about 9K tokens per task again: the session context Claude Code puts in the messages of every new session (environment, skills list, hook text) and the task's own work. The system-prompt route starts a new session per task, so it reads only the packet (in the system prompt) from cache; that saves what a plain session would load again, which in this repository is a small entry file, plus the docs when a task needs them. The fork route resumes one base, so a task also reads that session context from cache (its first request read 95 to 100% of the base in the 2026-11-28 measurement), and the saving grows with every task.
+
+**Not a defect, and not removed:** `run` pays on its default route only when the packet holds what the tasks would otherwise load (a large entry file, or docs the tasks need), after several tasks. The fork route paid in every set here; whether it should become the default for `run` is a product decision for its own spec (feature 05), not part of this benchmark (`NG-03`).
+
+## Terminal starts: scripted check (`FR-02.1`, `FR-06`)
+
+`bench/terminal-start.mjs` runs the real `faber-cache open` in a pseudo-terminal, so the forks are real interactive Claude Code sessions, without waiting for a working day: one plain interactive `claude` session first (the measured head, `FR-06`), then 5 forks of one terminal base, one short message each; before fork 4, one keep-warm ping (the watcher's own headless resume). Runs of 2026-12-17 on Haiku 5.5, Claude Code 2.1.348, FaberSEP Cache 0.9.2, in throwaway copies of two projects (this repository, and the project of the 2026-12-15 check).
+
+| | This repository | Other project |
+| :--- | ---: | ---: |
+| Measured head (fresh interactive session's first-request read) | 12.7K | 10.9K |
+| Base prefix; project context | 44.5K; 31.7K | 42.1K; 31.2K |
+| Base read share, 5 forks (fork 4 after a ping) | 100% each | 100% each |
+| Fork's own first-request write | 2.7K to 3.0K | 2.7K to 3.0K |
+| Median start saving, conservative (whole prefix written) | **89%** (92%) | **89%** (92%) |
+| Lowest saving | 88% | 88% |
+| Base costs: build, warm-up, ping | $0.27, $0.11, $0.01 | $0.25, $0.11, $0.01 |
+| Base paid back at | fork 2 | fork 2 |
+
+Against the targets: `SC-01` met (every fork, the first and the one after a ping included, read the whole base), `SC-03` met (89% against 75%), `SC-04` met (fork 2). The 2026-12-15 terminal figure (56%) came from two forks opened before the warm-up fix of feature 11 `FR-01.3`, which read 72% of the base; the forks after a resume that day saved 77 to 78%, and with the measured head (11K to 13K instead of the assumed 20K) the saving is higher still.
+
+A fork after a headless ping read the whole base: the interactive half of feature 11 `R-02` holds (a headless ping keeps an interactive fork's read at the bar, and no part is written again after a ping-only gap).
+
+Fresh sessions in practice: the measured plain terminal sessions wrote 19.3K and 20.4K on their first request; the conservative fresh start prices the base's whole project context (about 31K) as written, because the comparison is the same start with the same context (`FR-01.2`). A plain desktop session that is the first of the hour reads nothing at all (seen on 7 of 10 plain desktop sessions between 2026-12-11 and 2026-12-16; the others read a head of 19.7K to 21.8K, which is what the assumed 20K desktop head stands for).
+
+## Earlier real days (`FR-02.2`, `FR-03`)
+
+`bench/day-report.mjs` on the records of five earlier days ([raw](../bench/results/)), all on Opus 5.5. None is a complete benchmark day (no terminal forks except 2026-12-15, no measured fresh session that day: the desktop head is the assumed 20K), so they do not redraw the README; they show how the targets look on real work.
+
+| Day | Desktop forks; base read | Median start saving | Base paid back at | Day with base and forks | One session at 500K / 200K | Saving against 500K / 200K |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| 2026-12-12 | 15; not recorded¹ | 87% | n/a¹ | $56.32 | $85.23 / $67.88 | **34%** / 17% |
+| 2026-12-13 (a) | 3; 100% | 77% | fork 2 | $4.92 | $6.44 / $6.64 | 24% / 26% |
+| 2026-12-13 (b) | 3; 100% | 90% | fork 2 | $5.15 | $5.99 / $6.53 | 14% / 21% |
+| 2026-12-14 | 5; 100% | 90% | fork 3 | $19.00 | $24.75 / $24.46 | **23%** / 22% |
+| 2026-12-15 (desktop) | 4; 100% | 93% | fork 2 | $13.93 | $19.84 / $18.37 | **30%** / 24% |
+| 2026-12-15 (terminal) | 4; 72% to 100% | 56% (before the warm-up fix) | fork 4 | $16.28 | $21.03 / $18.47 | **23%** / 12% |
+
+¹ The first plugin version did not record the base's packet turn, so the base's prefix and own costs are missing that day; its day total leaves out about $0.8 of base costs (the [desktop working day](research/2026-12-12-desktop-working-day.md) note).
+
+`SC-05` (at least 20% below one session compacting at 500K) holds on every day with 4 or more forks (23% to 34%); the one day under it had 3 short forks.
+
+## Working day
+
+Not run yet. The terminal starts are covered by the scripted check above and the day figures by the earlier days; the complete benchmark day (the README's redraw, `FR-07.3`) is still the owner's step: one working day on the same project as the 2026-12-15 check, on Opus 5.5, with at least 5 terminal forks (one after a keep-warm ping), one desktop base with at least 5 forks, and one fresh session per surface; then `bench/day-report.mjs` ([how](../bench/README.md#a-working-day-day-reportmjs)).
+
+## Not measured here
+
+- Answer quality (`NG-01`), and engines other than Claude Code (`NG-02`).
+- A controlled long task done both ways: the one-long-session figures are a model from real request sizes (`OQ-04`).
+- Compaction's loss of detail, and that one session cannot run tasks in parallel: neither is priced.
+- The 2026-11-29 headless A/B in `bench/results/` is **superseded** by the headless check above: its plain arm had the packet glued in front of each task instead of a session that loads the project itself, its tasks used no tools, and the product's routes have changed since.

@@ -1,0 +1,386 @@
+{
+  "kind": "headless-check",
+  "at": "2026-12-17T09:28:17.905Z",
+  "faberCacheVersion": "0.9.2",
+  "engineVersion": "2.1.348",
+  "model": "haiku",
+  "route": "system-prompt",
+  "mode": "system-prompt",
+  "set": "simple",
+  "order": "cache-first",
+  "tasks": 10,
+  "prices": {
+    "family": "claude-opus-5-5",
+    "usdPerMTokInput": 4,
+    "note": "Opus-priced from each session's own tokens (NG-05); the run itself was on the model above."
+  },
+  "totals": [
+    {
+      "tasks": 1,
+      "plainOpusUsd": 0.1466,
+      "cacheOpusUsd": 0.2416,
+      "saved": -0.648
+    },
+    {
+      "tasks": 3,
+      "plainOpusUsd": 0.359,
+      "cacheOpusUsd": 0.4589,
+      "saved": -0.278
+    },
+    {
+      "tasks": 10,
+      "plainOpusUsd": 1.1557,
+      "cacheOpusUsd": 1.2045,
+      "saved": -0.042
+    }
+  ],
+  "breakEvenTasks": null,
+  "wallSeconds": {
+    "plain": 108,
+    "cache": 109
+  },
+  "plain": [
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 13.2,
+      "requests": 3,
+      "tokens": {
+        "input": 6,
+        "write": 12411,
+        "write1h": 12411,
+        "read": 44907,
+        "output": 1915
+      },
+      "readShare": 0.783,
+      "opusEquivalents": 36648,
+      "peakRequest": 20295,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 9.7,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 8888,
+        "write1h": 8888,
+        "read": 28772,
+        "output": 1325
+      },
+      "readShare": 0.764,
+      "opusEquivalents": 25844,
+      "peakRequest": 19438,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 12,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 8482,
+        "write1h": 8482,
+        "read": 28762,
+        "output": 1770
+      },
+      "readShare": 0.772,
+      "opusEquivalents": 27256,
+      "peakRequest": 19032,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 13.9,
+      "requests": 3,
+      "tokens": {
+        "input": 6,
+        "write": 10338,
+        "write1h": 10338,
+        "read": 48011,
+        "output": 2072
+      },
+      "readShare": 0.823,
+      "opusEquivalents": 33443,
+      "peakRequest": 20888,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 9.4,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 10330,
+        "write1h": 10330,
+        "read": 28759,
+        "output": 1273
+      },
+      "readShare": 0.736,
+      "opusEquivalents": 28467,
+      "peakRequest": 20880,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 12.2,
+      "requests": 3,
+      "tokens": {
+        "input": 6,
+        "write": 10795,
+        "write1h": 10795,
+        "read": 47704,
+        "output": 1734
+      },
+      "readShare": 0.815,
+      "opusEquivalents": 32651,
+      "peakRequest": 21345,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 11.7,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 9565,
+        "write1h": 9565,
+        "read": 28762,
+        "output": 1737
+      },
+      "readShare": 0.75,
+      "opusEquivalents": 29257,
+      "peakRequest": 20115,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 12.8,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 9560,
+        "write1h": 9560,
+        "read": 28779,
+        "output": 1902
+      },
+      "readShare": 0.751,
+      "opusEquivalents": 30073,
+      "peakRequest": 20110,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 7.1,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 8309,
+        "write1h": 8309,
+        "read": 28758,
+        "output": 796
+      },
+      "readShare": 0.776,
+      "opusEquivalents": 22040,
+      "peakRequest": 18859,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 6,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 9471,
+        "write1h": 9471,
+        "read": 28768,
+        "output": 572
+      },
+      "readShare": 0.752,
+      "opusEquivalents": 23244,
+      "peakRequest": 20021,
+      "aboveHaikuTier": false
+    }
+  ],
+  "cache": [
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 12.5,
+      "requests": 3,
+      "tokens": {
+        "input": 6,
+        "write": 24293,
+        "write1h": 24293,
+        "read": 68888,
+        "output": 1675
+      },
+      "readShare": 0.739,
+      "opusEquivalents": 60411,
+      "peakRequest": 32186,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 9.4,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 9005,
+        "write1h": 9005,
+        "read": 54050,
+        "output": 1292
+      },
+      "readShare": 0.857,
+      "opusEquivalents": 27177,
+      "peakRequest": 32825,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 11.6,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 8327,
+        "write1h": 8327,
+        "read": 54040,
+        "output": 1553
+      },
+      "readShare": 0.866,
+      "opusEquivalents": 27125,
+      "peakRequest": 32147,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 11.1,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 7702,
+        "write1h": 7702,
+        "read": 54042,
+        "output": 1440
+      },
+      "readShare": 0.875,
+      "opusEquivalents": 25310,
+      "peakRequest": 31522,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 11,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 8867,
+        "write1h": 8867,
+        "read": 54037,
+        "output": 1547
+      },
+      "readShare": 0.859,
+      "opusEquivalents": 28175,
+      "peakRequest": 32687,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 11.7,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 9055,
+        "write1h": 9055,
+        "read": 54038,
+        "output": 1773
+      },
+      "readShare": 0.856,
+      "opusEquivalents": 29681,
+      "peakRequest": 32875,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 11.1,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 8369,
+        "write1h": 8369,
+        "read": 54040,
+        "output": 1566
+      },
+      "readShare": 0.866,
+      "opusEquivalents": 27274,
+      "peakRequest": 32189,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 12,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 8567,
+        "write1h": 8567,
+        "read": 54057,
+        "output": 1796
+      },
+      "readShare": 0.863,
+      "opusEquivalents": 28821,
+      "peakRequest": 32387,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 8.1,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 7024,
+        "write1h": 7024,
+        "read": 54036,
+        "output": 860
+      },
+      "readShare": 0.885,
+      "opusEquivalents": 21054,
+      "peakRequest": 30844,
+      "aboveHaikuTier": false
+    },
+    {
+      "kind": "task",
+      "ok": true,
+      "seconds": 10.9,
+      "requests": 2,
+      "tokens": {
+        "input": 4,
+        "write": 8111,
+        "write1h": 8111,
+        "read": 54046,
+        "output": 1433
+      },
+      "readShare": 0.869,
+      "opusEquivalents": 26093,
+      "peakRequest": 31931,
+      "aboveHaikuTier": false
+    }
+  ]
+}

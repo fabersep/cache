@@ -24,15 +24,15 @@ FaberSEP Cache keeps the project context in one **base** session. Every task is 
 
 | | Without | With FaberSEP Cache | Saving |
 | :--- | ---: | ---: | ---: |
-| One session's start | $0.244 | $0.030 | **88%** |
-| A real day's 15 session starts | $6.54 | $1.81 | **72%** |
-| The same day's work, against one long session that compacts | $57 to $72 | $46.93 | **18 to 35%** |
+| One terminal session's start (`faber-cache open`) | $0.28 | $0.03 | **89%** |
+| One desktop session's start (median of real days) | $0.41 to $0.43 | $0.04 to $0.06 | **87 to 90%** |
+| A real day's work, against one long session that compacts at 500K | | | **23 to 34%** |
 
-- **It pays from 3 sessions a day** with keep-warm on all day; with 2 sessions it costs more than it saves. Without keep-warm it pays from 2.
-- On the real day every one of the 15 forks read the whole base from cache.
-- Claude Opus 5.5 list prices. On a subscription the same tokens count against your usage limits instead.
+- **Every fork read the whole base from cache:** 10 of 10 interactive terminal forks (one after a keep-warm ping), and every desktop fork on the real days.
+- **The base pays for itself by the 2nd or 3rd session** of the day (its build, warm-up and pings against the forks' start savings).
+- "Without" is the same start with the same project context in a fresh session, the case least favourable to the base. Claude Opus 5.5 list prices. On a subscription the same tokens count against your usage limits instead.
 
-[How we measured, and every number](docs/savings.md)
+[Every benchmark and how it was run](docs/benchmark.md) · [Where the saving comes from](docs/savings.md)
 
 ## Get started
 

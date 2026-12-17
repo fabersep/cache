@@ -1,0 +1,177 @@
+{
+  "kind": "day",
+  "date": "2026-12-13",
+  "faberCacheVersion": "0.9.2",
+  "engineVersions": [],
+  "prices": {
+    "family": "claude-opus-5-5",
+    "usdPerMTokInput": 4,
+    "ratios": {
+      "input": 1,
+      "write5m": 1.25,
+      "write1h": 2,
+      "read": 0.05,
+      "output": 5
+    },
+    "note": "Every dollar figure at Claude Opus 5.5 list prices (feature 12 NG-05)."
+  },
+  "counterfactualLabel": "A model built from the day's measured request sizes, not a second run (FR-03.5).",
+  "surfaces": [
+    {
+      "surface": "desktop",
+      "model": "claude-opus-5-5",
+      "head": {
+        "tokens": 20000,
+        "source": "assumed",
+        "measuredRead": null,
+        "measuredWrite": null,
+        "engineVersion": null,
+        "previous": null
+      },
+      "bases": [
+        {
+          "label": "desktop base 1",
+          "prefix": 67034,
+          "projectContext": 47034,
+          "pings": 1,
+          "costs": {
+            "build": 152746.85,
+            "warmup": 0,
+            "ping": 9864.1,
+            "stop": 0,
+            "other": 0
+          }
+        }
+      ],
+      "forks": [
+        {
+          "label": "desktop fork 1",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 72488,
+          "baseReadShare": 0.9999701643941881,
+          "readShare": 0.9247323694956406,
+          "read": 67032,
+          "write": 5454,
+          "output": 1240,
+          "cost": 14261.6,
+          "fresh": 105974,
+          "freshWhole": 144974,
+          "saving": 91712.4,
+          "savingShare": 0.8654235944665672,
+          "savingShareWhole": 0.9016264985445666,
+          "base": "desktop base 1"
+        },
+        {
+          "label": "desktop fork 2",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 70237,
+          "baseReadShare": 0.9999701643941881,
+          "readShare": 0.9543687799877557,
+          "read": 67032,
+          "write": 3203,
+          "output": 571,
+          "cost": 9759.6,
+          "fresh": 101472,
+          "freshWhole": 140472,
+          "saving": 91712.4,
+          "savingShare": 0.9038197729422894,
+          "savingShareWhole": 0.9305228088159918,
+          "base": "desktop base 1"
+        },
+        {
+          "label": "desktop fork 3",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 70915,
+          "baseReadShare": 1,
+          "readShare": 0.9630261580765705,
+          "read": 68293,
+          "write": 2620,
+          "output": 200,
+          "cost": 8656.65,
+          "fresh": 102828,
+          "freshWhole": 141828,
+          "saving": 94171.35,
+          "savingShare": 0.9158142723771736,
+          "savingShareWhole": 0.9389637448176665,
+          "base": "desktop base 1"
+        }
+      ],
+      "summary": {
+        "forks": 3,
+        "counted": 3,
+        "medianSaving": 0.9038197729422894,
+        "lowestSaving": 0.8654235944665672,
+        "medianSavingWhole": 0.9305228088159918,
+        "readingBase": 3,
+        "lowestBaseRead": 0.9999701643941881,
+        "paybackFork": 2
+      },
+      "baseCost": 162610.95,
+      "day": {
+        "withBase": 1288730.4500000002,
+        "compact500": 1497607.6500000006,
+        "compact200": 1632184.7499999998,
+        "allFresh": 1403715.6500000001,
+        "compactions500": 0,
+        "compactions200": 1,
+        "idleRewrites": 0,
+        "peak500": 232894,
+        "longForks": []
+      }
+    }
+  ],
+  "incomplete": [
+    "no terminal base or forks on this day",
+    "desktop: 3 counted forks, at least 5 needed",
+    "desktop: head assumed (20000 tokens), not measured from a fresh session (FR-06)"
+  ],
+  "targets": [
+    {
+      "id": "SC-01",
+      "priority": "P0",
+      "claim": "A fork reads its base",
+      "target": "every fork reads at least 95% of its base",
+      "measured": "3 of 3 forks; lowest 100%",
+      "met": true
+    },
+    {
+      "id": "SC-02",
+      "priority": "P0",
+      "claim": "A start is much cheaper (desktop)",
+      "target": "median first-request saving at least 80%",
+      "measured": "90%",
+      "met": true
+    },
+    {
+      "id": "SC-03",
+      "priority": "P0",
+      "claim": "A start is much cheaper (terminal)",
+      "target": "median first-request saving at least 75%",
+      "measured": "n/a",
+      "met": null
+    },
+    {
+      "id": "SC-04",
+      "priority": "P0",
+      "claim": "The base pays for itself",
+      "target": "by the third fork of the day",
+      "measured": "desktop: fork 2",
+      "met": true
+    },
+    {
+      "id": "SC-05",
+      "priority": "P0",
+      "claim": "The day costs less",
+      "target": "at least 20% below one session compacting at 500K",
+      "measured": "14%",
+      "met": false
+    }
+  ],
+  "readmeRedraw": false
+}
