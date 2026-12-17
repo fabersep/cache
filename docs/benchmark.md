@@ -18,7 +18,7 @@ Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-
 | Start benchmark, terminal (`FR-02.1`) | Scripted check run (2026-12-17); working day pending | Every fork read 100% of its base; median start saving 89%; base paid back at fork 2 |
 | Start benchmark, desktop (`FR-02.2`) | Earlier real days reported; working day pending | Median start saving 87% to 90% on the days with 5 or more forks |
 | Day benchmark (`FR-03`) | Earlier real days reported; working day pending | 23% to 34% below one session compacting at 500K on the days with 4 or more forks |
-| Gap check (`FR-04`) | RESULT_GAP_STATE | RESULT_GAP_SUMMARY |
+| Gap check (`FR-04`) | Not run yet | Script ready: `bench/gap-check.mjs` (about 75 minutes, keep-warm off and on in parallel) |
 | Headless task check (`FR-05`) | Run (2026-12-17) | Default route: 7 to 11% saved at 10 tasks that need the project docs, none on tasks that do not; fork route: 64% and 30 to 35% |
 
 The README's "What it saves, measured" table and chart are redrawn only from a complete working day that meets every `P0` target (feature 12 §2.3). Until then they stay as they are.
@@ -47,7 +47,7 @@ Forks that went past 200K are listed with their cost above 150K and the estimate
 
 ## Gap check (`FR-04`)
 
-RESULT_GAP_BODY
+Not run yet. `bench/gap-check.mjs` builds a terminal base on Haiku and starts a headless fork 10, 55 and 65 minutes after the base's last read, once with keep-warm off and once with it on ([how](../bench/README.md#gap-check-gap-checkmjs)). The result will answer feature 01 `FR-11` and the cache-lifetime half of feature 11 `R-02`.
 
 ## Headless task check (`FR-05`)
 
