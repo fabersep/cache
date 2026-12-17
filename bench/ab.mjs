@@ -1,7 +1,13 @@
 // Headless task check (feature 12 FR-05): `faber-cache run` against plain `claude -p` sessions that
 // load the project themselves.
 //
-//   npm run build && node bench/ab.mjs [--model haiku] [--tasks 10] [--order cache-first|plain-first] [--out bench/results/x.json]
+//   npm run build && node bench/ab.mjs [--model haiku] [--tasks 10] [--order cache-first|plain-first]
+//     [--set simple|context] [--route system-prompt|fork] [--mode default|fixed] [--out bench/results/x.json]
+//
+// `--set simple`: each task reads one source file. `--set context`: each task needs the PRD or the
+// architecture document, which the packet holds and a plain session reads with its tools.
+// `--route fork`: the cache arm forks one base per key (with `--mode default`, Claude Code's own
+// system prompt, as the plain arm has) instead of the default system-prompt route.
 //
 // Both arms run the same tasks, one after another, in one throwaway copy of this repository whose
 // entry file starts with a random run marker, so no cache left by an earlier run helps either arm and
@@ -31,13 +37,16 @@ const { values } = parseArgs({
     model: { type: 'string', default: 'haiku' },
     tasks: { type: 'string', default: '10' },
     order: { type: 'string', default: 'cache-first' },
+    set: { type: 'string', default: 'simple' },
+    route: { type: 'string', default: 'system-prompt' },
+    mode: { type: 'string', default: 'default' },
     out: { type: 'string' },
   },
 });
 
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 // Each task needs the project context and at least one tool call; each stays well below 100K.
-const allTasks = [
+const simpleTasks = [
   'Read src/lock.ts. In one sentence: how does the lock decide that a holder is gone?',
   'Read src/cost.ts. In one sentence: which weights does it give a cache read and a one-hour cache write?',
   'Read src/registry.ts. In one sentence: what does the registry hold per key?',
@@ -49,7 +58,23 @@ const allTasks = [
   'Read src/version.ts. In one sentence: where does the version come from?',
   'Read src/summary.ts (only its first 80 lines). In one sentence: what is the summary for?',
 ].map((t) => `${t} Answer in the light of the project's own rules in AGENTS.md.`);
-const tasks = allTasks.slice(0, Number(values.tasks));
+// Tasks that need the project's PRD and architecture, which the packet holds and a plain session has
+// to read with its tools.
+const contextTasks = [
+  'Using the project architecture document (docs/architecture.md), name the modules that write run records and the folder the records go to.',
+  'Using the master PRD (docs/master-prd.md), list the product non-goals in one line each.',
+  'Using the architecture document, explain in two sentences how a terminal base differs from the system-prompt route.',
+  'Using the master PRD, which personas does the product serve? One line each.',
+  'Using the architecture document, what does the desktop plugin record per session, and where?',
+  'Using the master PRD and the architecture document, which engines are supported and which are planned?',
+  'Using the architecture document, how is a cache key built? List its parts.',
+  'Using the master PRD, what are the KPIs? One line each.',
+  'Using the architecture document, what happens when the packet changes while a base is warm?',
+  'Using the master PRD and the architecture document, in three sentences: what does keep-warm do, on which surfaces, and what does it cost?',
+].map((t) => `${t} Read the files you need; answer briefly.`);
+const sets = { simple: simpleTasks, context: contextTasks };
+if (!sets[values.set]) throw new Error(`unknown --set ${values.set}; use simple or context`);
+const tasks = sets[values.set].slice(0, Number(values.tasks));
 const checkpoints = [1, 3, 10].filter((n) => n <= tasks.length);
 const packetFiles = ['AGENTS.md', 'CLAUDE.md', 'docs/master-prd.md', 'docs/architecture.md'];
 
@@ -71,7 +96,7 @@ fs.mkdirSync(home, { recursive: true });
 const config = { ...DEFAULTS, model: values.model, limits: { ...DEFAULTS.limits, parallel: 1 }, projects: { [project]: { packet: packetFiles } } };
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(config, null, 2));
 const ctx = defaultContext({ home });
-const req = { project, model: values.model };
+const req = values.route === 'fork' ? { project, model: values.model, route: 'fork', mode: values.mode } : { project, model: values.model };
 const p = prepare(ctx, req);
 const reader = new SessionReader();
 const w = OPUS_LIST.ratios;
@@ -171,6 +196,8 @@ const result = {
   engineVersion: claudeVersion(),
   model: values.model,
   route: p.route,
+  mode: p.mode,
+  set: values.set,
   order: values.order,
   tasks: tasks.length,
   prices: { family: OPUS_LIST.family, usdPerMTokInput: OPUS_LIST.usdPerMTokInput, note: 'Opus-priced from each session\'s own tokens (NG-05); the run itself was on the model above.' },

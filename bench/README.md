@@ -5,6 +5,7 @@ The scripts behind [docs/benchmark.md](../docs/benchmark.md) (feature 12, [spec]
 | Script | What it measures | Spec |
 | :--- | :--- | :--- |
 | `day-report.mjs` | One real working day: each fork's start against the same start as a fresh session, and the whole day against one long session that compacts at 500K or 200K | `FR-01`, `FR-02`, `FR-03`, `FR-06`, `FR-07` |
+| `terminal-start.mjs` | Real interactive `faber-cache open` forks of one terminal base (one after a keep-warm ping) against one real fresh interactive session, run in a pseudo-terminal (`pty_session.py`) | `FR-02.1`, `FR-06` |
 | `gap-check.mjs` | Forks 10, 55 and 65 minutes after a terminal base's last read, with keep-warm off and on | `FR-04` |
 | `ab.mjs` | `faber-cache run` against plain `claude -p` sessions that load the project themselves, after 1, 3 and 10 tasks | `FR-05` |
 
@@ -22,6 +23,15 @@ node bench/day-report.mjs --date 2026-12-18 --project . --fresh-terminal auto --
 
 `auto` takes the day's latest plain session of that surface in the project; a session ID can be given instead. A day with fewer forks, no fresh reference or no fork after a ping is reported and marked incomplete.
 
+## Terminal starts (`terminal-start.mjs`)
+
+```bash
+node bench/terminal-start.mjs --out bench/results/2026-12-17-terminal-start-this-repo.json --md bench/results/2026-12-17-terminal-start-this-repo.md
+node bench/terminal-start.mjs --source <another project> --out bench/results/2026-12-17-terminal-start-other-project.json
+```
+
+A few minutes on Haiku. Needs `python3`. In a throwaway copy of the project (its own folder, so the helper answers Claude Code's folder-trust question with yes and keeps the default of any other start-up dialog), it opens one plain `claude` session, then 5 `faber-cache open` forks with keep-warm off, one short message each, and sends one keep-warm ping before fork 4. The figures come from the day report on the throwaway cache home.
+
 ## Gap check (`gap-check.mjs`)
 
 ```bash
@@ -37,7 +47,7 @@ node bench/ab.mjs --order cache-first --out bench/results/2026-12-17-headless-ca
 node bench/ab.mjs --order plain-first --out bench/results/2026-12-17-headless-plain-first.json
 ```
 
-Ten tool-using tasks per arm, one after another, in a throwaway copy of this repository whose entry file starts with a new run marker. The plain arm is a fresh `claude -p` with the same model, tools and permission mode; the cache arm calls `faber-cache run` once per task.
+Ten tool-using tasks per arm, one after another, in a throwaway copy of this repository whose entry file starts with a new run marker. The plain arm is a fresh `claude -p` with the same model, tools and permission mode; the cache arm calls `faber-cache run` once per task. `--set context` uses tasks that need the PRD or the architecture; `--route fork` runs the cache arm on the fork route (`--mode default`, Claude Code's own system prompt, as the plain arm).
 
 ## Earlier results
 
