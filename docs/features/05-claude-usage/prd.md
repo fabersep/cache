@@ -3,7 +3,7 @@ id: feature.claude-usage.prd
 type: prd
 feature: claude-usage
 status: in_review
-last_updated: 2026-12-14
+last_updated: 2026-12-17
 ---
 
 # Claude Code Usage and Integration — Product Requirements Document (PRD)
@@ -16,7 +16,7 @@ last_updated: 2026-12-14
 
 | Capability | Target Release | Priority | Primary User / Caller | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **System-prompt route** for headless runs and interactive terminal sessions | `v0.5` | `P0` | Developer, orchestrating tool | `Draft`; research gate `R-06` |
+| **System-prompt route** for headless runs and interactive terminal sessions | `v0.5` | `P0` | Developer, orchestrating tool | `Draft`; research gate `R-06`; no longer the default of `run` (`FR-11`) |
 | **Runner fan-out** with one warm-up request first | `v0.5` | `P0` | Orchestrating tool | `Draft` |
 | **Packet stability**: snapshot note, change detection, churn warning | `v0.5` | `P0` | Developer | `Draft` |
 | **Desktop morning base** skill with an optional keep-warm ping until a chosen time | `v0.5` | `P0` | Developer in the desktop app | Moved to feature 06 (2026-12-10) |
@@ -24,6 +24,7 @@ last_updated: 2026-12-14
 | **Desktop status line** above the prompt | `v0.5` | `P1` | Developer in the desktop app | Moved to feature 06 (2026-12-10) |
 | **Fork mode** (Claude Code's own fork subagents) shown in `faber-cache context` | `v0.5` | `P1` | Developer | `Draft`; research gate `R-04` |
 | **Fork route** of feature 01 (base session plus forks) | `v0.1` | `P1` | Orchestrating tool | `Built`; kept as an option (`FR-10`) |
+| **Fork route as the default of `run`** (CLI, MCP, library), default-prompt mode | `v0.11` | `P0` | Orchestrating tool | `Draft` (`FR-11`) |
 
 ---
 
@@ -109,13 +110,24 @@ Moved to feature 06 (`FR-05`) on 2026-12-10.
 ### FR-10: Compatibility with features 01 and 04
 | Entry point | Today | With this feature |
 | :--- | :--- | :--- |
-| `faber-cache run` (Claude Code) | Fork route, `--mode fixed\|default` | System-prompt route by default; `--route fork` keeps today's behavior and `--mode` applies to it only |
+| `faber-cache run` (Claude Code) | Fork route, `--mode fixed\|default` | System-prompt route by default; `--route fork` keeps today's behavior and `--mode` applies to it only. Changed by `FR-11` (owner, 2026-12-17): fork route in default-prompt mode by default, `--route system-prompt` for this feature's route |
 | `faber-cache open` (Claude Code) | Interactive fork of the warm base | New interactive session on the system-prompt route; `--route fork` keeps today's. Replaced by [feature 11](../11-terminal-base-route/prd.md) (owner, 2026-12-14): every `open` forks a terminal base |
-| `faber-cache warm` | Builds and warms a base | Sends the warm-up of `FR-03`; `--route fork` keeps today's |
-| MCP `cache_run`, `cache_warm`, `cache_open_command` | Fork route, read-only profile | Same route rules as the CLI; read-only profile and limits unchanged (feature 01 `FR-08`) |
+| `faber-cache warm` | Builds and warms a base | Sends the warm-up of `FR-03`; `--route fork` keeps today's. Changed by `FR-11.6`: builds and warms the fork base that `run` uses |
+| MCP `cache_run`, `cache_warm`, `cache_open_command` | Fork route, read-only profile | Same route rules as the CLI; read-only profile and limits unchanged (feature 01 `FR-08`); defaults per `FR-11` |
 | MCP `cache_status` | Bases of a project | Adds the `FR-06` fields |
-| Library | Same as the CLI | Same as the CLI |
+| Library | Same as the CLI | Same as the CLI (`FR-11`) |
 | `agy` | Prefix route | Unchanged |
+
+### FR-11: Fork route as the default of `run` (owner, 2026-12-17)
+1. For Claude Code, `faber-cache run`, the MCP tool `cache_run` and the library's `runTask` and `runTasks` use the fork route of feature 01 in default-prompt mode when the caller names no route. `--route system-prompt` (MCP and library: `route: "system-prompt"`) keeps the route of `FR-02`. `--mode fixed` or `--mode default` without `--route` selects that mode on the fork route.
+2. Why (feature 12 `FR-05`, [benchmark](../../benchmark.md) "Headless task check", 2026-12-17): over ten tasks against plain `claude -p` sessions, the system-prompt route saved 7 to 11% when the tasks needed the project docs and lost 4 to 8% on simple tasks; the fork route in default-prompt mode saved 64% and 30 to 35% on the same tasks and paid back by task 2 or 3. Every new session writes about 9K tokens of session context (environment, skills list, hook text) again; a fork of one base reads that part from cache too.
+3. Default-prompt mode keeps the developer's own settings, hooks, MCP servers, plugins and skills, as `FR-02.1` does; the tool profile's tools and permission mode apply on top (read-only by default, feature 01 `FR-01.2`).
+4. Base building is feature 01's, unchanged (`FR-04.3`, `FR-04.4`, `FR-05`): a fresh base is forked; with no fresh base, one is built and warmed (default-prompt mode needs the warm-up) when the caller's expected uses reach the mode's break-even count (2 for default-prompt mode, as measured), or on the second call for the key within the lifetime; the first call of the hour then runs once with the packet in front of the task and is recorded as a no-base run. A fan-out of two or more tasks builds or reuses one base and warms it once.
+5. When default-prompt mode would be refused because `excludeDynamicSystemPromptSections` is off (feature 01 `FR-01.6`) and the caller named neither route nor mode, the run does not fail: it falls back to the system-prompt route of `FR-02`, prints one line that names the setting which turns the fork route on, and its record carries the note "fork route needs excludeDynamicSystemPromptSections". With an explicit `--route fork` or `--mode default`, the refusal stays.
+6. `faber-cache warm` and MCP `cache_warm` with no route build and warm the same fork base, in default-prompt mode, that `run` then forks; `--route system-prompt` sends the warm-up of `FR-03`.
+7. MCP callers keep the read-only profile, the limits and the refusal inside a fork of feature 01 `FR-08`; the tool descriptions name the fork route as the default.
+8. Unchanged: `open` (feature 11's terminal base), `agy` (prefix route), and `status`, which keeps showing both the system-prompt keys and the fork-route bases of a project (`FR-06.6`). Fork-route runs keep feature 01's hit and miss flags (`KPI-01`, `KPI-03`); system-prompt runs keep `FR-02.6`.
+9. Every flag, MCP argument, library field and record field that was valid before stays valid; only the default changes (`OQ-05`).
 
 ---
 
@@ -124,7 +136,7 @@ Moved to feature 06 (`FR-05`) on 2026-12-10.
 ```mermaid
 flowchart TD
     A["Developer starts work on a project"] --> B{"Where?"}
-    B -->|Terminal or runner| C["faber-cache open / run: packet in the system prompt, auto-loaded copies excluded"]
+    B -->|Terminal or runner| C["faber-cache run: fork of one base by default (FR-11); open: terminal base (feature 11)"]
     C --> D{"Several tasks at once?"}
     D -->|No| E["Session writes the packet once an hour; later sessions read it"]
     D -->|Yes| G["One warm-up request, then all tasks read it"]
@@ -167,6 +179,7 @@ flowchart TD
 | **OQ-02** | Desktop status line in this package or as a separate add-on? | `FR-07` | `Closed` (owner, 2026-12-10): a separate Claude plugin, feature 06 |
 | **OQ-03** | Keep-warm cost | `FR-05` | Moved to feature 06 `OQ-01` |
 | **OQ-04** | The new default route for Claude Code covers `run`, `open`, `warm`, the MCP tools and the library (`FR-10`); `agy` unchanged. Recommended: yes, with `--route fork` for today's behavior | `FR-10` | `Closed` (owner, 2026-12-11): yes, as recommended; `--route fork` keeps today's behavior |
+| **OQ-05** | Is the new default of `run` (`FR-11`) a breaking change (`feat!:`)? Recommended: no (`feat:`): every flag, argument and field stays valid, only the route and its cost change, and a setup that cannot fork falls back instead of failing (`FR-11.5`) | `FR-11` | `Open` |
 
 ## 8. What is measured to prove it (release gate and benchmark input)
 

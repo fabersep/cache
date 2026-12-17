@@ -2,8 +2,8 @@
 id: feature.claude-usage.acceptance_criteria
 type: acceptance_criteria
 feature: claude-usage
-status: approved
-last_updated: 2026-12-11
+status: in_review
+last_updated: 2026-12-17
 ---
 
 # Claude Code Usage and Integration — Acceptance Criteria (BDD)
@@ -81,6 +81,16 @@ last_updated: 2026-12-11
 | `AC-63` | `FR-09` | Edge Case | Doctor lists the login limit until the login is part of the key | `Draft` |
 | `AC-64` | `FR-02` | Happy Path | A second headless run reads the packet, against a paired control (manual measurement) | `Draft` |
 | `AC-65` | `FR-06` | Edge Case | A launch without reported usage does not move the likely-warm time | `Draft` |
+| `AC-66` | `FR-11` | Happy Path | A run with no route forks the project's base in default-prompt mode | `Draft` |
+| `AC-67` | `FR-11` | Happy Path | The system-prompt option keeps the system-prompt route | `Draft` |
+| `AC-68` | `FR-11` | Edge Case | The first single run of the hour runs with no base; the second builds and forks | `Draft` |
+| `AC-69` | `FR-11` | Happy Path | A fan-out with no route builds one base, warms it once and forks every task | `Draft` |
+| `AC-70` | `FR-11` | Error Handling | Without the per-machine-sections setting, a run with no route falls back to the system-prompt route | `Draft` |
+| `AC-71` | `FR-11` | Error Handling | Without the per-machine-sections setting, an explicit fork route is still refused | `Draft` |
+| `AC-72` | `FR-11` | Edge Case | A mode without a route runs on the fork route | `Draft` |
+| `AC-73` | `FR-11`, `FR-10` | Happy Path | A warm with no route builds the base that the next run forks | `Draft` |
+| `AC-74` | `FR-11` | Edge Case | An MCP run with no route forks with the read-only profile | `Draft` |
+| `AC-75` | `FR-11` | Happy Path | The headless check with the default route saves on both task sets (manual measurement) | `Draft` |
 
 ---
 
@@ -404,3 +414,55 @@ Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-18` 
 - **GIVEN:** a key whose last headless run was at 09:00, and a session opened with `faber-cache open` at 09:40 whose usage was not reported
 - **WHEN:** the developer runs `faber-cache status` at 09:50
 - **THEN:** the key is shown "likely warm until 10:00"
+
+### Group L: Fork route as the default of `run` (`FR-11`, 2026-12-17)
+
+#### Scenario AC-66: A run with no route forks the project's base in default-prompt mode
+- **GIVEN:** a project with packet files, `excludeDynamicSystemPromptSections` on, and a fresh fork-route base for its default-prompt key
+- **WHEN:** the developer runs `faber-cache run` with a task and no `--route`
+- **THEN:** the task runs as a fork of that base, and its record has route `fork` and mode `default`
+
+#### Scenario AC-67: The system-prompt option keeps the system-prompt route
+- **GIVEN:** a project with packet files
+- **WHEN:** the developer runs `faber-cache run --route system-prompt` with a task
+- **THEN:** the task runs with the packet in the system prompt, as `FR-02` specifies, and no fork-route base is built
+
+#### Scenario AC-68: The first single run of the hour runs with no base; the second builds and forks
+- **GIVEN:** a project with no fork-route base for its default-prompt key and no earlier call for that key in the last hour
+- **WHEN:** the developer runs `faber-cache run` with one task, and then again with another task 10 minutes later
+- **THEN:** the first is recorded as a no-base run with the packet in front; the second builds the base, sends one warm-up and runs as a fork
+
+#### Scenario AC-69: A fan-out with no route builds one base, warms it once and forks every task
+- **GIVEN:** a project with no fork-route base for its default-prompt key
+- **WHEN:** the developer runs `faber-cache run --tasks` with three tasks and no `--route`
+- **THEN:** one build and one warm-up are recorded, followed by three fork runs of that base
+
+#### Scenario AC-70: Without the per-machine-sections setting, a run with no route falls back to the system-prompt route
+- **GIVEN:** `excludeDynamicSystemPromptSections` is off in the Claude Code user settings
+- **WHEN:** the developer runs `faber-cache run` with a task and neither `--route` nor `--mode`
+- **THEN:** the task runs on the system-prompt route, one printed line names the setting that turns the fork route on, and the record's note says "fork route needs excludeDynamicSystemPromptSections"
+
+#### Scenario AC-71: Without the per-machine-sections setting, an explicit fork route is still refused
+- **GIVEN:** `excludeDynamicSystemPromptSections` is off in the Claude Code user settings
+- **WHEN:** the developer runs `faber-cache run --route fork --mode default` with a task
+- **THEN:** the command is refused with the reason, and nothing is started
+
+#### Scenario AC-72: A mode without a route runs on the fork route
+- **GIVEN:** a project with packet files
+- **WHEN:** the developer runs `faber-cache run --mode fixed` with a task and no `--route`
+- **THEN:** the task runs on the fork route in fixed-prompt mode, not refused as a mode without the fork route
+
+#### Scenario AC-73: A warm with no route builds the base that the next run forks
+- **GIVEN:** a project with `excludeDynamicSystemPromptSections` on and no fork-route base
+- **WHEN:** the developer runs `faber-cache warm`, then `faber-cache run` with one task
+- **THEN:** the run is recorded as a fork of the base that `warm` built, with no build of its own
+
+#### Scenario AC-74: An MCP run with no route forks with the read-only profile
+- **GIVEN:** an agent connected to `faber-cache mcp`, a project with `excludeDynamicSystemPromptSections` on
+- **WHEN:** the agent calls `cache_run` with two tasks and no `route`
+- **THEN:** both tasks run as forks of one default-prompt base with the read-only profile's tools and permission mode
+
+#### Scenario AC-75: The headless check with the default route saves on both task sets (manual measurement)
+- **GIVEN:** the released version with this change, Claude Code's released version, the cheapest model
+- **WHEN:** the feature 12 headless check runs ten tasks per arm with no `--route`, for the simple and the context set, once cache-first and once plain-first
+- **THEN:** the cache arm costs less than the plain arm at ten tasks in all four runs, and the results are in the benchmark document
