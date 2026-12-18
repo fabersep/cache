@@ -72,18 +72,18 @@ last_updated: 2026-12-18
 | `AC-54` | `FR-02` | Edge Case | A fork of a fork that is not a base is joined to the nearest base | `Draft` |
 | `AC-55` | `FR-06` | Happy Path | `faber-cache-keep-warm` keeps a session with no packet warm | `Draft` |
 | `AC-56` | `FR-03` | Happy Path | The keep-warm estimate uses the session's recorded size | `Draft` |
-| `AC-57` | `FR-05` | Happy Path | The band warns when a fork's context reaches the hand-off threshold | `Draft` |
-| `AC-58` | `FR-05` | Edge Case | No warning below the threshold, without usage, or in the base | `Draft` |
-| `AC-59` | `FR-05` | Edge Case | The hand-off threshold follows the plugin setting | `Draft` |
+| `AC-57` | `FR-05` | Happy Path | The band shows a fork's context size with no hand-off warning | `Draft` |
+| `AC-58` | `FR-05` | Edge Case | No context part without usage or in a base with a packet | `Draft` |
+| `AC-59` | `FR-05` | Edge Case | A `handoffWarnAt` setting has no effect | `Draft` |
 | `AC-60` | `FR-07` | Happy Path | The base names itself after the model, day, start time and project | `Draft` |
 | `AC-61` | `FR-07` | Happy Path | A fork's first prompt gets the title instruction | `Passed` (automated, `test/desktop-v06.test.ts`) |
 | `AC-62` | `FR-07` | Edge Case | Later fork prompts, the base and other sessions get no title instruction | `Passed` (automated, `test/desktop-v06.test.ts`) |
 | `AC-63` | `FR-07` | Edge Case | Without the app's title tool the base keeps its title and says so | `Draft` |
 | `AC-64` | `FR-07` | Happy Path | Named forks read the whole base (manual measurement) | `Draft` |
-| `AC-65` | `FR-05`, `FR-06` | Edge Case | A base with no packet shows the warning | `Draft` |
-| `AC-66` | `FR-05` | Edge Case | The warning uses the last request, not the session's totals | `Draft` |
+| `AC-65` | `FR-05`, `FR-06` | Edge Case | A base with no packet shows its context size | `Draft` |
+| `AC-66` | `FR-05` | Edge Case | The context size uses the last request, not the session's totals | `Draft` |
 | `AC-67` | `FR-05` | Happy Path | The `Stop` hook keeps the size fields, and older records count as unknown | `Draft` |
-| `AC-68` | `FR-05.7` | Edge Case | The band draws red for an expired or broken cache and yellow for advice | `Passed` (automated, `test/desktop-status-band.test.ts`) |
+| `AC-68` | `FR-05.7` | Edge Case | The band draws red for an expired or broken cache and yellow for advice | `Draft` (reworded 2026-12-18: no hand-off case; was `Passed`) |
 | `AC-69` | `FR-03.1` | Edge Case | Keep-warm turned off stops a running watcher at its next check, with no ping | `Passed` (automated, `test/desktop-keep-warm.test.ts`) |
 | `AC-70` | `FR-03.5` | Edge Case | Keep-warm commands find the base from a shell with no session ID | `Passed` (automated, `test/desktop-keep-warm.test.ts`) |
 | `AC-71` | `FR-05.8` | Happy Path | The band draws one short line and shows the details on request | `Draft` |
@@ -360,8 +360,8 @@ last_updated: 2026-12-18
 
 #### Scenario AC-72: The short line keeps every warning and the band's color
 - **GIVEN:** the band in its default short line
-- **WHEN:** it draws for a fork past its likely-warm time, a base marked broken, a base whose keep-warm stopped with an error, and a fork at the hand-off threshold
-- **THEN:** each short line starts with the warning mark and names its warning (cache likely expired at the time, the health state, keep-warm stopped, the context size with "hand-off advised"), in the same color as its full line (`AC-68`); the health cause and advice, the full hand-off advice and the report line show only with the details
+- **WHEN:** it draws for a fork past its likely-warm time, a base marked broken, a base whose keep-warm stopped with an error, and a base marked likely dropped
+- **THEN:** each short line starts with the warning mark and names its warning (cache likely expired at the time, the health state, keep-warm stopped), in the same color as its full line (`AC-68`); the health cause and advice, the context size and the report line show only with the details
 
 ### Group F: Several bases and keep-warm for any session (`v0.6`)
 
@@ -405,22 +405,22 @@ last_updated: 2026-12-18
 - **WHEN:** keep-warm is planned for it
 - **THEN:** the estimated ping and rewrite costs are worked out from 150K tokens, not from the packet and the desktop head, and are marked as estimated
 
-### Group G: Context-size warning (`v0.6`)
+### Group G: Context size (`v0.6`; the hand-off warning removed 2026-12-18)
 
-#### Scenario AC-57: The band warns when a fork's context reaches the hand-off threshold
-- **GIVEN:** the plugin's status band is on in a fork of a base whose recorded hand-off point is 150K (feature 08 `FR-05.7`)
+#### Scenario AC-57: The band shows a fork's context size with no hand-off warning
+- **GIVEN:** the plugin's status band is on in a fork of a base
 - **WHEN:** the last request reports 140,000 read, 9,000 written and 1,500 input
-- **THEN:** the band shows the context as about 151K, the point, and the warning to run `/faber-handoff` and fork the base for the same task, or fork the base for a new task
+- **THEN:** the band shows `context ~151K` with no hand-off point, warning or advice, and draws dim when no other signal applies
 
-#### Scenario AC-58: No warning below the threshold, without usage, or in the base
-- **GIVEN:** the plugin's status band is on, with a recorded hand-off point of 150K for each session
-- **WHEN:** a fork's last request reports 120,000 tokens in total, or a fork reports no usage, or a base with a packet reports a last request of 160,000
-- **THEN:** the band shows no hand-off warning in any of the three
+#### Scenario AC-58: No context part without usage or in a base with a packet
+- **GIVEN:** the plugin's status band is on
+- **WHEN:** a fork reports no usage, or a base with a packet reports a last request of 160,000
+- **THEN:** the band shows no context part in either
 
-#### Scenario AC-59: The hand-off threshold follows the plugin setting
+#### Scenario AC-59: A `handoffWarnAt` setting has no effect
 - **GIVEN:** `handoffWarnAt` is 100000 in the plugin's settings
 - **WHEN:** a fork's last request reports 105,000 tokens in total
-- **THEN:** the band shows the hand-off warning
+- **THEN:** the band shows `context ~105K` with no hand-off warning
 
 ### Group H: Session titles
 
@@ -449,15 +449,15 @@ last_updated: 2026-12-18
 - **WHEN:** two forks are started and each sets its own title on its first prompt
 - **THEN:** each fork's first request reads the whole base from cache, each fork has its task's name as its title, and the base keeps its own
 
-#### Scenario AC-65: A base with no packet shows the warning
-- **GIVEN:** a session kept warm with `faber-cache-keep-warm` (a base with no packet) whose recorded hand-off point is 150K (feature 08 `FR-05.7`)
+#### Scenario AC-65: A base with no packet shows its context size
+- **GIVEN:** a session kept warm with `faber-cache-keep-warm` (a base with no packet)
 - **WHEN:** its last request reports 160,000 tokens
-- **THEN:** the band shows the hand-off warning, naming a fork of the project's morning base as the next step
+- **THEN:** the band shows `context ~160K` with no hand-off warning
 
-#### Scenario AC-66: The warning uses the last request, not the session's totals
+#### Scenario AC-66: The context size uses the last request, not the session's totals
 - **GIVEN:** a fork whose requests sum to 400,000 tokens and whose last request is 90,000 tokens
 - **WHEN:** the band draws
-- **THEN:** it shows the context as about 90K and no hand-off warning
+- **THEN:** it shows the context as about 90K
 
 #### Scenario AC-67: The `Stop` hook keeps the size fields, and older records count as unknown
 - **GIVEN:** a base recorded in a new session whose skill turn ended at 70,000 tokens, a fork of it, and a base recorded before these fields existed
@@ -467,7 +467,7 @@ last_updated: 2026-12-18
 #### Scenario AC-68: The band draws red for an expired or broken cache and yellow for advice
 - **GIVEN:** the plugin's status band is on
 - **WHEN:** the band draws in each of these sessions
-- **THEN:** a fork past its likely-warm time, a base marked broken, a fork whose base is marked broken, a base whose keep-warm stopped with an error, and an expired fork that is also at the hand-off threshold draw in the alarm color (red); a fork at the hand-off threshold and a base marked likely dropped draw in the warning color (yellow); a fresh fork draws dim
+- **THEN:** a fork past its likely-warm time, a base marked broken, a fork whose base is marked broken, and a base whose keep-warm stopped with an error draw in the alarm color (red); a base marked likely dropped draws in the warning color (yellow); a fresh fork with a large context draws dim
 
 #### Scenario AC-69: Keep-warm turned off stops a running watcher at its next check, with no ping
 - **GIVEN:** a base with keep-warm until 18:00 and a watcher waiting since 14:00 with the keep-awake hold on
