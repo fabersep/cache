@@ -88,6 +88,8 @@ last_updated: 2026-12-18
 | `AC-70` | `FR-03.5` | Edge Case | Keep-warm commands find the base from a shell with no session ID | `Passed` (automated, `test/desktop-keep-warm.test.ts`) |
 | `AC-71` | `FR-05.8` | Happy Path | The band draws one short line and shows the details on request | `Draft` |
 | `AC-72` | `FR-05.8` | Edge Case | The short line keeps every warning and the band's color | `Draft` |
+| `AC-73` | `FR-02.9` | Edge Case | Desktop setup explains the missing document | `Passed` (automated, `test/desktop-base.test.ts`) |
+| `AC-74` | `FR-03.12` | Edge Case | A five-minute setting disables desktop pings | `Passed` (automated, `test/desktop-base.test.ts`) |
 
 ---
 
@@ -230,7 +232,7 @@ last_updated: 2026-12-18
 #### Scenario AC-33: The skill run again in the same session refreshes the base and idles the old watcher
 - **GIVEN:** a base with keep-warm until 18:00 whose watcher is waiting
 - **WHEN:** the developer runs `faber-cache-base` again in the same base session at 11:00
-- **THEN:** `faber-cache status` shows the new record as current and the older one as replaced, and the older watcher does not exit, so the base is not woken by it; a base of another session is never replaced
+- **THEN:** `faber-cache status` shows the new record as current and the older one as replaced, and the old watcher stays idle without waking the base. The old watcher state is replaced even when keep-warm had already stopped silently. A base of another session is never replaced
 
 #### Scenario AC-34: Bases on two models are listed apart
 - **GIVEN:** a base started on one model and a base started on another model in the same project
@@ -476,3 +478,16 @@ last_updated: 2026-12-18
 - **GIVEN:** a current desktop base of a project and a shell with no `CLAUDE_CODE_SESSION_ID` (the app's `!` prompt)
 - **WHEN:** the developer runs `faber-cache desktop-keep-warm-plan --until no` with no `--base`
 - **THEN:** the base is found by the host session ID, else as the project's only current base from the project folder or a folder inside it, and keep-warm is turned off; from another folder, or with two current bases of the project, the command asks for `--base <id>` and names the bases; from a known fork's shell it names the base and asks for `--base`
+
+### Launch checks
+
+#### Scenario AC-73: Desktop setup explains the missing document
+- **GIVEN:** a project with only CLAUDE.md and README.md
+- **WHEN:** the developer starts a desktop base
+- **THEN:** the command stops with directions for adding a document to the local packet list
+
+#### Scenario AC-74: A five-minute setting disables desktop pings
+- **GIVEN:** a session explicitly configured for five-minute caching
+- **WHEN:** the developer requests keep-warm
+- **THEN:** the plan reports that keep-warm is off because the cache would expire before the ping
+- **AND:** after ten idle minutes, status no longer reports a warm base, the band shows likely expiry at five minutes and the old base does not block a new one. A fork records the same pre-fork expiry and uses five minutes from its own last request.

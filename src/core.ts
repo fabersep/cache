@@ -1,4 +1,5 @@
 import { Config, Profile, READ_ONLY, cacheHome, loadConfig, projectConfig, resolveProfile, resolveProject } from './config.js';
+import { promptCacheTtl } from './claude-settings.js';
 import { inputEquivalents, WEIGHTS } from './cost.js';
 import {
   EngineRun,
@@ -33,6 +34,8 @@ import {
   DESKTOP_HEARTBEAT_STALE_MS,
   DesktopBaseRecord,
   DesktopBaseRegistry,
+  desktopLifetimeMs,
+  baseLastActivityMs,
   baseSessionTokens,
   DesktopCostEstimate,
   estimateDesktopKeepWarmCost,
@@ -1112,6 +1115,7 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
     };
   });
 
+  const desktopTtl = promptCacheTtl(p.projectDir);
   const desktopBases: DesktopBaseStatus[] = new DesktopBaseRegistry(ctx.home)
     .forProject(p.projectDir)
     .map((b) => {
@@ -1121,14 +1125,9 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
         const t = Date.parse(iso);
         return Number.isNaN(t) ? 0 : t;
       };
-      const lastActivityMs = Math.max(
-        tsOf(b.startedAt),
-        tsOf(kw.lastPingAt),
-        tsOf(kw.stoppedAt),
-        tsOf(b.lastBasePromptAt),
-        tsOf(b.lastForkStartAt),
-      );
-      const warmUntilMs = lastActivityMs > 0 ? lastActivityMs + lifetimeMs : 0;
+      const lastActivityMs = baseLastActivityMs(b);
+      const ttl = desktopLifetimeMs(b, lifetimeMs, desktopTtl);
+      const warmUntilMs = lastActivityMs > 0 ? lastActivityMs + ttl : 0;
       const warmState: 'likely-warm' | 'unknown' = warmUntilMs > 0 && ctx.now() <= warmUntilMs ? 'likely-warm' : 'unknown';
       const likelyWarmUntil = warmState === 'likely-warm' ? new Date(warmUntilMs).toISOString() : null;
 

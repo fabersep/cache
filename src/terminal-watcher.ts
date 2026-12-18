@@ -3,6 +3,7 @@
  * sends a headless resume of the base after 50 minutes with no read, until its end time.
  */
 import * as path from 'node:path';
+import { FIVE_MINUTES_MS } from './claude-settings.js';
 import { Config, resolveProfile } from './config.js';
 import { createMacOsSleepHold, SleepHold, SleepHoldFactory } from './desktop-watcher.js';
 import { claudeLoginId, EngineRun, RunOptions } from './engines/claude.js';
@@ -121,10 +122,12 @@ export class TerminalKeepWarmWatcher {
     if (nowMs >= Date.parse(w.until)) return this.finish('ended');
 
     const base = this.currentBase();
+    const ttl = lifetimeMs(this.opts.config, base ?? undefined);
+    if (ttl <= FIVE_MINUTES_MS) return this.finish('stopped');
     const lastRead = base && base.status === 'current' ? Date.parse(base.lastReadAt) : 0;
     const age = nowMs - lastRead;
     // Lapse (FR-05.4): no current base, or its last read is a lifetime old; wait for a new read.
-    if (!base || base.status !== 'current' || age >= lifetimeMs(this.opts.config)) {
+    if (!base || base.status !== 'current' || age >= ttl) {
       this.releaseHold();
       this.write((x) => {
         if (x.state !== 'lapsed') {
@@ -178,7 +181,9 @@ export class TerminalKeepWarmWatcher {
         return { action: 'wait' };
       }
       // The wait may have outlived the base, or an open may have marked it gone or broken (FR-05.4).
-      if (fresh.status !== 'current' || t2 - Date.parse(fresh.lastReadAt) >= lifetimeMs(this.opts.config)) {
+      const freshTtl = lifetimeMs(this.opts.config, fresh);
+      if (freshTtl <= FIVE_MINUTES_MS) return this.finish('stopped');
+      if (fresh.status !== 'current' || t2 - Date.parse(fresh.lastReadAt) >= freshTtl) {
         this.releaseHold();
         this.write((x) => {
           if (x.state !== 'lapsed') {

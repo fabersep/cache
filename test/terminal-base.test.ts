@@ -18,7 +18,7 @@ import {
   TERMINAL_PING_MESSAGE,
   TERMINAL_WARMUP_MESSAGE,
 } from '../src/terminal-base.js';
-import { openTerminal, OpenTerminalDeps } from '../src/terminal-open.js';
+import { openCommands, openTerminal, OpenTerminalDeps } from '../src/terminal-open.js';
 import { terminalLockFile, TerminalKeepWarmWatcher } from '../src/terminal-watcher.js';
 import { terminalBandLine } from '../src/terminal-status.js';
 import { acquire, unlock } from '../src/lock.js';
@@ -977,5 +977,45 @@ test('11 FR-05.3: a packet that changes during the ping lock wait stops the watc
   });
   fs.appendFileSync(path.join(e.project, 'AGENTS.md'), 'A new rule.\n');
   assert.deepEqual(await w.step(), { action: 'exit', reason: 'stopped (packet changed)' });
+  assert.equal(pings(e).length, 0);
+});
+
+test('11 AC-90, AC-91: short writes allow a fork without a watcher and expire before ten minutes', async () => {
+  const e = setup();
+  process.env.FAKE_SHORT_WRITE = '1';
+  process.env.FAKE_FIRST_WRITE = '1000';
+  const h = harness(e);
+  const req = { project: e.project };
+  const result = await openTerminal(req, {}, h.deps);
+  assert.equal(result.code, 0);
+  assert.equal(result.base?.build?.cacheWrite1h, 0);
+  assert.equal(h.launches.length, 1);
+  assert.equal(h.spawned.length, 0);
+  assert.match(h.said.join('\n'), /keep-warm off.*five-minute/);
+  const preview = (minutes: number) => openCommands(e.home, h.deps.config, req, T0 + minutes * MIN).decision.case;
+  assert.equal(preview(1), 'warm');
+  assert.equal(preview(10), 'expired');
+  const st = status(e.ctx({ now: () => T0 + 10 * MIN }), req);
+  assert.equal(st.terminalBases[0].likelyWarmUntil, null);
+  assert.match(terminalBandLine(e.home, h.deps.config, result.prepared.key, T0 + 10 * MIN), /expired/);
+});
+
+test('11 AC-92: keep-warm alone never builds for a known five-minute setting', () => {
+  const e = setup();
+  const r = e.cli(['keep-warm', '--project', e.project], { CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /keep-warm off.*five-minute/);
+  assert.equal(e.calls().filter((c) => c.args.includes('-p')).length, 0);
+  assert.equal(store(e).load().bases.length, 0);
+});
+
+test('11 AC-91: changing the lifetime stops an existing watcher before its next ping', async () => {
+  const e = setup();
+  const x = await watchFor(e);
+  assert.deepEqual(await x.w.step(), { action: 'wait' });
+  fs.writeFileSync(path.join(e.env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({ promptCacheTtl: '5m' }));
+  x.setNow(T0 + 50 * MIN);
+  assert.deepEqual(await x.w.step(), { action: 'exit', reason: 'stopped' });
+  assert.equal(x.holds[0].active, false);
   assert.equal(pings(e).length, 0);
 });

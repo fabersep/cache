@@ -2,10 +2,11 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import { desktopRuntimeVersion, Health } from './health.js';
 import * as path from 'node:path';
-import { Config, gitMainCheckoutRoot, resolveProject } from './config.js';
+import { FIVE_MINUTES_MS, promptCacheTtl } from './claude-settings.js';
+import { Config, DEFAULTS, gitMainCheckoutRoot, resolveProject } from './config.js';
 import { writeContentFileSync } from './content-file.js';
 import { withLockSync } from './lock.js';
-import { buildPacket, Packet, PacketError, PacketFile, sha256 } from './packet.js';
+import { buildPacket, PACKET_HINT, Packet, PacketError, PacketFile, sha256 } from './packet.js';
 import { computeHandoffPoint, type HandoffPoint, parseHandoffWarnAt, priceStepTable, settingsHandoffPoint, startFromRequestSizes } from './handoff-point.js';
 import { modelRatios } from './prices.js';
 import { appendDesktopRecord, recordPacketRender } from './records.js';
@@ -65,6 +66,8 @@ export interface DesktopBaseRecord {
   /** How the model was obtained (R-08: desktop SessionStart omits model, so the skill passes it). */
   modelSource: DesktopModelSource;
   startedAt: string;
+  /** The band reads this estimate from the registry without loading Claude settings itself. */
+  cacheLifetimeMs?: number;
   /** Feature 05 full packet hash, used for staleness checks (feature 06 FR-04.3). */
   packetHash: string;
   /** Content hash of the desktop-only packet (files not auto-loaded by the app). */
@@ -390,17 +393,36 @@ export function baseLastActivityMs(base: DesktopBaseRecord): number {
   );
 }
 
+// The CLI and the app can see different environments. Retain a known short lifetime across processes.
+export function desktopLifetimeMs(
+  base: Pick<DesktopBaseRecord, 'project' | 'cacheLifetimeMs'>,
+  configuredMs = DEFAULTS.lifetimeMin * 60_000,
+  ttl = promptCacheTtl(base.project),
+): number {
+  if (ttl === '5m') return Math.min(FIVE_MINUTES_MS, configuredMs);
+  if (ttl === '1h') return Math.min(60 * 60_000, configuredMs);
+  const saved = base.cacheLifetimeMs;
+  return typeof saved === 'number' && saved > 0 ? Math.min(saved, configuredMs) : configuredMs;
+}
+
 /**
  * Whether a base is still active for the second-base guard: its watcher's heartbeat is fresh, or it
  * was last read within one lifetime (FR-02.6).
  */
-export function isDesktopBaseActive(base: DesktopBaseRecord, nowMs: number, lifetimeMs = 60 * 60_000): boolean {
+export function isDesktopBaseActive(
+  base: DesktopBaseRecord,
+  nowMs: number,
+  lifetimeMs = DEFAULTS.lifetimeMin * 60_000,
+  ttl = promptCacheTtl(base.project),
+): boolean {
   if (base.status !== 'current') return false;
   const kw = base.keepWarm;
   const hb = kw?.heartbeatAt ? Date.parse(kw.heartbeatAt) : NaN;
-  if (kw?.state === 'running' && !Number.isNaN(hb) && nowMs - hb <= DESKTOP_HEARTBEAT_STALE_MS) return true;
+  const effectiveMs = desktopLifetimeMs(base, lifetimeMs, ttl);
+  // A leftover heartbeat cannot extend a cache too short for the watcher to maintain.
+  if (effectiveMs > FIVE_MINUTES_MS && kw?.state === 'running' && nowMs - hb <= DESKTOP_HEARTBEAT_STALE_MS) return true;
   const last = baseLastActivityMs(base);
-  return last > 0 && nowMs - last <= lifetimeMs;
+  return last > 0 && nowMs - last <= effectiveMs;
 }
 
 /** Short model name for a title: `claude-opus-5-5` -> `Opus 5.5`; anything else as given. */
@@ -444,13 +466,14 @@ export function desktopBaseGuard(
   // The same session refreshes its own base, and a fork becomes a sub-base: neither writes the packet again.
   if (sid && bases.some((b) => b.sessionId === sid || b.forkSessionIds?.includes(sid))) return null;
   const project = resolveProject(opts.cwd);
+  const ttl = promptCacheTtl(project);
   const active = bases
     .filter(
       (b) =>
         b.packet !== false &&
         !b.parentId &&
         sameDesktopProject(b.project, project) &&
-        isDesktopBaseActive(b, opts.now, opts.lifetimeMs),
+        isDesktopBaseActive(b, opts.now, opts.lifetimeMs, b.project === project ? ttl : promptCacheTtl(b.project)),
     )
     .reverse()
     .map((b) => ({ id: b.id, startedAt: b.startedAt, model: b.model }));
@@ -526,8 +549,8 @@ export function buildDesktopPacket(config: Config, projectDir: string): DesktopP
   const files = fullPacket.files.filter((f) => !f.autoLoaded);
   if (files.length === 0) {
     throw new PacketError(
-      'the desktop packet has no files beyond what the desktop app already loads',
-      appLoadedFiles.map((f) => `loaded by app: ${f.label}`),
+      'the desktop packet has no files beyond what the desktop app is assumed to load',
+      [...appLoadedFiles.map((f) => `assumed loaded by app: ${f.label}`), PACKET_HINT],
     );
   }
   const text = files.map((f) => `===== ${f.label} =====\n${f.content.trimEnd()}\n`).join('\n');
@@ -610,7 +633,7 @@ export function renderDesktopPacket(
   const headerPrefix = [
     `[FaberSEP Cache desktop packet — hash: ${dp.hash}]`,
     `Packet files: ${packetList}`,
-    `Loaded by the app (not duplicated here): ${appList}`,
+    `Loaded by the app (assumed, check your instruction settings): ${appList}`,
     'This is a snapshot copy of the listed packet files. The current content of any file is what reading the file returns.',
     '',
   ].join('\n');
@@ -679,6 +702,12 @@ export class DesktopBaseRegistry {
       for (const existing of data.bases) {
         if (base.sessionId && existing.sessionId === base.sessionId && existing.status === 'current') {
           existing.status = 'replaced';
+          // A silently stopped watcher must never write again. Retire it in this same registry update.
+          if (existing.keepWarm) {
+            existing.keepWarm.state = 'replaced';
+            existing.keepWarm.enabled = false;
+            existing.keepWarm.keepAwakeActive = false;
+          }
           existing.replacedAt = base.startedAt;
           existing.replacedBy = base.id;
           replacedBaseId = existing.id;
@@ -727,10 +756,10 @@ export class DesktopBaseRegistry {
     if (!sessionId) return { kind: 'ignored', baseId: null, firstPrompt: false };
     const nowMs = opts.now ?? Date.now();
     const atIso = new Date(nowMs).toISOString();
-    const lifetimeMs = opts.lifetimeMs ?? 60 * 60_000;
     const runtime = opts.runtimeVersion?.trim() || null;
-    // Feature 09 FR-04.2: the app (and its Claude Code) changed since the base was started.
-    const checkVersion = (b: DesktopBaseRecord): void => {
+    const updateSession = (b: DesktopBaseRecord): void => {
+      b.cacheLifetimeMs = desktopLifetimeMs(b, opts.lifetimeMs);
+      // Feature 09 FR-04.2: the app (and its Claude Code) changed since the base was started.
       if (!runtime || !b.runtimeVersion || runtime === b.runtimeVersion || b.health) return;
       b.health = {
         state: 'likely-dropped',
@@ -751,7 +780,7 @@ export class DesktopBaseRegistry {
       // 1. Direct prompt in a base session.
       const ownBase = [...data.bases].reverse().find((b) => b.sessionId === sessionId);
       if (ownBase) {
-        checkVersion(ownBase);
+        updateSession(ownBase);
         ownBase.lastBasePromptAt = atIso;
         result = { kind: 'base', baseId: ownBase.id, firstPrompt: false };
         return;
@@ -761,7 +790,7 @@ export class DesktopBaseRegistry {
       // longer cache entry, not the base's, so it does not hold the ping back (FR-03.6, AC-43).
       const knownForkBase = [...data.bases].reverse().find((b) => b.forkSessionIds?.includes(sessionId));
       if (knownForkBase) {
-        checkVersion(knownForkBase);
+        updateSession(knownForkBase);
         knownForkBase.lastForkPromptAt = atIso;
         keepHost(knownForkBase);
         result = { kind: 'fork', baseId: knownForkBase.id, firstPrompt: false };
@@ -782,9 +811,10 @@ export class DesktopBaseRegistry {
       if (!parentBase.forkSessionIds) parentBase.forkSessionIds = [];
       if (!parentBase.forkSessionIds.includes(sessionId)) parentBase.forkSessionIds.push(sessionId);
       keepHost(parentBase);
-      checkVersion(parentBase);
+      updateSession(parentBase);
       // Feature 09 FR-04.1: the base's likely-warm end as it was before this prompt moves it on.
       const lastMs = baseLastActivityMs(parentBase);
+      const lifetimeMs = parentBase.cacheLifetimeMs ?? DEFAULTS.lifetimeMin * 60_000;
       if (!parentBase.forkStarts) parentBase.forkStarts = {};
       parentBase.forkStarts[sessionId] = {
         at: atIso,
@@ -1161,6 +1191,7 @@ export function startDesktopBase(
     : undefined;
   const parentId = own?.parentId ?? (own ? null : forkOf?.id ?? null);
 
+  const ttl = promptCacheTtl(projectDir, env);
   let activeBase: ActiveDesktopBase | null = null;
   if (!parentId) {
     const lifetimeMs = config.lifetimeMin * 60_000;
@@ -1171,7 +1202,7 @@ export function startDesktopBase(
         b.packet !== false &&
         !b.parentId &&
         (!sessionId || b.sessionId !== sessionId) &&
-        isDesktopBaseActive(b, now, lifetimeMs),
+        isDesktopBaseActive(b, now, lifetimeMs, b.project === projectDir ? ttl : promptCacheTtl(b.project, env)),
     );
     if (other) activeBase = { id: other.id, startedAt: other.startedAt, model: other.model };
   }
@@ -1190,6 +1221,7 @@ export function startDesktopBase(
     model,
     modelSource,
     startedAt: new Date(now).toISOString(),
+    cacheLifetimeMs: desktopLifetimeMs({ project: projectDir }, config.lifetimeMin * 60_000, ttl),
     packetHash: dp.fullPacket.hash,
     desktopPacketHash: dp.hash,
     packetBytes: dp.bytes,
@@ -1297,6 +1329,7 @@ export function recordKeepWarmSession(
     model,
     modelSource: req.model?.trim() ? 'session' : 'unknown',
     startedAt: new Date(now).toISOString(),
+    cacheLifetimeMs: desktopLifetimeMs({ project: projectDir }, undefined, promptCacheTtl(projectDir, env)),
     packetHash: '',
     desktopPacketHash: '',
     packetBytes: 0,

@@ -66,9 +66,11 @@ export const DEFAULTS: Config = {
   projects: {},
 };
 
+export const DEFAULT_MEMORY_INDEX = '~/.config/faber-memory/state/MEMORY.md';
+
 /** Default packet: the memory index, the entry file, master PRD and architecture, when present. */
 export const DEFAULT_PACKET = [
-  '~/.config/faber-memory/state/MEMORY.md',
+  DEFAULT_MEMORY_INDEX,
   'AGENTS.md',
   'CLAUDE.md',
   'docs/master-prd.md',

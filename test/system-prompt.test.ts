@@ -417,3 +417,65 @@ test('05 AC-49: Antigravity runs are unchanged', async () => {
   assert.equal(runRec?.base, 'prefix');
   assert.equal(e.agyCalls().length, 1);
 });
+
+test('05 AC-86, AC-88: nested imports stay local and a shared file requires direct selection', () => {
+  const e = setup();
+  const shared = path.join(e.root, 'shared.md');
+  fs.writeFileSync(shared, 'Shared document marker');
+  fs.writeFileSync(path.join(e.root, 'other.md'), 'Other document marker');
+  fs.writeFileSync(path.join(e.project, 'AGENTS.md'), '@docs/guide.md');
+  fs.writeFileSync(path.join(e.project, 'docs', 'guide.md'), 'Guide marker\n@../../shared.md\n@~/other.md');
+  const packet = buildPacket(e.ctx().config, e.project);
+  assert.match(packet.text, /Guide marker/);
+  assert.doesNotMatch(packet.text, /document marker/);
+  assert.equal(packet.skipped.filter((s) => s.includes('outside project')).length, 2);
+
+  e.writeConfig({ projects: { [e.project]: { packet: ['AGENTS.md', '~/shared.md', '../shared.md'] } } });
+  const config = e.ctx().config;
+  const selected = buildPacket(config, e.project);
+  assert.equal(selected.text.match(/Shared document marker/g)?.length, 1);
+  assert.doesNotMatch(selected.text, /Other document marker/);
+  assert.doesNotMatch(buildPacket(config, e.project, { devExcludes: ['~/shared.md'] }).text, /Shared document marker/);
+  fs.writeFileSync(shared, '-----BEGIN PRIVATE KEY-----');
+  assert.throws(() => buildPacket(config, e.project), /packet refused/);
+});
+
+test('05 AC-87: both listed and imported files respect the destination of a linked directory', () => {
+  const e = setup();
+  const shared = path.join(e.root, 'shared');
+  fs.mkdirSync(shared);
+  fs.writeFileSync(path.join(shared, 'one.md'), 'Outside marker one');
+  fs.writeFileSync(path.join(shared, 'two.md'), 'Outside marker two');
+  fs.symlinkSync(shared, path.join(e.project, 'linked'), 'junction');
+  fs.symlinkSync(path.join(e.project, 'docs'), path.join(e.project, 'local'), 'junction');
+  fs.writeFileSync(path.join(e.project, 'AGENTS.md'), '@linked/one.md\n@local/master-prd.md');
+  e.writeConfig({ projects: { [e.project]: { packet: ['AGENTS.md', 'linked/two.md', 'docs/master-prd.md'] } } });
+  const packet = buildPacket(e.ctx().config, e.project);
+  assert.doesNotMatch(packet.renderedText, /Outside marker/);
+  assert.equal(packet.skipped.length, 2);
+  assert.equal(packet.text.match(/# PRD/g)?.length, 1);
+  const excluded = buildPacket(e.ctx().config, e.project, { devExcludes: ['docs/master-prd.md'] });
+  assert.doesNotMatch(excluded.text, /# PRD/);
+});
+
+test('05 AC-86: CLI fork input and MCP system prompt both omit an outside document', async () => {
+  const e = setup();
+  fs.writeFileSync(path.join(e.project, 'AGENTS.md'), 'Included marker\n@docs/guide.md');
+  fs.writeFileSync(path.join(e.project, 'docs', 'guide.md'), '@~/shared.md');
+  fs.writeFileSync(path.join(e.root, 'shared.md'), 'Omitted marker');
+  const cli = e.cli(['run', '--project', e.project, '--route', 'fork', 'summarize']);
+  assert.equal(cli.code, 0, cli.stderr);
+  const input = e.calls().map((c) => c.stdin).join('\n');
+  assert.match(input, /Included marker/);
+  assert.doesNotMatch(input, /Omitted marker/);
+
+  const server = new McpServer(e.ctx());
+  const res = await server.callTool('cache_run', { project: e.project, route: 'system-prompt', tasks: ['summarize'] });
+  assert.notEqual(res.isError, true);
+  const call = e.calls().find((c) => c.args.includes('--append-system-prompt-file'));
+  assert.ok(call);
+  const file = call.args[call.args.indexOf('--append-system-prompt-file') + 1];
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /Included marker/);
+  assert.doesNotMatch(text, /Omitted marker/);
+});

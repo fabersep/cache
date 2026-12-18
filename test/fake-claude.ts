@@ -217,6 +217,7 @@ async function main(): Promise<void> {
   const first = {
     input_tokens: 3,
     cache_creation_input_tokens: overrideWrite !== null ? overrideWrite : (total - read - 3 > 0 ? total - read - 3 : 0),
+    ...(process.env.FAKE_SHORT_WRITE ? { cache_creation: { ephemeral_1h_input_tokens: 0 } } : {}),
     cache_read_input_tokens: overrideRead !== null ? overrideRead : read,
     output_tokens: 2,
   };

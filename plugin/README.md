@@ -17,6 +17,8 @@ Restart the Claude desktop app after installing.
 
 ## Behavior
 
+The desktop base needs a [shared document](../docs/guide.md#choose-what-goes-into-the-packet) beyond the instruction files. The 50-minute keep-warm schedule assumes a one-hour prompt cache. For a five-minute cache, use `/faber-cache-base no` and leave the standalone keep-warm skill off.
+
 - `/faber-cache-base` calls `faber-cache desktop-base` to render the desktop packet (Feature 05 packet minus files the app already auto-loads) into `Read`-sized files, records the base in `~/.faber/cache/desktop-bases.json`, reads each file into the session, turns keep-warm on (default span `keepWarmHours`, 4 hours; `/faber-cache-base 18:00` for an end time, `/faber-cache-base no` for off), and reports once with the one-line usage note.
 - Several bases: a base is known by its session, so bases of other sessions are never replaced; the skill run again in the same session refreshes its base. A base started while another base of the same project and model is active is kept, with a warning. Run in a fork of a base, `/faber-cache-base` starts a sub-base that reads no file (the packet is already there); `faber-cache status` lists bases as a tree. A fork of a fork that is not a base counts as a fork of the nearest base. The base names its session `Base · <model> · <day.month> <HH:MM> · <project>` through the app's title tool, and the hook asks each fork, on its first prompt only, to name itself after its task.
 - `/faber-cache-keep-warm` keeps any session warm with no packet (`/faber-cache-keep-warm 18:00`, or `no` to stop): it records the session as a base with no packet and runs the same watcher. Keep-warm estimates use the session's own size once the `Stop` hook has recorded it.

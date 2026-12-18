@@ -4,8 +4,8 @@
 
 ## The idea in one minute
 
-- **Claude caches the start of every request for an hour.** If the next request starts with exactly the same text, that part is read from cache at 0.05x the input price instead of sent fresh. Writing something into the cache costs 2x. Every read starts the hour again.
-- **Only an exact match counts.** A new session starts with the app's own head (system prompt and tools), then your first message, then the files it reads. Your first message is different every time, so the project files read after it never match another session's: **each session writes them again**.
+- **This example uses a [one-hour cache](guide.md#cache-lifetime) and Opus 5.5 prices.** If the next request starts with exactly the same text, that part is read from cache at 0.05x the input price instead of sent fresh. Writing something into the cache costs 2x. Every read starts the hour again.
+- **Only an exact match counts.** A new session starts with the app's own head (system prompt and tools), then your first message, then the files it reads. When the first messages differ, the project files read after them fall outside the shared prefix and each session writes them again.
 - **FaberSEP Cache puts your project files where they match.** On the desktop app they go into one **base** session, and every task is a **fork** of it: a copy of the base's conversation, so its start matches the base exactly. In the terminal `faber-cache open` does the same with a **terminal base** that holds them in its system prompt; headless tasks (`faber-cache run`) fork one shared headless base the same way.
 - **It keeps that start warm.** A fork's first request reads the base and starts its hour again. When nobody forks for a while, a small **ping** does it, until the end time you chose.
 
@@ -22,7 +22,7 @@ session 3  [head][your msg][project files]...              ├─ fork 2 [your m
 
 ### 1. `/faber-cache-base 18:00` (once in the morning)
 
-1. The skill runs `faber-cache desktop-base`. It collects the **packet**: the project files the app does not load by itself (the master PRD and architecture by default; `CLAUDE.md`, `AGENTS.md` and imports are already loaded by the app, so they are left out). It scans them for secrets and machine paths, cuts them into files small enough for one `Read` each, and records the base in `~/.faber/cache/desktop-bases.json`.
+1. The skill runs `faber-cache desktop-base`. It collects the **packet**: the project files the app does not load by itself (the master PRD and architecture by default; `CLAUDE.md`, `AGENTS.md` and imports are [assumed to be loaded](guide.md#choose-what-goes-into-the-packet), so they are left out). It scans them for secrets and machine paths, cuts them into files small enough for one `Read` each, and records the base in `~/.faber/cache/desktop-bases.json`.
 2. The skill reads every file, so the packet becomes part of this session's conversation. Now the base holds the app's head, the auto-loaded files and the packet.
 3. It names the session `Base · <model> · <day.month> <HH:MM> · <project>` and starts **keep-warm** until 18:00 (step 3).
 
@@ -83,7 +83,7 @@ Every request sends the whole conversation again (read from cache, but on every 
 
 - An entry is a whole prefix, not a delta. The base is entry `ABC`; a fork's first request (`ABC` + `D`) reads `ABC` and creates `ABCD`; the fork's next request reads `ABCD`.
 - A read refreshes only the entry it hits. That is why only a fork's **first** request keeps the base warm, and why the watcher counts only base prompts and forks' first prompts.
-- Claude Code uses one-hour entries: a write costs 2x the input price, a read 0.05x on Opus 5.5 and Sonnet 5.5 (0.1x on other models).
+- For one-hour entries, a write costs 2x the input price, a read 0.05x on Opus 5.5 and Sonnet 5.5 (0.1x on other models).
 
 ### The key
 

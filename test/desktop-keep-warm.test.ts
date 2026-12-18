@@ -1055,3 +1055,22 @@ test('06 AC-69: a replaced base stays idle even when keep-warm was also turned o
   });
   assert.deepEqual(f.watcher.step(), { action: 'idle', reason: 'replaced' });
 });
+
+test('06 AC-33, AC-69: a refresh replaces a silently stopped watcher without another watcher write', () => {
+  const f = offFixture('refresh-off');
+  planDesktopKeepWarm(f.e.home, { baseId: f.baseId, until: 'no', now: f.clock.t });
+  f.clock.t = localTime(15, 5);
+  assert.deepEqual(f.watcher.step(), { action: 'idle', reason: 'off' });
+  startDesktopBase(f.e.home, f.e.ctx().config, {
+    project: f.e.project,
+    model: 'claude-opus-5-5',
+    sessionId: 'sess-refresh-off',
+    now: f.clock.t,
+  });
+  const saved = f.reg.get(f.baseId);
+  assert.equal(saved?.status, 'replaced');
+  assert.equal(saved?.keepWarm?.state, 'replaced');
+  f.clock.t = localTime(15, 10);
+  assert.deepEqual(f.watcher.step(), { action: 'idle', reason: 'replaced' });
+  assert.deepEqual(f.reg.get(f.baseId), saved);
+});

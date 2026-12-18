@@ -22,7 +22,7 @@ Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-
 | Gap check (`FR-04`) | Run (2026-12-17) | Keep-warm off: forks at 10 and 55 minutes read 100% of the base, the 65-minute fork read 22% and wrote the base again (miss). Keep-warm on: every fork read 100%; each ping wrote 0.3K to 1.0K |
 | Headless task check (`FR-05`) | Run (2026-12-17) | Default route: 7 to 11% saved at 10 tasks that need the project docs, none on tasks that do not; fork route: 64% and 30 to 35% |
 
-The README's "What it saves" table and chart are drawn from the 2026-12-17 working day: the day is complete and meets every `P0` target (feature 12 §2.3). The chart and the team table apply that day's median start costs to a day of 2 to 30 sessions ([`bench/figures/savings-chart.mjs`](../bench/figures/savings-chart.mjs)).
+The README's "What it saves" table and chart are drawn from the 2026-12-17 working day: the day is complete and meets every `P0` target (feature 12 §2.3). The chart and the [team projections](savings.md#team-projections) apply that day's median start costs to a day of 2 to 30 sessions ([`bench/figures/savings-chart.mjs`](../bench/figures/savings-chart.mjs)).
 
 ## Method
 
@@ -148,6 +148,17 @@ One real working day on this repository, Opus 5.5, Claude Code 2.1.348 and 2.1.3
 - **Against every fork as a fresh session, the day is only 3% (terminal) and 8% (desktop) cheaper.** The base saves on each start, about $0.30 to $0.34, and the start is a small part of a fork's work. The day saves more against one long session (28% and 33%), and that figure is a model.
 - **A fresh terminal session read nothing from cache.** Two plain `claude` sessions in the terminal each wrote their whole first request (34.4K and 34.5K). So a terminal fresh start pays the whole prefix as a write. A desktop fresh session read 28.4K of its head.
 - A desktop fork of the next day whose first step was `/compact` read 29% of its base. It is outside this day and would be marked `compacted first`.
+
+### What changes when setup is included?
+
+Using the unrounded costs in the [day report data](../bench/results/2026-12-17-day.json), add all base costs to the first-request input costs of the five counted forks on each interface. Compare that sum with the same five modeled fresh starts.
+
+| Starts including setup | With bases | Fresh | Saving |
+| :--- | ---: | ---: | ---: |
+| Terminal, three bases | $1.56 | $1.88 | 17% |
+| Desktop, one base | $0.63 | $1.75 | 64% |
+
+For the whole day, compare the fresh-session totals with the long-session totals at the 500K threshold. Starting fresh for each task alone costs 26.0% less in the terminal and 27.3% less on desktop in the model. Neither simulated session reached that compaction threshold. This workflow effect accounts for much of the 28% and 33% comparison. The incremental comparison with fresh sessions uses a different denominator (3% and 8%).
 
 ## Hand-off, measured after the fact
 

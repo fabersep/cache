@@ -60,7 +60,7 @@ export function terminalStatus(home: string, config: Config, projectDir: string,
     .filter((b) => b.status !== 'replaced')
     .sort((a, b) => Date.parse(b.builtAt) - Date.parse(a.builtAt))
     .map((b) => {
-      const until = Date.parse(b.lastReadAt) + lifetimeMs(config);
+      const until = Date.parse(b.lastReadAt) + lifetimeMs(config, b);
       const w = watchers.find((x) => x.key === b.key);
       return {
         key: b.key,
@@ -153,6 +153,7 @@ export function renderTerminalBand(
         .sort((a, b) => Date.parse(b.builtAt) - Date.parse(a.builtAt))[0] ?? null;
 
   if (!base && !live) return { line: '', hasFirstMessage: false };
+  const ttl = lifetimeMs(config, base ?? live!);
   const builtIso = base?.builtAt ?? live!.baseBuiltAt;
   const builtLabel = `fork of base ${hhmm(builtIso)}`;
 
@@ -163,8 +164,8 @@ export function renderTerminalBand(
       ? 'base unknown'
       : base.status !== 'current'
         ? `base ${base.status}`
-        : nowMs <= Date.parse(base.lastReadAt) + lifetimeMs(config)
-          ? `base likely warm until ${hhmm(new Date(Date.parse(base.lastReadAt) + lifetimeMs(config)).toISOString())}`
+        : nowMs <= Date.parse(base.lastReadAt) + ttl
+          ? `base likely warm until ${hhmm(new Date(Date.parse(base.lastReadAt) + ttl).toISOString())}`
           : 'base likely expired';
     return { line: `${builtLabel} · waiting for 1st msg (${warm})`, hasFirstMessage: false };
   }
@@ -175,7 +176,7 @@ export function renderTerminalBand(
   // Fork's own cache expiry clock time (no remaining minutes per R-04: no idle redraws).
   const expiresAtMs =
     pc?.expiresAtMs ??
-    (live?.lastRequestAt ? Date.parse(live.lastRequestAt) + lifetimeMs(config) : null);
+    (live?.lastRequestAt ? Date.parse(live.lastRequestAt) + (pc?.ttlMs ?? ttl) : null);
   if (expiresAtMs !== null) {
     const exp = hhmm(new Date(expiresAtMs).toISOString());
     parts.push(nowMs > expiresAtMs ? `cache likely expired at ${exp} (next msg writes fresh)` : `warm until ${exp}`);

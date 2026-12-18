@@ -720,3 +720,27 @@ test('07 AC-39: card format 2 carries the start fields', () => {
   assert.equal(c.startSavedShare, 0.389);
   assert.match(r.stdout, /desktop starts: ~119K with the base instead of ~194K as fresh sessions, 39% less/);
 });
+
+test('07 AC-44 to AC-46: count opens even without usage and distinguish measured savings', () => {
+  const e = setup();
+  const args = ['open', '--project', e.project, '--keep-warm', 'off'];
+  assert.equal(e.cli(args, { FAKE_OPEN_TELEMETRY: '1' }).code, 0);
+  assert.equal(e.cli(args).code, 0);
+  const summary = e.cli(['stats', '--today']);
+  assert.equal(summary.code, 0, summary.stderr);
+  assert.match(summary.stdout, /2 opens/);
+  assert.match(summary.stdout, /not measured for interactive opens/i);
+  assert.doesNotMatch(summary.stdout, /no fork or run/);
+  const card = e.cli(['stats', '--card']);
+  assert.equal(card.code, 0, card.stderr);
+  assert.match(card.stdout, /2 completed interactive opens \(savings not measured\)/);
+  assert.doesNotMatch(card.stdout, /nothing saved yet|\$0\.00 saved/);
+  const json = cardJson(card.stdout);
+  assert.equal(json.cardVersion, 2);
+  assert.equal(json.terminalRuns, 0);
+  assert.ok(!('opens' in json));
+  run(e, Date.now());
+  const mixed = e.cli(['stats', '--today']);
+  assert.match(mixed.stdout, /saved: +at least/);
+  assert.match(mixed.stdout, /Savings exclude interactive opens/);
+});

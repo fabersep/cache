@@ -255,7 +255,7 @@ export function statusBand({
   sessionLastRequestAt = null,
   live = null,
   nowMs = Date.now(),
-  lifetimeMs = DEFAULT_LIFETIME_MS,
+  lifetimeMs,
   handoffWarnAt = null,
   priceSteps = null,
 }) {
@@ -279,7 +279,9 @@ export function statusBand({
   } else {
     latestMs = ownLastMs;
   }
-  const warmUntilMs = latestMs > 0 ? latestMs + lifetimeMs : 0;
+  const saved = base.cacheLifetimeMs;
+  const ttl = lifetimeMs ?? (Number.isFinite(saved) && saved > 0 ? saved : DEFAULT_LIFETIME_MS);
+  const warmUntilMs = latestMs > 0 ? latestMs + ttl : 0;
   const health = healthPart({ base, kind, nowMs });
   // Feature 09 FR-01.4: a base not ok shows its state in place of its likely-warm time; a fork keeps its own.
   const baseHealthy = !(base.health && base.health.state);
@@ -398,7 +400,6 @@ export async function renderStatusBand($, e, options = {}) {
 export async function renderStatusBandView($, e, options = {}) {
   const recordsPath = await resolveRecordsPath($, options);
   const nowMs = typeof options.now === 'function' ? options.now() : Date.now();
-  const lifetimeMs = options.lifetimeMs || DEFAULT_LIFETIME_MS;
 
   const sessionLastRequestAt = options.lastRequestAt ?? e?.lastRequestAt ?? e?.session?.lastRequestAt ?? null;
   const liveBySession = options.live || null;
@@ -428,7 +429,7 @@ export async function renderStatusBandView($, e, options = {}) {
     sessionLastRequestAt,
     live: (liveBySession && ctx.sessionId && liveBySession[ctx.sessionId]) || null,
     nowMs,
-    lifetimeMs,
+    lifetimeMs: options.lifetimeMs,
     handoffWarnAt,
     priceSteps,
   });
