@@ -102,7 +102,7 @@ The watcher writes a heartbeat while it waits, so `faber-cache status` can tell 
 
 ### Files
 
-Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `desktop-bases.json` (desktop bases, their forks and keep-warm), `terminal-bases.json` (terminal bases and their watchers), `registry.json` (fork-route bases of `run --route fork`), `packets/` (rendered packets), `records/` (one line per run and desktop event), `desktop-usage-cache.json` (token counts per session), `handoffs/`, `health.json`, `statusline/` (terminal hand-off inputs), `locks/`, `errors.jsonl`, `reports/`, and `desktop-plugin.json` (keep-warm span and keep-awake for the desktop app). Nothing is written inside your project. No data leaves your computer unless you choose to open an issue with `faber-cache report`.
+Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `desktop-bases.json` (desktop bases, their forks and keep-warm), `terminal-bases.json` (terminal bases and their watchers), `registry.json` (fork-route bases of `run`), `packets/` (rendered packets), `records/` (one line per run and desktop event), `desktop-usage-cache.json` (token counts per session), `handoffs/`, `health.json`, `statusline/` (terminal hand-off inputs), `locks/`, `errors.jsonl`, `reports/`, and `desktop-plugin.json` (keep-warm span and keep-awake for the desktop app). Nothing is written inside your project. No data leaves your computer unless you choose to open an issue with `faber-cache report`.
 
 ### Where to read more
 
