@@ -98,7 +98,7 @@ A fork grows as its task goes on, and every request reads the whole context agai
 1. When the status band shows the hand-off warning, run `/faber-handoff`. It writes a short summary of the task.
 2. Fork the base again (in the terminal: `/clear`) and run `/faber-continue` as the first message.
 
-The new session reads the whole base from cache and adds only the summary. Two real hand-offs (2026-12-17) cost about $0.25 each and paid for themselves after about 12 requests. In the terminal the project files survive `/compact`, because they sit in the system prompt; a hand-off there still starts from a short summary of the task. [How long to keep one session](docs/guide.md#how-long-to-keep-one-session)
+The new session reads the whole base from cache and adds only the summary. Two real hand-offs (2026-12-17) cost about $0.25 each and paid for themselves after about 12 requests. So hand off each time the warning shows, unless the task is nearly done. In the terminal the project files survive `/compact`, because they sit in the system prompt; a hand-off there still starts from a short summary of the task. [How long to keep one session](docs/guide.md#how-long-to-keep-one-session)
 
 ## Load less into every session
 

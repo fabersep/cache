@@ -16,7 +16,7 @@ const rows = [
     notes: [['Project files are gone: the model cannot quote them', C.write], ['First request: 20K read, 37K written (measured)', C.muted]] },
   { y: 290, title: '/faber-handoff, Fork the base, /faber-continue',
     after: [['head', 20, ''], ['project', 49, 'Project files'], ['work', 3, '']],
-    notes: [['Project files kept, read from cache', C.ok], ['About 3K written; $0.25 a hand-off (measured)', C.muted]] },
+    notes: [['Project files kept, read from cache', C.ok], ['About 3K written (measured)', C.muted]] },
 ];
 
 const out = [];

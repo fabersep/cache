@@ -30,7 +30,7 @@
 <text x="568.975" y="312" font-size="12" fill="#1f2328" text-anchor="middle">Project files</text>
 <rect x="606.95" y="290" width="6" height="34" rx="4" fill="#ffb86b" stroke="#ffffff" stroke-width="1.5"/>
 <text x="500" y="346" font-size="13" fill="#2f9e6b">Project files kept, read from cache</text>
-<text x="500" y="365" font-size="13" fill="#59636e">About 3K written; $0.25 a hand-off (measured)</text>
+<text x="500" y="365" font-size="13" fill="#59636e">About 3K written (measured)</text>
 <rect x="40" y="416" width="14" height="14" rx="3" fill="#d0d7de"/>
 <text x="60" y="428" font-size="12" fill="#59636e">App's head (shared by every session)</text>
 <rect x="310.4" y="416" width="14" height="14" rx="3" fill="#6ea8fe"/>
