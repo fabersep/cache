@@ -2,7 +2,7 @@
 id: architecture
 type: architecture
 status: draft
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # FaberSEP Cache — Architecture
@@ -54,7 +54,7 @@ It drives the engines' own CLIs under the developer's existing logins; it never 
 | `src/report.ts` | `faber-cache report`: versions, platform, states, allowlisted error fields and the last day's records; redaction (project paths and names to a short hash, home to `~`, e-mail, user and machine names, the secret scan); a `gh` issue or a prefilled link only after a yes | feature 09 `FR-06` |
 | `src/bin.ts` | Starts an engine binary; a `.js` path runs through Node, so the same settings work on Windows | feature 09 `FR-07` |
 | `src/terminal-base.ts`, `src/terminal-open.ts`, `src/terminal-watcher.ts`, `src/terminal-status.ts` | Terminal base route of `open` (feature 11): the key (system-prompt key parts plus a stem without the packet hash), `terminal-bases.json`, the four open cases and their one line, the optional confirmation, the headless build (retried once), the interactive fork under the key's lock, the missing-base recovery, the fork's first request from telemetry (last read and health), one detached watcher per key (heartbeat, single owner, 50-minute headless resume ping, lapse, end time, packet and login checks, `caffeinate -i` on macOS), and the `status` section and status band | feature 11 `FR-01` to `FR-07` |
-| `plugin/` | Separate Claude desktop plugin (`faber-cache-base`, `faber-cache-keep-warm` and `faber-cache-report` skills, hooks, status band mod); calls `faber-cache` commands and keeps no packet logic of its own. The hooks keep each desktop base's health on its record (fork's first request, app version, packet change), so the band shows it without reading anything else | feature 06 `FR-01`, `FR-02`, `FR-06`; feature 09 `FR-04` |
+| `plugin/` | Separate Claude desktop plugin (`faber-cache-base`, `faber-cache-keep-warm` and `faber-cache-report` skills, hooks, status band mod); calls `faber-cache` commands and keeps no packet logic of its own. The hooks keep each desktop base's health on its record (fork's first request, app version, packet change), so the band shows it without reading anything else; the `UserPromptSubmit` hook stops a second `faber-cache-base` prompt while a base of the project is active (feature 06 `FR-02.6`) | feature 06 `FR-01`, `FR-02`, `FR-06`; feature 09 `FR-04` |
 
 ## 3. Data on disk
 

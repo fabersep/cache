@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { status } from '../src/core.js';
@@ -11,8 +12,10 @@ import {
   FORK_TITLE_INSTRUCTION,
   displayModelName,
   estimateDesktopKeepWarmCost,
+  parseBaseSkillPrompt,
   recordKeepWarmSession,
   recordSessionUsage,
+  sameDesktopProject,
   startDesktopBase,
 } from '../src/desktop-base.js';
 import { planDesktopKeepWarm } from '../src/desktop-watcher.js';
@@ -86,7 +89,7 @@ test('06 AC-49: two sessions can each hold a current base of the same project an
   assert.equal(current.length, 4);
 });
 
-// FR-02.6: guard (warning only until R-09 is answered)
+// FR-02.6: guard, warning once the request is made
 
 test('06 AC-51: a second base while a base is active is kept, with a warning naming its start time', () => {
   const e = setup();
@@ -140,6 +143,63 @@ test('06 AC-51: a base with a running watcher is active even when last read over
     now: t1000,
   });
   assert.equal(second.activeBase?.id, first.base.id);
+});
+
+// FR-02.6: guard before any request (R-09 answered 2026-12-18)
+
+test('06 AC-50: the hook stops a second base prompt while a base of the project is active', () => {
+  const e = setup();
+  const now = Date.now();
+  startDesktopBase(e.home, e.ctx().config, { project: e.project, model: OPUS, sessionId: 'sess-b', hostSessionId: 'local_b', now });
+  const hook = (session: string, prompt: string, cwd = e.project): string =>
+    e.cli(['desktop-hook-prompt'], { CLAUDE_CODE_SESSION_ID: session }, JSON.stringify({ session_id: session, prompt, cwd })).stdout;
+
+  for (const prompt of ['/faber-cache-base', '/faber-cache-desktop:faber-cache-base 18:00']) {
+    const out = JSON.parse(hook('sess-new', prompt)) as { decision: string; reason: string };
+    assert.equal(out.decision, 'block', prompt);
+    assert.match(out.reason, /a base of this project is already active \(Opus 5\.5, started \d\d:\d\d\)/);
+    assert.match(out.reason, /Fork it for this task, or run \/faber-cache-base new/);
+  }
+  // A stopped prompt records nothing for the session.
+  assert.equal(new DesktopBaseRegistry(e.home).load().length, 1);
+
+  assert.equal(hook('sess-new', '/faber-cache-base new 18:00'), '', '`new` goes on');
+  assert.equal(hook('sess-new', '/faber-cache-baseline'), '', 'another command');
+  assert.equal(hook('sess-new', 'please run /faber-cache-base'), '', 'not a typed skill prompt');
+  assert.equal(hook('sess-b', '/faber-cache-base'), '', 'the base refreshes itself');
+  const other = path.join(path.dirname(e.project), 'other');
+  fs.mkdirSync(other);
+  assert.equal(hook('sess-new', '/faber-cache-base', other), '', 'another project');
+  // A fork's first prompt carries the fork note; the skill there starts a sub-base.
+  const forkOut = hook('sess-f', forkNote('local_b', '/faber-cache-base'));
+  assert.doesNotMatch(forkOut, /"decision"/);
+  assert.equal(hook('sess-f', '/faber-cache-base'), '', 'a known fork starts a sub-base');
+});
+
+test('06 AC-50: no stop once the base is no longer active', () => {
+  const e = setup();
+  const old = Date.now() - 3 * 60 * 60_000;
+  startDesktopBase(e.home, e.ctx().config, { project: e.project, model: OPUS, sessionId: 'sess-b', hostSessionId: 'local_b', now: old });
+  const out = e.cli(
+    ['desktop-hook-prompt'],
+    { CLAUDE_CODE_SESSION_ID: 'sess-new' },
+    JSON.stringify({ session_id: 'sess-new', prompt: '/faber-cache-base', cwd: e.project }),
+  ).stdout;
+  assert.equal(out, '');
+});
+
+test('06 FR-02.6: a git worktree of the project counts as the same project', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'faber-cache-wt-'));
+  const main = path.join(root, 'repo');
+  const wt = path.join(main, '.claude', 'worktrees', 'w1');
+  fs.mkdirSync(path.join(main, '.git', 'worktrees', 'w1'), { recursive: true });
+  fs.mkdirSync(wt, { recursive: true });
+  fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'w1')}\n`);
+  assert.equal(sameDesktopProject(main, wt), true);
+  assert.equal(sameDesktopProject(main, root), false);
+  assert.deepEqual(parseBaseSkillPrompt('/faber-cache-desktop:faber-cache-base new'), { isNew: true });
+  assert.deepEqual(parseBaseSkillPrompt('  /faber-cache-base 18:00'), { isNew: false });
+  assert.equal(parseBaseSkillPrompt('/faber-cache-keep-warm'), null);
 });
 
 test('06 AC-52: a base on another model gets no warning, and both are listed apart', () => {

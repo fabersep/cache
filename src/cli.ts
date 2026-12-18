@@ -12,6 +12,8 @@ import { FORK_ID_ENV, sweepDeadLiveForks } from './terminal-live.js';
 import { acquire, unlock } from './lock.js';
 import {
   DesktopBaseRegistry,
+  desktopBaseGuard,
+  displayModelName,
   FORK_TITLE_INSTRUCTION,
   loadDesktopPluginSettings,
   markDesktopBaseStale,
@@ -454,14 +456,42 @@ async function main(argv: string[]): Promise<number> {
       let sessionId: string | null = process.env.CLAUDE_CODE_SESSION_ID?.trim() || null;
       const hostSessionId = process.env.CLAUDE_CODE_HOST_SESSION_ID?.trim() || null;
       let prompt = '';
+      let cwd = process.cwd();
       if (raw.trim()) {
         try {
           const parsed = JSON.parse(raw) as Record<string, unknown>;
           if (typeof parsed.session_id === 'string' && parsed.session_id.trim()) sessionId = parsed.session_id.trim();
           if (typeof parsed.prompt === 'string') prompt = parsed.prompt;
+          if (typeof parsed.cwd === 'string' && parsed.cwd.trim()) cwd = parsed.cwd.trim();
         } catch {
           // Ignore malformed hook input; never block the prompt.
         }
+      }
+      // FR-02.6 (R-09): stop a second base prompt before any request while a base of the project is active.
+      let active: ReturnType<typeof desktopBaseGuard> = null;
+      try {
+        active = desktopBaseGuard(ctx.home, {
+          sessionId,
+          prompt,
+          cwd,
+          now: ctx.now(),
+          lifetimeMs: ctx.config.lifetimeMin * 60_000,
+        });
+      } catch {
+        active = null; // The guard never fails the prompt.
+      }
+      if (active) {
+        const names = active.map((b) => `${displayModelName(b.model)}, started ${localHHMM(b.startedAt)}`).join('; ');
+        const one = active.length === 1;
+        console.log(
+          JSON.stringify({
+            decision: 'block',
+            reason:
+              `FaberSEP Cache: ${one ? 'a base' : 'bases'} of this project ${one ? 'is' : 'are'} already active (${names}). ` +
+              `Fork ${one ? 'it' : 'one'} for this task, or run /faber-cache-base new to start a base anyway.`,
+          }),
+        );
+        return 0;
       }
       const act = new DesktopBaseRegistry(ctx.home).recordPromptActivity({
         sessionId,

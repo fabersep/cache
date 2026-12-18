@@ -410,6 +410,53 @@ export function displayModelName(model: string): string {
 }
 
 /**
+ * A typed `faber-cache-base` skill prompt, with or without the plugin prefix (FR-02.6, R-09: the hook
+ * sees the prompt as typed, before the skill is expanded). `isNew` is true when the first argument is `new`.
+ */
+export function parseBaseSkillPrompt(prompt: string): { isNew: boolean } | null {
+  const m = /^\s*\/(?:faber-cache-desktop:)?faber-cache-base(?=\s|$)([\s\S]*)$/.exec(prompt);
+  if (!m) return null;
+  return { isNew: /^\s*new(?:\s|$)/i.test(m[1]) };
+}
+
+/** Two project folders are one project when they are the same folder or git worktrees of one repository. */
+export function sameDesktopProject(a: string, b: string): boolean {
+  if (a === b) return true;
+  return gitMainCheckoutRoot(a) === gitMainCheckoutRoot(b);
+}
+
+/**
+ * The second-base guard before any request (FR-02.6, AC-50): the active bases of the prompt's project
+ * when `prompt` is a `faber-cache-base` prompt (not `new`) in a session that is not itself a base or a
+ * fork of one; otherwise `null`. The hook input carries no model (R-08), so any active base of the project
+ * counts, newest first.
+ */
+export function desktopBaseGuard(
+  home: string,
+  opts: { sessionId: string | null; prompt: string; cwd: string; now: number; lifetimeMs: number },
+): ActiveDesktopBase[] | null {
+  const skill = parseBaseSkillPrompt(opts.prompt);
+  if (!skill || skill.isNew) return null;
+  if (extractForkParentHostId(opts.prompt)) return null;
+  const bases = new DesktopBaseRegistry(home).load();
+  const sid = opts.sessionId;
+  // The same session refreshes its own base, and a fork becomes a sub-base: neither writes the packet again.
+  if (sid && bases.some((b) => b.sessionId === sid || b.forkSessionIds?.includes(sid))) return null;
+  const project = resolveProject(opts.cwd);
+  const active = bases
+    .filter(
+      (b) =>
+        b.packet !== false &&
+        !b.parentId &&
+        sameDesktopProject(b.project, project) &&
+        isDesktopBaseActive(b, opts.now, opts.lifetimeMs),
+    )
+    .reverse()
+    .map((b) => ({ id: b.id, startedAt: b.startedAt, model: b.model }));
+  return active.length > 0 ? active : null;
+}
+
+/**
  * Added to a fork's first prompt by the `UserPromptSubmit` hook (FR-07.3): the app names a fork after
  * the base's first message, so the model names it after its own task. It comes after the base's prefix.
  */
@@ -1129,7 +1176,7 @@ export function startDesktopBase(
     const lifetimeMs = config.lifetimeMin * 60_000;
     const other = known.find(
       (b) =>
-        b.project === projectDir &&
+        sameDesktopProject(b.project, projectDir) &&
         b.model === model &&
         b.packet !== false &&
         !b.parentId &&

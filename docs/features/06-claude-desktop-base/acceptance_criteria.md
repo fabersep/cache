@@ -3,7 +3,7 @@ id: feature.claude-desktop-base.acceptance_criteria
 type: acceptance_criteria
 feature: claude-desktop-base
 status: in_review
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # Claude Desktop Base Plugin — Acceptance Criteria (BDD)
@@ -76,8 +76,8 @@ last_updated: 2026-12-17
 | `AC-58` | `FR-05` | Edge Case | No warning below the threshold, without usage, or in the base | `Draft` |
 | `AC-59` | `FR-05` | Edge Case | The hand-off threshold follows the plugin setting | `Draft` |
 | `AC-60` | `FR-07` | Happy Path | The base names itself after the model, day, start time and project | `Draft` |
-| `AC-61` | `FR-07` | Happy Path | A fork's first prompt gets the title instruction | `Draft` |
-| `AC-62` | `FR-07` | Edge Case | Later fork prompts, the base and other sessions get no title instruction | `Draft` |
+| `AC-61` | `FR-07` | Happy Path | A fork's first prompt gets the title instruction | `Passed` (automated, `test/desktop-v06.test.ts`) |
+| `AC-62` | `FR-07` | Edge Case | Later fork prompts, the base and other sessions get no title instruction | `Passed` (automated, `test/desktop-v06.test.ts`) |
 | `AC-63` | `FR-07` | Edge Case | Without the app's title tool the base keeps its title and says so | `Draft` |
 | `AC-64` | `FR-07` | Happy Path | Named forks read the whole base (manual measurement) | `Draft` |
 | `AC-65` | `FR-05`, `FR-06` | Edge Case | A base with no packet shows the warning | `Draft` |
