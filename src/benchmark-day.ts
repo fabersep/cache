@@ -27,6 +27,7 @@ import { TERMINAL_ROUTE } from './terminal-base.js';
 import { getPackageVersion } from './version.js';
 import { gitMainCheckoutRoot } from './config.js';
 import { listLiveForks, recoveredOpenRecord } from './terminal-live.js';
+import { handoffSecrets, handoffSection, HandoffSection } from './benchmark-handoff.js';
 
 /**
  * The day report of the savings benchmark (feature 12 FR-01, FR-02, FR-03, FR-07): reads what
@@ -76,6 +77,8 @@ export function parseBenchRequests(text: string, sessionId: string): BenchReques
       model: typeof msg?.model === 'string' ? msg.model : null,
       version: typeof e.version === 'string' ? e.version : null,
       ...(prev?.afterCompact || (!prev && compacted) ? { afterCompact: true } : {}),
+      // A message's lines share one stop reason; the last one named wins (FR-09.2).
+      ...((typeof msg?.stop_reason === 'string' ? msg.stop_reason : prev?.stop) ? { stop: typeof msg?.stop_reason === 'string' ? msg.stop_reason : prev!.stop } : {}),
     });
     compacted = false;
   }
@@ -210,6 +213,8 @@ export interface DayReport {
   targets: Target[];
   /** FR-07.3: true only when the day is complete and every P0 target is met. */
   readmeRedraw: boolean;
+  /** FR-09: the day's hand-offs, or null on a day with no hand-off record. */
+  handoffs: HandoffSection | null;
 }
 
 export interface DayOptions {
@@ -635,6 +640,7 @@ export function dayReport(o: DayOptions): DayReport {
     incomplete,
     targets,
     readmeRedraw: incomplete.length === 0 && targets.every((t) => t.priority !== 'P0' || t.met === true),
+    handoffs: handoffSection({ home: o.home, project: o.project, win }, reader, w),
   };
 }
 
@@ -692,8 +698,43 @@ export function dayMarkdown(r: DayReport): string {
       out.push('');
     }
   }
+  if (r.handoffs) out.push(...handoffMarkdown(r.handoffs));
   return out.join('\n');
 }
+
+/** FR-09: one row per hand-off, the compact comparison, and the day's totals. */
+function handoffMarkdown(h: HandoffSection): string[] {
+  const out: string[] = ['### Hand-offs', '', h.modelLabel, ''];
+  out.push(
+    '| Hand-off | Surface | Old context | Summary turn | New start (base read) | Summary | Continue turn | Switch cost | Follow-up | Peak with / without | Avoided | Net | Paid back |',
+    '| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |',
+  );
+  for (const p of h.pairs) {
+    if (p.status !== 'paired') {
+      const note = p.status === 'not continued' ? `not continued (summary turn ${usd(p.summaryCost)})` : p.status;
+      out.push(`| ${p.label} | ${p.surface ?? ''} | ${k(p.oldContext)} | ${usd(p.summaryCost)} | | | | | | | | | ${note} |`);
+      continue;
+    }
+    out.push(
+      `| ${p.label} | ${p.surface ?? ''} | ${k(p.oldContext)} | ${usd(p.summaryCost)} | ${k(p.newStart)} (${k(p.newStartRead)}) | ${p.summaryBytes === null ? 'n/a' : `${p.summaryBytes} B`} | ${usd(p.continueCost)} | ${usd(p.switchCost)} | ${p.followUps} | ${k(p.peakWith)} / ${k(p.peakWithout)} | ${usd(p.avoided)} | ${signedUsd(p.net)} | ${p.payback === null ? 'not paid back' : `request ${p.payback}`} |`,
+    );
+  }
+  out.push('');
+  const compacts = h.pairs.filter((p) => p.status === 'paired' && p.compact);
+  if (compacts.length) {
+    out.push('| Hand-off | Compact instead: switch | Context after (hand-off) | Compact over the follow-up | Hand-off switch cost |', '| :--- | ---: | ---: | ---: | ---: |');
+    for (const p of compacts) out.push(`| ${p.label} | ${usd(p.compact!.cost)} | ${k(p.compact!.context)} (${k(p.newStart)}) | ${usd(p.compact!.overFollowUp)} | ${usd(p.switchCost)} |`);
+    out.push('');
+  }
+  const t = h.totals;
+  out.push(
+    `${t.paired} hand-off(s) paired: summary turns ${usd(t.summaryCost)}, new starts ${usd(t.continueCost)}, avoided ${usd(t.avoided)}, net saving ${signedUsd(t.net)}. Hand-offs not paired are listed and not in these totals.`,
+    '',
+  );
+  return out;
+}
+
+const signedUsd = (eq: number | null): string => (eq === null ? 'n/a' : eq < 0 ? `-$${toUsd(-eq).toFixed(2)}` : usd(eq));
 
 const ENTRYPOINT: Record<Surface, string> = { terminal: 'cli', desktop: 'claude-desktop' };
 
@@ -751,5 +792,6 @@ export function daySecrets(o: Pick<DayOptions, 'home' | 'project' | 'date'>): st
   const ids = new Set<string>([o.project, path.basename(o.project), o.home]);
   for (const r of terminalRecords(o)) if (at(r.at) >= win.from && at(r.at) < win.to) for (const s of [r.session, r.fromSession, r.key]) if (s) ids.add(s);
   for (const r of readDesktopRecords(o.home)) if (at(r.at) >= win.from && at(r.at) < win.to) for (const s of [r.session, r.baseId]) if (s) ids.add(s);
+  for (const s of handoffSecrets(o.home, o.project, win)) ids.add(s);
   return [...ids];
 }

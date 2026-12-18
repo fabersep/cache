@@ -44,6 +44,8 @@ export interface BenchRequest {
   version?: string | null;
   /** True when the session was compacted just before this request (a `/compact` as the fork's first step). */
   afterCompact?: boolean;
+  /** The reply's stop reason (`end_turn`, `tool_use`, ...), when the session file gives one (feature 12 FR-09.2). */
+  stop?: string | null;
 }
 
 /** The request's prompt size: what it sent, read, written and fresh together. */

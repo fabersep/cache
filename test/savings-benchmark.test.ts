@@ -59,6 +59,7 @@ test('AC-02: both fresh-start figures are produced and labelled; the conservativ
     incomplete: [],
     targets: [],
     readmeRedraw: false,
+    handoffs: null,
   });
   assert.match(md, /Fresh start \| Saving \| Whole prefix written/);
 });
