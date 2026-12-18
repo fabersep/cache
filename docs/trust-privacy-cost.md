@@ -1,0 +1,118 @@
+# Trust, privacy and cost
+
+Read this before you install FaberSEP Cache or use it on a private repository. It answers six questions: who reads your work, which files change on your machine, what keep-warm sends and costs, what stays after removal, and what teammates get. It describes version 0.10.0.
+
+**Short answer.** FaberSEP Cache has no server, no account, no API key and no telemetry of its own. It starts Claude Code (`claude`) on your machine under your existing login, so your project files go where Claude Code already sends them, and nowhere else. It does three things a plain session does not: it keeps copies of your packet files and token counts in `~/.faber/cache`, it sends short **keep-warm** requests on a schedule you choose (on by default for 4 hours), and on macOS it keeps the computer awake until then. Check your organization's rules before you send code to any AI provider.
+
+## The modes at a glance
+
+| What you do | Who reads your work | What it changes on your machine | Asks you first | What stays afterwards |
+| :--- | :--- | :--- | :--- | :--- |
+| **Install** (`npm install -g`, `claude plugin install`) | npm and GitHub serve the package and plugin; none of your project is sent | The global `faber-cache` command; the plugin in Claude Code's plugin folder | Claude Code's plugin install | Both, until you remove them |
+| **`faber-cache init`** | Runs locally; no model call | `~/.faber/cache/config.json` (the project's packet list) | — | The config |
+| **Desktop base** (`/faber-cache-base`) | Your Claude Code login's provider (Anthropic), as for any file a session reads | Rendered packet parts in `~/.faber/cache/packets/`, the base record in `desktop-bases.json`; a background watcher | The skill reports what it loaded and the keep-warm plan | Packet copies, records; the session in Claude Code |
+| **Desktop forks** (the app's **Fork**) | Same provider | Hooks add token counts per turn to `~/.faber/cache` (no message text) | — | Records |
+| **Terminal** (`faber-cache open`) | Same provider | Terminal base record, packet copy, records; a background watcher; a loopback telemetry receiver for that session only | `--confirm` asks before a build | Packet copies, records; the base session in Claude Code |
+| **Headless runs and MCP** (`faber-cache run`, `faber-cache mcp`) | Same provider; with `--engine agy`, Antigravity's provider (Google) | Records, including the first 120 characters of each task | — | Records; the sessions in the engine |
+| **`faber-cache context`** | Runs `claude` locally with no model call | The Claude Code settings file you pick (`user` by default), after a backup | Shows the exact change and waits for your yes | The changed setting and its backup |
+| **`faber-cache report`** | Nobody, until you say yes; then GitHub, as a **public** issue | A redacted report in `~/.faber/cache/reports/` | Shows the whole report and asks before sending | The report file |
+| **`faber-cache stats`**, `status`, `doctor` | Nobody; read-only, no network | Nothing (`stats --card` prints text and sends nothing) | — | — |
+
+## 1. Who reads my work?
+
+Only the provider of the engine FaberSEP Cache starts, under your login. On Claude Code that is the same provider and account your sessions use without FaberSEP Cache; the packet files are read into a session exactly like a file you open yourself. FaberSEP Cache never calls a model API itself, needs no API key, and sends no usage data anywhere.
+
+- **The packet** is the set of files a base loads. `faber-cache init` lists the memory index, `AGENTS.md`, `CLAUDE.md`, `docs/master-prd.md` and `docs/architecture.md` when present, in the project's `packet` list in `~/.faber/cache/config.json`; you can add paths there. Files Claude Code already loads by itself (`CLAUDE.md`, its imports, the memory index) are left out of the base or of automatic loading, so they are not sent twice; in practice the base adds the PRD and architecture. `faber-cache status` lists the packet.
+- **Secret scan.** Before any engine starts, packet files are scanned for known secret patterns and home-folder paths; a finding stops the build. A pattern scan can miss values: keep secrets out of packet files.
+- **The terminal telemetry receiver.** For each `faber-cache open` session, FaberSEP Cache sets Claude Code's OpenTelemetry export to a receiver on `127.0.0.1` that keeps only token counts and the session ID and drops every other attribute, including your account e-mail. Nothing leaves your machine. If you already export Claude Code telemetry yourself, it does not override your endpoint.
+- **Antigravity.** `faber-cache run --engine agy` sends the packet and task to Antigravity's provider instead; it saves nothing there (see the [README](../README.md#when-it-does-not-help)).
+
+## 2. Which files change on my computer?
+
+| Step | What changes |
+| :--- | :--- |
+| `npm install -g @fabersep/cache` | The global npm package and the `faber-cache` command |
+| `claude plugin marketplace add fabersep/cache`, `claude plugin install …` | Claude Code's plugin and marketplace lists: the `faber-cache-desktop` plugin with its skills, a `UserPromptSubmit` and a `Stop` hook (both call `faber-cache`), and the optional status band |
+| `faber-cache init` and every command after it | Files under `~/.faber/cache` (or `$FABER_CACHE_HOME`), listed below |
+| `faber-cache context`, when you confirm a change | One Claude Code settings file: `~/.claude/settings.json` (`--scope user`, default), or in the project `.claude/settings.json` (`project`) or `.claude/settings.local.json` (`local`). A backup goes to `~/.faber/cache/context/backups/` first |
+
+What is in `~/.faber/cache`:
+
+| Path | Holds |
+| :--- | :--- |
+| `config.json`, `desktop-plugin.json` | Packet lists per project folder, keep-warm and keep-awake settings |
+| `packets/` | **Full copies of the packet text**, one file per content version (desktop bases split it into parts). Old versions are not deleted |
+| `desktop-bases.json`, `terminal-bases.json`, `registry.json` | Bases, their session IDs, forks and keep-warm state |
+| `records/YYYY-MM.jsonl`, `desktop-usage-cache.json`, `health.json` | Token counts, times, models, project folders, session IDs; for `run`, the first 120 characters of each task. No conversation text |
+| `handoffs/` | Task summaries written by `/faber-handoff`; removed when `/faber-continue` reads them, or after 7 days |
+| `reports/`, `errors.jsonl` | Redacted diagnostic reports and error lines |
+| `locks/`, `context/backups/` | Lock files; settings backups from `context` |
+
+These files use your system's default permissions. Treat `packets/` and `handoffs/` as sensitive as the project itself.
+
+Apart from `context` with `--scope project` or `local`, nothing is written inside your project. `open` and `run` pass their settings (for example which `CLAUDE.md` files to leave out) to each Claude Code process on its command line; they do not change your settings files.
+
+## 3. What does keep-warm send, and what does it cost?
+
+A base only saves money while Claude's prompt cache still holds it, about one hour after it was last read. Keep-warm reads it again before then.
+
+**What it sends.** Nothing new from your project. After **50 minutes** with no new fork:
+
+- **Desktop:** the base's background watcher exits, which wakes the base session; the base replies briefly and restarts the watcher. That is 2 requests that resend the base's existing conversation, read from cache. At the end time, 1 last request.
+- **Terminal:** the watcher runs `claude -p --resume <base>` with the fixed message `Keep-warm check: reply with the single word: ok`. 1 request.
+
+Each is a normal request on your Claude login: it counts against your plan's usage limits, or is billed at API prices if you use one.
+
+**What it costs.**
+
+| | Cost | Source |
+| :--- | ---: | :--- |
+| One desktop ping, 50K-token base, Opus 5.5 list prices | $0.026 | [Cost model](research/2026-12-11-cost-model-base-and-forks.md) (estimate) |
+| A full idle span, up to 10 pings | about $0.26 | Same cost model (estimate) |
+| One terminal ping, Haiku 5.5 | $0.01 | [Measured](benchmark.md), 2026-12-17 |
+| 4 pings and the stop on one real desktop day, Opus 5.5, about 65K base | $0.16 | [Measured](savings.md#one-real-working-day) |
+| Writing the base again after it expired, same day | about $0.37 | Same measured day |
+
+When keep-warm starts, the desktop skill reports the estimated cost of one ping and of a fully idle span next to the cost of a rewrite. With keep-warm on all day, a base pays for itself from about 3 sessions a day; with 2, the pings cost more than they save ([details](savings.md#session-starts-in-a-day)).
+
+**Turning it off.** Desktop: `/faber-cache-base no`, or in the base session `faber-cache desktop-keep-warm-plan --until no`. Terminal: `faber-cache open --keep-warm off`, or `faber-cache keep-warm stop` (`--all` for every project). Keep-warm also stops at its end time, and in the terminal when a packet file or your login changes.
+
+**Keep-awake (macOS).** While keep-warm runs, the watcher holds `caffeinate -i` tied to its own process, so the computer does not idle-sleep until the end time. It ends with the watcher. Turn it off with `--no-keep-awake` on `open`, or `"keepAwake": false` in `~/.faber/cache/desktop-plugin.json` for the desktop.
+
+## 4. What else costs money?
+
+- **Building a base** writes the packet to cache once, at twice the input price for the one-hour cache; each fork then reads it at 0.05x the input price on Opus 5.5 and Sonnet 5.5 (0.1x on other models). Measured on Opus 5.5: a terminal fork's start $0.03 against $0.28 fresh, a desktop fork's $0.04 to $0.06 against $0.41 to $0.43 ([benchmark](benchmark.md)). A fork on another model, or after the base expired, writes the whole base again.
+- **One or two sessions a day** with keep-warm on can cost more than no base ([when it does not pay](savings.md#when-it-does-not-pay)).
+- **`faber-cache context`** reads Claude Code's `/context` with no model call: no usage.
+- All prices are list prices from the [price table](../data/list-prices.json) shipped with the package; your plan or contract may differ. `faber-cache stats --today` shows what a day cost and saved from your own records.
+
+## 5. What remains after removal?
+
+There is no single uninstall command. Remove it in this order:
+
+1. Stop keep-warm: `faber-cache keep-warm stop --all` for the terminal; for a desktop base, `faber-cache desktop-keep-warm-plan --until no` in that session, or let it reach its end time. A running watcher keeps running (and keeping the Mac awake) until it stops.
+2. Undo any `faber-cache context` change you no longer want, with `faber-cache context` itself or from the backup in `~/.faber/cache/context/backups/`.
+3. `claude plugin uninstall faber-cache-desktop@fabersep-cache` and `claude plugin marketplace remove fabersep-cache`.
+4. If you registered the MCP server, remove it from Claude Code (`claude mcp remove <name>`).
+5. `npm uninstall -g @fabersep/cache`.
+
+| Item | After those steps |
+| :--- | :--- |
+| `~/.faber/cache` (packet copies, records, hand-offs, reports, backups) | Stays. Delete that folder yourself. Do not delete all of `~/.faber/`: other FaberSEP tools keep their data there |
+| Settings changed by `context` | Stay as you left them |
+| Base and fork sessions | Stay in Claude Code's own history (`~/.claude/projects/`), under Claude Code's own clean-up, like any session |
+| History at the provider | Governed by your provider and account |
+
+## 6. What do teammates get?
+
+Nothing, unless they install it too. FaberSEP Cache writes nothing into your repository, and the packet list lives in your own `~/.faber/cache/config.json`, per machine and per folder. Two exceptions: `faber-cache context --scope project` writes the project's `.claude/settings.json`, which is usually committed and then applies to everyone who opens the project in Claude Code; and anything you choose to add to `CLAUDE.md` yourself. Each developer's bases, records and savings stay on their own machine.
+
+## Reporting a problem
+
+Open a [public issue](https://github.com/fabersep/cache/issues) for ordinary bugs, or run `faber-cache report`, which shows a redacted report before anything is sent. Remove secrets, private code, real paths and account names before posting; [Contributing](../CONTRIBUTING.md#report-a-bug) has a short template. Report security problems and anything sensitive [privately](https://github.com/fabersep/cache/security/advisories/new), never in a public issue; see the [security policy](../SECURITY.md).
+
+## More detail
+
+- [How it works](how-it-works.md): the base, forks, keep-warm and the watchers in detail.
+- [What it saves](savings.md) and [benchmarks](benchmark.md): the cost model and the measured days.
+- [User guide](guide.md): every command, the files, updating.

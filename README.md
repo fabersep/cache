@@ -38,6 +38,8 @@ FaberSEP Cache keeps the project context in one **base** session. Every task is 
 
 You need Node.js 20+ and Claude Code, logged in.
 
+It sends your project files only where Claude Code already sends them, keeps copies and token counts in `~/.faber/cache`, and by default keeps a base warm with short requests for 4 hours (on macOS the computer stays awake until then). [Trust, privacy and cost](docs/trust-privacy-cost.md) lists what each mode sends, changes and costs, and what stays after removal.
+
 ```bash
 npm install -g @fabersep/cache
 claude plugin marketplace add fabersep/cache
@@ -125,7 +127,7 @@ Every request sends the whole conversation again, so a session gets dearer as it
 - **I edited a project file during the day.** The base still holds the morning copy, and the status band shows it as stale. Forks still read the current file when they open it. For a fresh start, run `/faber-cache-base` in a new session.
 - **Can a fork use another model or effort?** Another model writes the whole base again instead of reading it (the cache is per model). Another effort still read the base on Haiku 5.5, but other models may keep one cache per effort. Keep forks on the base's model and effort.
 - **Can I fork a fork?** Yes, it reads everything before it from cache. Running `/faber-cache-base` in a fork makes it a sub-base: it loads nothing again.
-- **Does anything leave my computer?** Only what Claude Code itself sends. Records and stats stay in `~/.faber/cache`; `faber-cache report` shows a redacted report and sends it only after you say yes.
+- **Does anything leave my computer?** Only what Claude Code itself sends. Records and stats stay in `~/.faber/cache`; `faber-cache report` shows a redacted report and sends it only after you say yes. [Trust, privacy and cost](docs/trust-privacy-cost.md) has the details.
 
 ## When it does not help
 
@@ -158,6 +160,7 @@ claude plugin install faber-cache-desktop@fabersep-cache
 
 - **[How it works](docs/how-it-works.md):** what the base, a fork, keep-warm and `open` do, simply and then in detail.
 - **[What it saves](docs/savings.md):** the cost model, one real working day, short forks against one long session, and when it does not pay.
+- **[Trust, privacy and cost](docs/trust-privacy-cost.md):** who reads your work, which files change, what keep-warm sends and costs, how to remove it.
 - **[User guide](docs/guide.md):** the desktop app and the terminal step by step, every command, models, hand-off, stats, files.
 - **[How it is built](docs/architecture.md)**, **[product and specs](docs/master-prd.md)**, **[measurements](docs/research/README.md)**, **[changelog](CHANGELOG.md)**.
 
