@@ -255,6 +255,20 @@ test('09 AC-14, AC-47: a fork inside the likely-warm time that writes the packet
   assert.doesNotMatch(band, /warm until/);
 });
 
+test('09 AC-48: a fork that ran /compact before its first request is not judged broken', () => {
+  const e = setup();
+  const base = desktopBase(e, { packetTokens: 45000, startedAt: Date.parse('2026-12-12T12:00:00.000Z') });
+  forkPrompt(e, 'fork-c', Date.parse('2026-12-12T12:30:00.000Z'));
+  const file = forkTranscript(e, 'fork-c', '2026-12-12T12:30:20.000Z', 58000);
+  const boundary = { type: 'system', subtype: 'compact_boundary', sessionId: 'fork-c', timestamp: '2026-12-12T12:30:15.000Z' };
+  fs.writeFileSync(file, JSON.stringify(boundary) + '\n' + fs.readFileSync(file, 'utf8'));
+  recordSessionUsage(e.home, { sessionId: 'fork-c', transcriptPath: file });
+  const b = new DesktopBaseRegistry(e.home).get(base.id)!;
+  assert.equal(b.health?.state ?? null, null);
+  assert.equal(b.sessionUsage?.['fork-c']?.firstWrite, 58000);
+  assert.equal(b.sessionUsage?.['fork-c']?.firstAfterCompact, true);
+});
+
 test('09 AC-46: a fork after the base\'s likely-warm time that writes the base again is not broken', () => {
   const e = setup();
   const base = desktopBase(e, { packetTokens: 45000, startedAt: Date.parse('2026-12-12T12:00:00.000Z') });

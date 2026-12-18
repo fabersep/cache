@@ -3,7 +3,7 @@ id: feature.cache-health-and-reporting.prd
 type: prd
 feature: cache-health-and-reporting
 status: approved
-last_updated: 2026-12-13
+last_updated: 2026-12-18
 ---
 
 # Cache Health and Failure Reporting — Product Requirements Document (PRD)
@@ -72,7 +72,7 @@ last_updated: 2026-12-13
 3. `doctor` lists the format check result for the installed Claude Code version.
 
 ### FR-04: Desktop signals (feature 06 route)
-1. **Fork's first request:** from the fork's first-request counts and model that the plugin's `Stop` hook records (feature 06 `FR-05.4`; the band only displays), a fork whose first prompt came before the base's likely-warm end time as kept on the fork's record before that prompt moved it on (feature 06 `FR-03.6`), and whose first request on the base's model writes at least the base's packet token count (for a base with no packet, half the base's last recorded request size) to cache marks the base **broken**: a fork that reads the base writes only its own short part (feature 06 measurements: under about 1K), so a write the size of the packet means the base was written again. The state is set when the hook records the fork's first turn; the band shows it from the records. A fork whose model is unknown is not judged.
+1. **Fork's first request:** from the fork's first-request counts and model that the plugin's `Stop` hook records (feature 06 `FR-05.4`; the band only displays), a fork whose first prompt came before the base's likely-warm end time as kept on the fork's record before that prompt moved it on (feature 06 `FR-03.6`), and whose first request on the base's model writes at least the base's packet token count (for a base with no packet, half the base's last recorded request size) to cache marks the base **broken**: a fork that reads the base writes only its own short part (feature 06 measurements: under about 1K), so a write the size of the packet means the base was written again. The state is set when the hook records the fork's first turn; the band shows it from the records. A fork whose model is unknown is not judged, nor a fork whose first request came after a `/compact` in that fork: the compact replaces the base's history with a summary, so the request writes the summary and the app's context again (measured 37,394 on a ~69K base, [research](../../research/2026-12-18-desktop-guard-and-compact-gates.md) §4) while the base stays warm.
 2. **App update:** when the Claude Code version that runs the base or a fork differs from the version recorded at `faber-cache-base` time (research gate `R-02` names where that version is available without reading internal files), the base is shown as **likely dropped**, with the advice to start a new base.
 3. **Packet changed:** the existing stale mark (feature 06 `FR-04.3`) is also shown in the status band, not only in `status`.
 4. **Keep-warm failure:** a watcher failure (feature 06 `FR-03.3`, already recorded) and a stale heartbeat while keep-warm should be running are shown as health warnings with the same report line.
@@ -162,3 +162,4 @@ flowchart TD
 | 2026-12-12 | approval | whole spec | — | — | approved by the owner, with the recommended answers to `OQ-01` and `OQ-02` | private |
 | 2026-12-13 | waiver | FR-05.3 (band color by state, feature 06 `FR-05.7`) | — | — | owner: asked for in a session; no review round needed; approval after the owner's look at the PR | private |
 | 2026-12-13 | approval | FR-05.3 (band color by state, feature 06 `FR-05.7`) | — | — | approved by the owner with feature 06 `FR-05.7` | private |
+| 2026-12-18 | waiver | FR-04.1 (a fork whose first request follows a `/compact` is not judged), AC-48 | — | — | owner: asked for in a session after a false `broken` mark from a measured compact fork; bug fix, approval at the PR | private |
