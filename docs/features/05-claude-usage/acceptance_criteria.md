@@ -90,7 +90,7 @@ last_updated: 2026-12-18
 | `AC-72` | `FR-11.1` | Edge Case | A mode without a route runs on the fork route | `Verified` (`test/run-fork-default.test.ts`) |
 | `AC-73` | `FR-11.6` | Happy Path | A warm with no route builds the base that the next run forks | `Verified` (`test/run-fork-default.test.ts`) |
 | `AC-74` | `FR-11.7` | Edge Case | An MCP run with no route forks with the read-only profile | `Verified` (`test/run-fork-default.test.ts`) |
-| `AC-75` | `FR-11.2` | Happy Path | The headless check is re-run on the default route and reported (manual measurement) | `Pending` |
+| `AC-75` | `FR-11.2` | Happy Path | The headless check is re-run on the default route and reported (manual measurement) | `Passed` (manual, 2026-12-18, 0.12.0: [benchmark](../../benchmark.md#headless-task-check-fr-05)) |
 | `AC-76` | `FR-11.4` | Edge Case | A run with one expected use builds no base | `Verified` (`test/run-fork-default.test.ts`) |
 | `AC-77` | `FR-11.5` | Edge Case | The fallback line goes to standard error, not to the JSON output | `Verified` (`test/run-fork-default.test.ts`) |
 | `AC-78` | `FR-11.5` | Error Handling | Without the per-machine-sections setting, a warm with no route sends the system-prompt warm-up | `Verified` (`test/run-fork-default.test.ts`) |
