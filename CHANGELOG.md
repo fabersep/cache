@@ -2,6 +2,18 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.12.0](https://github.com/fabersep/cache/compare/v0.11.0...v0.12.0) (2026-12-18)
+
+
+### Features
+
+* fork route as the default of faber-cache run ([#73](https://github.com/fabersep/cache/issues/73)) ([#87](https://github.com/fabersep/cache/issues/87)) ([ad44623](https://github.com/fabersep/cache/commit/ad4462309d9dbb1e59c76e46aca4561f779b1035))
+
+
+### Bug Fixes
+
+* constrain packet files, respect five-minute caches and clarify savings ([#90](https://github.com/fabersep/cache/issues/90)) ([664232b](https://github.com/fabersep/cache/commit/664232b2b612777b854fba659b9e2946becb6962))
+
 ## [0.11.0](https://github.com/fabersep/cache/compare/v0.10.0...v0.11.0) (2026-12-18)
 
 
