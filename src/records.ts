@@ -123,6 +123,48 @@ export function appendDesktopRecord(home: string, rec: Omit<DesktopRecord, 'kind
   }
 }
 
+/** Hand-off events kept as records (feature 08 FR-07). */
+export type HandoffEventKind = 'written' | 'continued';
+
+/**
+ * One JSON line per hand-off event, in the same monthly files (feature 08 FR-07). It holds no summary
+ * text, no path and no file names (FR-07.3); only the day report reads it (FR-07.6).
+ */
+export interface HandoffRecord {
+  at: string;
+  kind: 'handoff';
+  event: HandoffEventKind;
+  /** The hand-off folder's name: the main checkout's folder name and a hash of its path, never the path. */
+  project: string;
+  handoffId: string;
+  /** Letters, digits and dashes only; anything else is recorded as null (FR-07.3). */
+  session: string | null;
+  /** `written` only: the model named by the command environment, else null. */
+  model?: string | null;
+  /** `written` only: the surface the next step was worked out for. */
+  surface?: 'desktop' | 'terminal';
+  /** `continued` only: the summary file's size just before it was removed. */
+  bytes?: number | null;
+}
+
+/** A session ID as recorded: letters, digits and dashes, else null (FR-07.3). */
+export function recordableSessionId(id: string | null | undefined): string | null {
+  const t = id?.trim();
+  return t && /^[A-Za-z0-9-]+$/.test(t) ? t : null;
+}
+
+/** Append a hand-off event; a failed append only warns, the hand-off goes on (FR-07.5). */
+export function appendHandoffRecord(home: string, rec: Omit<HandoffRecord, 'kind'>): void {
+  try {
+    const dir = recordsDir(home);
+    fs.mkdirSync(dir, { recursive: true });
+    const line: HandoffRecord = { ...rec, kind: 'handoff', session: recordableSessionId(rec.session) };
+    fs.appendFileSync(path.join(dir, `${rec.at.slice(0, 7)}.jsonl`), JSON.stringify(line) + '\n');
+  } catch (e) {
+    process.stderr.write(`faber-cache: warning: could not write the hand-off record (${(e as Error).message}); the day report will miss this hand-off\n`);
+  }
+}
+
 function readAllLines(home: string): Array<Record<string, unknown>> {
   const dir = recordsDir(home);
   let names: string[] = [];
@@ -156,9 +198,14 @@ export function readDesktopRecords(home: string): DesktopRecord[] {
   return readAllLines(home).filter((r) => r.kind === 'desktop') as unknown as DesktopRecord[];
 }
 
-/** Build, warm-up, run and open records; desktop events are left out. */
+/** Hand-off event records (feature 08 FR-07), oldest first; read only by the day report. */
+export function readHandoffRecords(home: string): HandoffRecord[] {
+  return readAllLines(home).filter((r) => r.kind === 'handoff') as unknown as HandoffRecord[];
+}
+
+/** Build, warm-up, run and open records; desktop and hand-off events are left out (feature 08 FR-07.6). */
 export function readRecords(home: string): RunRecord[] {
-  return readAllLines(home).filter((r) => r.kind !== 'desktop') as unknown as RunRecord[];
+  return readAllLines(home).filter((r) => r.kind !== 'desktop' && r.kind !== 'handoff') as unknown as RunRecord[];
 }
 
 /** One JSON line per rendered packet (feature 05 FR-04.1). */

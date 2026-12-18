@@ -24,7 +24,7 @@ import {
   startDesktopBase,
 } from './desktop-base.js';
 import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError, WATCHER_EXIT_STOP } from './desktop-watcher.js';
-import { cleanupHandoffs, findHandoff, planHandoff, removeHandoff } from './handoff.js';
+import { cleanupHandoffs, findHandoff, handoffEnv, handoffProjectKey, planHandoff, removeHandoff } from './handoff.js';
 import { formatHandoffLine, terminalHandoffPoint } from './statusline.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
@@ -32,7 +32,7 @@ import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
 import { Mode, Route, claudeStatus, claudeVersion } from './engines/claude.js';
 import { serveStdio } from './mcp.js';
 import { PacketError } from './packet.js';
-import { computeAllPacketChurn } from './records.js';
+import { appendHandoffRecord, computeAllPacketChurn } from './records.js';
 import { computeStats, formatStatsRow } from './stats.js';
 import { buildCard, CardRefusedError, computeSummary, formatCard, formatDesktopRoute, formatTotals, PeriodConflictError, resolvePeriod } from './summary.js';
 import { getPackageVersion } from './version.js';
@@ -327,8 +327,17 @@ async function main(argv: string[]): Promise<number> {
       const picks = [values.latest, values.id !== undefined, values.done !== undefined].filter(Boolean).length;
       if (picks > 1) throw new CacheError('give only one of --latest, --id and --done');
       if (values.done !== undefined) {
-        const file = removeHandoff(ctx.home, { project: req.project, target: values.done, now: ctx.now() });
-        console.log(values.json ? JSON.stringify({ removed: file }) : `removed ${file}`);
+        const removed = removeHandoff(ctx.home, { project: req.project, target: values.done, now: ctx.now() });
+        // Feature 08 FR-07.2: a `continued` record, written only after the file was removed.
+        appendHandoffRecord(ctx.home, {
+          at: new Date(ctx.now()).toISOString(),
+          event: 'continued',
+          project: handoffProjectKey(ctx.home, resolveProject(req.project)),
+          handoffId: removed.id,
+          session: handoffEnv().sessionId,
+          bytes: removed.bytes,
+        });
+        console.log(values.json ? JSON.stringify({ removed: removed.path }) : `removed ${removed.path}`);
         return 0;
       }
       if (values.latest || values.id !== undefined) {
@@ -337,6 +346,16 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       const plan = planHandoff(ctx.home, ctx.config, { project: req.project, now: ctx.now() });
+      // Feature 08 FR-07.1: a `written` record for each new path printed; refused calls never get here.
+      appendHandoffRecord(ctx.home, {
+        at: new Date(ctx.now()).toISOString(),
+        event: 'written',
+        project: handoffProjectKey(ctx.home, plan.project),
+        handoffId: plan.id,
+        session: handoffEnv().sessionId,
+        model: process.env.ANTHROPIC_MODEL?.trim() || null,
+        surface: plan.surface,
+      });
       if (values.json) {
         console.log(JSON.stringify(plan, null, 2));
       } else {

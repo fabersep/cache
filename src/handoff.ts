@@ -62,6 +62,11 @@ export function projectHandoffDir(home: string, projectDir: string): string {
   return path.join(handoffsRoot(home), `${name}-${sha256(root).slice(0, 12)}`);
 }
 
+/** The project key hand-off records carry: the hand-off folder's name, never a path (feature 08 FR-07.1). */
+export function handoffProjectKey(home: string, projectDir: string): string {
+  return path.basename(projectHandoffDir(home, projectDir));
+}
+
 /** The time in a hand-off file name, or null when the name is not a hand-off's. */
 export function handoffTimeMs(fileName: string): number | null {
   const m = HANDOFF_FILE.exec(fileName);
@@ -218,7 +223,10 @@ export function findHandoff(home: string, req: { project: string; id?: string; n
  * Remove one hand-off of the project (FR-01.5): by id or by path. A name that is not a hand-off of this
  * project (another project's file, any other file) is refused and nothing is removed.
  */
-export function removeHandoff(home: string, req: { project: string; target: string; now?: number }): string {
+export function removeHandoff(
+  home: string,
+  req: { project: string; target: string; now?: number },
+): { path: string; id: string; bytes: number | null } {
   cleanupHandoffs(home, req.now ?? Date.now());
   const projectDir = resolveProject(req.project);
   const dir = projectHandoffDir(home, projectDir);
@@ -228,10 +236,17 @@ export function removeHandoff(home: string, req: { project: string; target: stri
   if (path.dirname(file) !== dir || handoffTimeMs(path.basename(file)) === null) {
     throw new PacketError(`"${target}" is not a hand-off of this project; nothing removed`);
   }
+  // The size is taken just before removal for the `continued` record (FR-07.2).
+  let bytes: number | null = null;
+  try {
+    bytes = fs.statSync(file).size;
+  } catch {
+    bytes = null;
+  }
   try {
     fs.unlinkSync(file);
   } catch {
     throw new PacketError(`no hand-off "${path.basename(file, '.md')}" for this project`);
   }
-  return file;
+  return { path: file, id: path.basename(file, '.md'), bytes };
 }

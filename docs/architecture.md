@@ -37,7 +37,7 @@ It drives the engines' own CLIs under the developer's existing logins; it never 
 | `src/key.ts` | The base key: engine, engine version, model, mode, profile, settings sources, per-machine-sections setting, packet hashes | `FR-01.4` |
 | `src/lock.ts` | Exclusive lock files holding the owner's PID; a lock whose process is gone is taken over; waiting has a timeout | `FR-03.2`, `FR-03.5` |
 | `src/registry.ts` | `registry.json`: per key the base and warm session IDs, times, uses, reference prefix and settings; "seen" marks for the second-call rule; written atomically under its own lock | `FR-03.1`, `FR-04.4` |
-| `src/records.ts` | Append-only JSON lines per month (`records/YYYY-MM.jsonl`): run records and desktop events (base recorded, ping, fork first prompt, keep-warm stop, base replaced, base turn end); a failed desktop append only warns | `FR-09.1`; feature 07 `FR-02` |
+| `src/records.ts` | Append-only JSON lines per month (`records/YYYY-MM.jsonl`): run records and desktop events (base recorded, ping, fork first prompt, keep-warm stop, base replaced, base turn end) and hand-off events (`written`, `continued`; no text or path), which every reader but the day report skips; a failed desktop or hand-off append only warns | `FR-09.1`; feature 07 `FR-02`; feature 08 `FR-07` |
 | `src/measured.ts`, `data/measured-modes.json` | Measured modes shipped as package data: needs warm-up, break-even inputs, engine version and date; the break-even formula | `FR-02.2`, `FR-04.3`, `FR-11.3` |
 | `src/engines/claude.ts` | Claude Code adapter: arguments per mode and profile, spawn with the packet or task on standard input, parse `stream-json`, first-request usage, resume errors | `FR-07.2` |
 | `src/engines/agy.ts` | Antigravity (`agy`) adapter: prefix mode (packet first on `stream-json` stdin, no base session), profile-to-mode mapping, turn-1 usage parsing, `no cache guarantee` marking | `FR-07.3` |
@@ -66,7 +66,7 @@ Everything lives under the cache home, outside every checkout (`FR-10.3`):
   registry.json          bases per key, "seen" marks
   locks/<key>.lock       build lock per key (PID inside)
   locks/registry.lock    short lock around registry writes
-  records/YYYY-MM.jsonl  one line per build, warm-up, run, open and terminal ping, and per desktop event
+  records/YYYY-MM.jsonl  one line per build, warm-up, run, open and terminal ping, and per desktop or hand-off event
   desktop-usage-cache.json  token counts and times per desktop session, by file size (no message text)
   handoffs/<project>/    hand-off summaries (feature 08), removed once continued or after 7 days
   statusline/<session>.json  terminal hand-off point inputs per session (feature 08 FR-05.7), no message text; removed 7 days after the last write

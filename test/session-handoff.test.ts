@@ -4,7 +4,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DesktopBaseRegistry, recordKeepWarmSession, saveDesktopPluginSettings, startDesktopBase } from '../src/desktop-base.js';
-import { handoffsRoot, projectHandoffDir } from '../src/handoff.js';
+import { handoffProjectKey, handoffsRoot, projectHandoffDir } from '../src/handoff.js';
+import { readHandoffRecords, recordsDir } from '../src/records.js';
 import { formatHandoffLine } from '../src/statusline.js';
 import { Env, setup } from './helpers.js';
 
@@ -335,4 +336,126 @@ test('08 FR-01.3: a fork in another git worktree of the same repository finds th
   fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'fork-b')}\n`);
   assert.equal(projectHandoffDir(e.home, wt), projectHandoffDir(e.home, repo));
   assert.notEqual(projectHandoffDir(e.home, repo), projectHandoffDir(e.home, e.project));
+});
+
+// Group E: hand-off records (FR-07)
+
+/** Every record line of the cache home that is a hand-off record, as raw text and parsed. */
+function handoffLines(e: Env): string[] {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(recordsDir(e.home)).filter((n) => n.endsWith('.jsonl'));
+  } catch {
+    return [];
+  }
+  return names
+    .flatMap((n) => fs.readFileSync(path.join(recordsDir(e.home), n), 'utf8').split('\n'))
+    .filter((l) => l.includes('"kind":"handoff"'));
+}
+
+test('08 AC-48: a new hand-off writes a written record', () => {
+  const e = setup();
+  const r = e.cli(['handoff', '--project', e.project], { ...TERMINAL, CLAUDE_CODE_SESSION_ID: 'abc-123' });
+  assert.equal(r.code, 0, r.stderr);
+  const recs = readHandoffRecords(e.home);
+  assert.equal(recs.length, 1);
+  assert.equal(recs[0].event, 'written');
+  assert.equal(recs[0].handoffId, field(r.stdout, 'id'));
+  assert.equal(recs[0].surface, 'terminal');
+  assert.equal(recs[0].session, 'abc-123');
+  assert.equal(recs[0].project, handoffProjectKey(e.home, e.project));
+  assert.equal(recs[0].project, path.basename(projectHandoffDir(e.home, e.project)));
+});
+
+test('08 AC-49: a continued hand-off writes a continued record with the summary size', () => {
+  const e = setup();
+  const file = writeHandoff(e, e.project, Date.now() - 60_000);
+  fs.writeFileSync(file, 'x'.repeat(9000));
+  const id = path.basename(file, '.md');
+  const r = e.cli(['handoff', '--done', id, '--project', e.project], { ...TERMINAL, CLAUDE_CODE_SESSION_ID: 'def-456' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(!fs.existsSync(file));
+  const recs = readHandoffRecords(e.home);
+  assert.equal(recs.length, 1);
+  assert.deepEqual(
+    { event: recs[0].event, handoffId: recs[0].handoffId, session: recs[0].session, bytes: recs[0].bytes },
+    { event: 'continued', handoffId: id, session: 'def-456', bytes: 9000 },
+  );
+});
+
+test('08 AC-50: a record holds no text, path or odd session ID', () => {
+  const e = setup();
+  const odd = { ...TERMINAL, CLAUDE_CODE_SESSION_ID: 'a/b c' };
+  const r = e.cli(['handoff', '--project', e.project], odd);
+  assert.equal(r.code, 0, r.stderr);
+  const file = field(r.stdout, 'path');
+  fs.writeFileSync(file, '# task\nthe secret plan\n');
+  assert.equal(e.cli(['handoff', '--done', file, '--project', e.project], odd).code, 0);
+  const lines = handoffLines(e);
+  assert.equal(lines.length, 2);
+  for (const l of lines) {
+    assert.ok(!l.includes('secret plan'));
+    assert.ok(!l.includes(file));
+    assert.ok(!l.includes(e.home));
+    assert.ok(!l.includes(e.project));
+    assert.equal(JSON.parse(l).session, null);
+  }
+});
+
+test('08 AC-51: read-only and clean-up calls write no record', () => {
+  const e = setup();
+  const old = writeHandoff(e, e.project, Date.now() - 8 * 24 * 60 * 60_000, 'aaaa');
+  const today = writeHandoff(e, e.project, Date.now() - 60_000, 'bbbb');
+  const r = e.cli(['handoff', '--latest', '--project', e.project], TERMINAL);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim(), today);
+  assert.ok(!fs.existsSync(old), 'the 8-day-old file went in the clean-up');
+  assert.equal(e.cli(['handoff', '--id', path.basename(today, '.md'), '--project', e.project], TERMINAL).code, 0);
+  assert.deepEqual(handoffLines(e), []);
+});
+
+test('08 AC-52: a failed append warns and the hand-off goes on', () => {
+  const e = setup();
+  fs.mkdirSync(e.home, { recursive: true });
+  fs.writeFileSync(recordsDir(e.home), 'not a folder');
+  const r = e.cli(['handoff', '--project', e.project], TERMINAL);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(field(r.stdout, 'path'));
+  assert.equal(field(r.stdout, 'leave out'), 'AGENTS.md, docs/master-prd.md');
+  const warnings = r.stderr.split('\n').filter((l) => /warning: could not write the hand-off record/.test(l));
+  assert.equal(warnings.length, 1, r.stderr);
+});
+
+test('08 AC-53: other readers skip hand-off records', () => {
+  const e = setup();
+  assert.equal(e.cli(['run', '--project', e.project, 'task A']).code, 0);
+  assert.equal(e.cli(['run', '--project', e.project, 'task B']).code, 0);
+  baseIn(e, 'base-53');
+  const views = () =>
+    [['stats', '--today'], ['stats'], ['status'], ['doctor'], ['report', '--print']].map((args) => {
+      const r = e.cli(args, TERMINAL);
+      // Times and the report's own file name change between calls; everything else must not.
+      return r.stdout.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, 'T').replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, 'HH:MM').replace(/report-[\w-]+/g, 'report');
+    });
+  const before = views();
+  const w = e.cli(['handoff', '--project', e.project], { ...TERMINAL, CLAUDE_CODE_SESSION_ID: 'w-1' });
+  assert.equal(w.code, 0, w.stderr);
+  fs.writeFileSync(field(w.stdout, 'path'), '# a task\n');
+  const w2 = e.cli(['handoff', '--project', e.project], TERMINAL);
+  assert.equal(w2.code, 0, w2.stderr);
+  const d = e.cli(['handoff', '--done', field(w.stdout, 'id'), '--project', e.project], TERMINAL);
+  assert.equal(d.code, 0, d.stderr);
+  assert.equal(readHandoffRecords(e.home).length, 3);
+  assert.deepEqual(views(), before);
+  assert.equal(e.records().filter((r) => (r as { kind: string }).kind === 'handoff').length, 0);
+});
+
+test('08 AC-54: a refused hand-off writes no record', () => {
+  const e = setup();
+  baseIn(e, 'base-54');
+  const r = e.cli(['handoff', '--project', e.project], desktop('base-54'));
+  assert.equal(r.code, 1);
+  const r2 = e.cli(['handoff', '--done', 'not-a-handoff', '--project', e.project], TERMINAL);
+  assert.equal(r2.code, 1);
+  assert.deepEqual(handoffLines(e), []);
 });
