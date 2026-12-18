@@ -25,7 +25,7 @@ Only the provider of the engine FaberSEP Cache starts, under your login. On Clau
 - **The packet** is the set of files a base loads. `faber-cache init` lists the memory index, `AGENTS.md`, `CLAUDE.md`, `docs/master-prd.md` and `docs/architecture.md` when present, in the project's `packet` list in `~/.faber/cache/config.json`; you can add paths there. Files Claude Code already loads by itself (`CLAUDE.md`, its imports, the memory index) are left out of the base or of automatic loading, so they are not sent twice; in practice the base adds the PRD and architecture. `faber-cache status` lists the packet.
 - **Secret scan.** Before any engine starts, packet files are scanned for known secret patterns and home-folder paths; a finding stops the build. A pattern scan can miss values: keep secrets out of packet files.
 - **The terminal telemetry receiver.** For each `faber-cache open` session, FaberSEP Cache sets Claude Code's OpenTelemetry export to a receiver on `127.0.0.1` that keeps only token counts and the session ID and drops every other attribute, including your account e-mail. Nothing leaves your machine. If you already export Claude Code telemetry yourself, it does not override your endpoint.
-- **Antigravity.** `faber-cache run --engine agy` sends the packet and task to Antigravity's provider instead; it saves nothing there (see the [README](../README.md#when-it-does-not-help)).
+- **Antigravity.** `faber-cache run --engine agy` sends the packet and task to Antigravity's provider instead; it saves nothing there (see [Antigravity and Codex](other-engines.md)).
 
 ## 2. Which files change on my computer?
 

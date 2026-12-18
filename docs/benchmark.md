@@ -22,7 +22,7 @@ Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-
 | Gap check (`FR-04`) | Run (2026-12-17) | Keep-warm off: forks at 10 and 55 minutes read 100% of the base, the 65-minute fork read 22% and wrote the base again (miss). Keep-warm on: every fork read 100%; each ping wrote 0.3K to 1.0K |
 | Headless task check (`FR-05`) | Run (2026-12-17) | Default route: 7 to 11% saved at 10 tasks that need the project docs, none on tasks that do not; fork route: 64% and 30 to 35% |
 
-The README's "What it saves, measured" table is redrawn from the 2026-12-17 working day: the day is complete and meets every `P0` target (feature 12 §2.3). The chart stays as drawn from the earlier days.
+The README's "What it saves" table and chart are drawn from the 2026-12-17 working day: the day is complete and meets every `P0` target (feature 12 §2.3). The chart and the team table apply that day's median start costs to a day of 2 to 30 sessions ([`bench/figures/savings-chart.mjs`](../bench/figures/savings-chart.mjs)).
 
 ## Method
 

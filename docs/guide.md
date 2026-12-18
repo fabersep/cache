@@ -312,4 +312,13 @@ faber-cache --version
 faber-cache doctor
 ```
 
-Restart the desktop app after a plugin update. Your `~/.faber/cache` configuration, registry and records stay untouched. If you registered the MCP server (`faber-cache mcp`), start a new Claude Code session so it picks up the new version.
+Restart the desktop app (and any open terminal sessions) after an update, then start a new base with `/faber-cache-base`. The plugin carries the same version number as the CLI (`faber-cache --version`). Your `~/.faber/cache` configuration, registry and records stay untouched. If you registered the MCP server (`faber-cache mcp`), start a new Claude Code session so it picks up the new version.
+
+A terminal keep-warm watcher keeps running the old version until it ends; `faber-cache keep-warm stop --all` stops it, and the next `faber-cache open` starts a new one.
+
+If the plugin still behaves like an older release after the update, reinstall it:
+
+```bash
+claude plugin uninstall faber-cache-desktop@fabersep-cache
+claude plugin install faber-cache-desktop@fabersep-cache
+```
