@@ -22,15 +22,21 @@ FaberSEP Cache keeps the project context in one **base** session. Every task is 
 
 ## What it saves, measured
 
+**The promise: every new session starts about 90% cheaper, and the saving grows with each session you open.** FaberSEP Cache saves on the start of a session (the project context it loads). What the session then does costs the same either way.
+
+Measured on one real working day (2026-12-17, Opus 5.5, terminal and desktop):
+
 | | Without | With FaberSEP Cache | Saving |
 | :--- | ---: | ---: | ---: |
-| One terminal session's start (`faber-cache open`) | $0.28 | $0.03 | **89%** |
-| One desktop session's start (median of real days) | $0.41 to $0.43 | $0.04 to $0.06 | **87 to 90%** |
-| A real day's work, against one long session that compacts at 500K | | | **23 to 34%** |
+| One terminal session's start (`faber-cache open`) | $0.38 | $0.04 | **88%** |
+| One desktop session's start (fork of the base) | $0.35 | $0.04 | **90%** |
+| The base itself | | | **paid back at the 2nd session** |
+| Moving a long task to a new session (`/faber-handoff`) | | about $0.25 once | **paid back after about 12 requests** |
+| The day's work, against one long session that compacts at 500K (a model) | | | **28 to 33%** |
 
-- **Every fork read the whole base from cache:** 10 of 10 interactive terminal forks (one after a keep-warm ping), and every desktop fork on the real days.
-- **The base pays for itself by the 2nd or 3rd session** of the day (its build, warm-up and pings against the forks' start savings).
+- **Every fork read the whole base from cache:** 10 of 10 forks that day, one of them after a keep-warm ping.
 - "Without" is the same start with the same project context in a fresh session, the case least favourable to the base. Claude Opus 5.5 list prices. On a subscription the same tokens count against your usage limits instead.
+- Against opening every task as a fresh session, the same day cost 3 to 8% less: the start is a small part of a long task. The more and the shorter your sessions, the larger the share.
 
 [Every benchmark and how it was run](docs/benchmark.md) · [Where the saving comes from](docs/savings.md)
 

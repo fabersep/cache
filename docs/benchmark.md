@@ -15,13 +15,14 @@ Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-
 
 | Benchmark | State | Result |
 | :--- | :--- | :--- |
-| Start benchmark, terminal (`FR-02.1`) | Scripted check run (2026-12-17); working day pending | Every fork read 100% of its base; median start saving 89%; base paid back at fork 2 |
-| Start benchmark, desktop (`FR-02.2`) | Earlier real days reported; working day pending | Median start saving 87% to 90% on the days with 5 or more forks |
-| Day benchmark (`FR-03`) | Earlier real days reported; working day pending | 23% to 34% below one session compacting at 500K on the days with 4 or more forks |
+| Start benchmark, terminal (`FR-02.1`) | Working day run (2026-12-17); scripted check run (2026-12-17) | Working day: every fork read 100% of its base, one after a keep-warm ping; median start saving 88%; the day's base paid back at its 2nd fork |
+| Start benchmark, desktop (`FR-02.2`) | Working day run (2026-12-17) | Every fork read 100% of its base; median start saving 90%; base paid back at fork 2 |
+| Day benchmark (`FR-03`) | Working day run (2026-12-17) | 31% below one session compacting at 500K (terminal 28%, desktop 33%); earlier days 23% to 34% |
+| Hand-off (not in the spec) | Two real hand-offs measured after the fact (2026-12-17) | Each cost about $0.25 and paid back after about 12 requests; net $1.26 and $0.36 saved against staying in one session |
 | Gap check (`FR-04`) | Run (2026-12-17) | Keep-warm off: forks at 10 and 55 minutes read 100% of the base, the 65-minute fork read 22% and wrote the base again (miss). Keep-warm on: every fork read 100%; each ping wrote 0.3K to 1.0K |
 | Headless task check (`FR-05`) | Run (2026-12-17) | Default route: 7 to 11% saved at 10 tasks that need the project docs, none on tasks that do not; fork route: 64% and 30 to 35% |
 
-The README's "What it saves, measured" table and chart are redrawn only from a complete working day that meets every `P0` target (feature 12 §2.3). Until then they stay as they are.
+The README's "What it saves, measured" table is redrawn from the 2026-12-17 working day: the day is complete and meets every `P0` target (feature 12 §2.3). The chart stays as drawn from the earlier days.
 
 ## Method
 
@@ -34,8 +35,8 @@ For every fork, its **first request** is compared with the same start as a fresh
 - **Head:** measured from one real fresh session per surface on the day (`FR-06`), never assumed for a complete day.
 - **Whole prefix written:** the simpler figure of the 2026-12-15 check (the fork's whole first-request prefix written) is shown next to it, labelled; the README uses the conservative one.
 - **Base read share** (`SC-01`): the fork's first-request cache read divided by the base's prefix.
-- **Pay-back fork** (`SC-04`): the fork, in time order, at which the forks' start savings add up to the base's own costs (build, warm-up, pings, stop).
-- Left out of the medians, but listed: a fork with no first request, a fork on another model than its base (model switch), and a fork whose first request after a Claude Code update wrote the base again (engine update).
+- **Pay-back fork** (`SC-04`): per base, the fork of that base, in time order, at which its forks' start savings add up to the base's own costs (build, warm-up, pings, stop). A base with fewer than 3 forks that day (one cut short by a Claude Code update, or one left from another session) is listed and not judged; the total of all bases is shown next to it.
+- Left out of the medians, but listed: a fork with no first request, a fork on another model than its base (model switch), a fork whose first request after a Claude Code update wrote the base again (engine update), and a fork whose first step was `/compact` (compacted first).
 
 ### The day: base and forks against one long session (`FR-03`)
 
@@ -122,13 +123,53 @@ Fresh sessions in practice: the measured plain terminal sessions wrote 19.3K and
 
 `SC-05` (at least 20% below one session compacting at 500K) holds on every day with 4 or more forks (23% to 34%); the one day under it had 3 short forks.
 
-## Working day
+## Working day 2026-12-17
 
-Not run yet. The terminal starts are covered by the scripted check above and the day figures by the earlier days; the complete benchmark day (the README's redraw, `FR-07.3`) is still the owner's step: one working day on the same project as the 2026-12-15 check, on Opus 5.5, with at least 5 terminal forks (one after a keep-warm ping), one desktop base with at least 5 forks, and one fresh session per surface; then `bench/day-report.mjs` ([how](../bench/README.md#a-working-day-day-reportmjs)).
+One real working day on this repository, Opus 5.5, Claude Code 2.1.348 and 2.1.352, faber-cache 0.10.0 ([report](../bench/results/2026-12-17-day.md), [raw](../bench/results/2026-12-17-day.json)). The project counts across its git worktrees. One fresh session per surface was measured (`FR-06`). This is a different project from the 2026-12-15 check (`OQ-02` said the same project; the owner chose this one).
+
+| ID | Claim | Target | Measured | Result |
+| :--- | :--- | :--- | :--- | :--- |
+| SC-01 | A fork reads its base | every fork reads at least 95% of its base | 10 of 10 forks; lowest 100% | met |
+| SC-02 | A start is much cheaper (desktop) | median saving at least 80% | 90% | met |
+| SC-03 | A start is much cheaper (terminal) | median saving at least 75% | 88% | met |
+| SC-04 | Each base pays for itself | by its third fork | terminal: fork 2; desktop: fork 2 | met |
+| SC-05 | The day costs less | at least 20% below one session compacting at 500K | 31% | met |
+
+| | Terminal | Desktop |
+| :--- | ---: | ---: |
+| Forks (counted) | 6 (5) | 5 (5) |
+| One start: fresh session / fork (median) | $0.38 / $0.04 | $0.35 / $0.04 |
+| Head measured from a fresh session | 0K (a fresh terminal session read nothing from cache; two sessions measured) | 28.4K |
+| Day with base and forks | $10.23 | $13.10 |
+| One session compacting at 500K / 200K | $14.26 / $12.37 | $19.56 / $17.79 |
+| Every fork as a fresh session | $10.55 | $14.22 |
+
+- **Three terminal bases that day.** One was left from another session in the morning (1 fork) and one was replaced after 4 minutes because Claude Code updated from 2.1.348 to 2.1.352 (1 fork). They are listed and not judged for `SC-04`. The day's base had 4 forks and paid for itself at its 2nd. All three together paid back at the 6th fork.
+- **Against every fork as a fresh session, the day is only 3% (terminal) and 8% (desktop) cheaper.** The base saves on each start, about $0.30 to $0.34, and the start is a small part of a fork's work. The day saves more against one long session (28% and 33%), and that figure is a model.
+- **A fresh terminal session read nothing from cache.** Two plain `claude` sessions in the terminal each wrote their whole first request (34.4K and 34.5K). So a terminal fresh start pays the whole prefix as a write. A desktop fresh session read 28.4K of its head.
+- A desktop fork of the next day whose first step was `/compact` read 29% of its base. It is outside this day and would be marked `compacted first`.
+
+## Hand-off, measured after the fact
+
+Two real hand-offs on 2026-12-17 in the desktop app: `/faber-handoff` in a fork at about 181K and 184K, then `/faber-continue` in a new fork of the base. Counted from the session files. The comparison is a model: the same follow-up requests in the old session, each carrying the old context (about 110K more), read from cache.
+
+| | Hand-off 1 | Hand-off 2 |
+| :--- | ---: | ---: |
+| Old session's context at the hand-off | 181K | 184K |
+| New fork's first request (read from the base) | 72K (69K) | 72K (69K) |
+| Hand-off cost: summary turn + new start | $0.22 + $0.04 | $0.20 + $0.04 |
+| Follow-up requests | 67 | 24 |
+| Avoided: the extra context read on each follow-up request | $1.46 | $0.54 |
+| **Net saving** | **$1.26** | **$0.36** |
+| Peak context: with hand-off / in one session | 184K / 293K | 115K / 227K |
+
+- A hand-off pays for itself after about 12 follow-up requests (about $0.02 of extra context per request against about $0.25 once).
+- Against `/compact` at the same point (a model: read the whole context, write a 5K summary, write the head, project context and a 50K summary again), the compaction turn alone is about $1.08, and the context after it is about 46K larger than after a hand-off.
+- Not measured: a controlled run of the same follow-up task after a hand-off, in the grown session and after a real `/compact`. That is planned as its own benchmark.
 
 ## Not measured here
 
 - Answer quality (`NG-01`), and engines other than Claude Code (`NG-02`).
-- A controlled long task done both ways: the one-long-session figures are a model from real request sizes (`OQ-04`).
+- A controlled long task done both ways: the one-long-session figures are a model from real request sizes (`OQ-04`). The same holds for the hand-off figures above.
 - Compaction's loss of detail, and that one session cannot run tasks in parallel: neither is priced.
 - The 2026-11-29 headless A/B in `bench/results/` is **superseded** by the headless check above: its plain arm had the packet glued in front of each task instead of a session that loads the project itself, its tasks used no tools, and the product's routes have changed since.
