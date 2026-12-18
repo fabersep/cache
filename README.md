@@ -108,7 +108,7 @@ You can. Open a session, read your project files into it, and fork it for every 
 | By hand | With FaberSEP Cache |
 | :--- | :--- |
 | Every new `claude` session writes `CLAUDE.md` and your docs to cache again, plus about 12K of Claude Code's own per-session part | `faber-cache open` forks one terminal base per project and model: each new session reads it and writes about 5K, and a watcher keeps it warm through idle gaps, with no session ID to remember |
-| A fork of a base by hand (`claude --resume <id> --fork-session`) must find the ID, and forks of a base's very first request read only about 70% of it | `faber-cache run --route fork` builds, warms and forks for you; forks read 95 to 100%. The default route needs no base at all |
+| A fork of a base by hand (`claude --resume <id> --fork-session`) must find the ID, and forks of a base's very first request read only about 70% of it | `faber-cache run` builds, warms and forks one base for you; each task reads the base, project files and Claude Code's own start included, from cache |
 | Five tasks started at once each write the whole context | One small warm-up first, then all five read it |
 | `CLAUDE.md` loaded by Claude Code and the same file in your context are sent twice | The packet's own files are left out of automatic loading for that session |
 

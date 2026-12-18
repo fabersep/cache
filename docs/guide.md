@@ -97,7 +97,7 @@ Two things to know:
 
 ### 2. Run headless tasks (several at once)
 
-For work you do not need to watch: reviews, checks, questions, test prompts. Each task is a headless Claude Code run with your project files in its system prompt; it works until the task is done and prints the answer.
+For work you do not need to watch: reviews, checks, questions, test prompts. Each task is a headless Claude Code run that forks one shared base holding your project files, so it reads them and Claude Code's own session start from cache; it works until the task is done and prints the answer. The first call of the hour builds the base and sends one short warm-up; later calls fork it. The base needs `"excludeDynamicSystemPromptSections": true` in `~/.claude/settings.json` (`faber-cache context` turns it on); without it the tasks get the project files in their system prompt instead, and a line on standard error says so. `--route system-prompt` always uses that route, and `--uses 1` runs a single task with no base.
 
 One task:
 
@@ -117,15 +117,15 @@ In one sentence, what does the registry hold?
 faber-cache run --tasks tasks.txt
 ```
 
-A task can span several lines if you separate tasks with a line of `---`, and a JSON array of strings also works. With several tasks FaberSEP Cache sends one short warm-up first, so the project files are in cache, then runs the tasks four at a time and prints each reply:
+A task can span several lines if you separate tasks with a line of `---`, and a JSON array of strings also works. All tasks fork the same base, four at a time, and each reply is printed:
 
 ```
 ### In one sentence, what does the registry hold?
 The registry (`registry.json`) holds, for each base key, the base and warm session IDs, ...
-faber-cache: system-prompt/read-only, first request 34854 read, 998 written
+faber-cache: with-base, default/read-only, first request 34854 read, read share 99%
 ```
 
-"34854 read" means 34,854 tokens came from cache (0.05x the input price on Opus 5.5 and Sonnet 5.5, 0.1x on other models). "998 written" is the task's own new text.
+"34854 read" means 34,854 tokens came from cache (0.05x the input price on Opus 5.5 and Sonnet 5.5, 0.1x on other models); the read share is that part of the base.
 
 Each task uses as many turns and tool calls as it needs, then exits.
 

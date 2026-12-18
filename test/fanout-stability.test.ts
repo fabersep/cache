@@ -41,7 +41,7 @@ test('05 AC-15: a fan-out sends one warm-up before the tasks', async () => {
   const tasksFile = path.join(e.root, 'tasks.txt');
   fs.writeFileSync(tasksFile, ['task-1', 'task-2', 'task-3', 'task-4', 'task-5'].join('\n') + '\n');
 
-  const r = e.cli(['run', '--project', e.project, '--tasks', tasksFile], { FAKE_DELAY_MS: '120' });
+  const r = e.cli(['run', '--project', e.project, '--route', 'system-prompt', '--tasks', tasksFile], { FAKE_DELAY_MS: '120' });
   assert.equal(r.code, 0, r.stderr);
 
   const calls = e.calls().filter((c) => c.args[0] === '-p');
@@ -74,7 +74,7 @@ test('05 AC-15: a fan-out sends one warm-up before the tasks', async () => {
   // MCP cache_run with several tasks also sends one warm-up first.
   const e2 = setup();
   const server = new McpServer(e2.ctx());
-  const mcpRes = await server.callTool('cache_run', { project: e2.project, tasks: ['m1', 'm2', 'm3'] });
+  const mcpRes = await server.callTool('cache_run', { project: e2.project, route: 'system-prompt', tasks: ['m1', 'm2', 'm3'] });
   assert.notEqual(mcpRes.isError, true);
   assert.equal(engineCalls(e2), 4, 'expected 1 warm-up + 3 MCP tasks');
   assert.equal(e2.records().filter((x) => x.kind === 'warmup').length, 1);
@@ -82,7 +82,7 @@ test('05 AC-15: a fan-out sends one warm-up before the tasks', async () => {
 
 test('05 AC-16: a single task sends no warm-up', async () => {
   const e = setup();
-  const r = e.cli(['run', '--project', e.project, 'single task']);
+  const r = e.cli(['run', '--project', e.project, '--route', 'system-prompt', 'single task']);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(engineCalls(e), 1);
   assert.equal(e.records().filter((x) => x.kind === 'warmup').length, 0);
@@ -90,14 +90,14 @@ test('05 AC-16: a single task sends no warm-up', async () => {
   // Also a --tasks file with 1 task sends no warm-up.
   const oneTaskFile = path.join(e.root, 'one.txt');
   fs.writeFileSync(oneTaskFile, 'only one task\n');
-  const r2 = e.cli(['run', '--project', e.project, '--tasks', oneTaskFile]);
+  const r2 = e.cli(['run', '--project', e.project, '--route', 'system-prompt', '--tasks', oneTaskFile]);
   assert.equal(r2.code, 0, r2.stderr);
   assert.equal(engineCalls(e), 2);
   assert.equal(e.records().filter((x) => x.kind === 'warmup').length, 0);
 
   // Also MCP cache_run with 1 task sends no warm-up.
   const server = new McpServer(e.ctx());
-  const mcpRes = await server.callTool('cache_run', { project: e.project, tasks: ['solo mcp'] });
+  const mcpRes = await server.callTool('cache_run', { project: e.project, route: 'system-prompt', tasks: ['solo mcp'] });
   assert.notEqual(mcpRes.isError, true);
   assert.equal(engineCalls(e), 3);
   assert.equal(e.records().filter((x) => x.kind === 'warmup').length, 0);
@@ -112,8 +112,8 @@ test('05 AC-17: a call that waited on the lock sends its own warm-up after the f
 
   const delayMs = 200;
   const [res1, res2] = await Promise.all([
-    spawnCli(e, ['run', '--project', e.project, '--tasks', f1], { FAKE_DELAY_MS: String(delayMs) }),
-    spawnCli(e, ['run', '--project', e.project, '--tasks', f2], { FAKE_DELAY_MS: String(delayMs) }),
+    spawnCli(e, ['run', '--project', e.project, '--route', 'system-prompt', '--tasks', f1], { FAKE_DELAY_MS: String(delayMs) }),
+    spawnCli(e, ['run', '--project', e.project, '--route', 'system-prompt', '--tasks', f2], { FAKE_DELAY_MS: String(delayMs) }),
   ]);
   assert.equal(res1.code, 0, res1.stderr);
   assert.equal(res2.code, 0, res2.stderr);
@@ -138,7 +138,7 @@ test('05 AC-18: a warm-up that fails twice lets the tasks run and says so', () =
   const tasksFile = path.join(e.root, 'tasks.txt');
   fs.writeFileSync(tasksFile, ['t1', 't2', 't3', 't4', 't5'].join('\n') + '\n');
 
-  const r = e.cli(['run', '--project', e.project, '--tasks', tasksFile], { FAKE_FAIL_WARMUPS: '2' });
+  const r = e.cli(['run', '--project', e.project, '--route', 'system-prompt', '--tasks', tasksFile], { FAKE_FAIL_WARMUPS: '2' });
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stderr, /warm-up failed/);
 
@@ -163,7 +163,7 @@ test('05 AC-53: a fan-out with a failed warm-up runs its tasks after one retry',
   const tasksFile = path.join(e.root, 'tasks.txt');
   fs.writeFileSync(tasksFile, ['t1', 't2', 't3', 't4', 't5'].join('\n') + '\n');
 
-  const r = e.cli(['run', '--project', e.project, '--tasks', tasksFile], { FAKE_FAIL_WARMUPS: '1' });
+  const r = e.cli(['run', '--project', e.project, '--route', 'system-prompt', '--tasks', tasksFile], { FAKE_FAIL_WARMUPS: '1' });
   assert.equal(r.code, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /warm-up failed/);
 
@@ -187,13 +187,13 @@ test('05 AC-60: a fan-out after a login change still sends its warm-up', async (
   const e = setup();
   const t0 = Date.now() - 10 * 60_000;
   // Earlier completed run 10 minutes ago on the same key (no login in key).
-  await runTask(e.ctx({ now: () => t0 }), { project: e.project }, 'earlier login task');
+  await runTask(e.ctx({ now: () => t0 }), { project: e.project, route: 'system-prompt' }, 'earlier login task');
   assert.equal(e.records().filter((x) => x.kind === 'run' && x.outcome === 'ok').length, 1);
 
   const beforeWarmups = e.records().filter((x) => x.kind === 'warmup').length;
   assert.equal(beforeWarmups, 0);
 
-  const results = await runTasks(e.ctx(), { project: e.project }, ['p1', 'p2', 'p3', 'p4', 'p5']);
+  const results = await runTasks(e.ctx(), { project: e.project, route: 'system-prompt' }, ['p1', 'p2', 'p3', 'p4', 'p5']);
   assert.equal(results.length, 5);
   assert.ok(results.every((x) => x.ok));
   assert.equal(e.records().filter((x) => x.kind === 'warmup').length, 1, 'fan-out must still send a warm-up');
@@ -204,7 +204,7 @@ test('05 AC-60: a fan-out after a login change still sends its warm-up', async (
 test('05 AC-20: a changed packet file is recorded as a packet change', async () => {
   const e = setup();
   const t1 = Date.parse('2026-12-10T09:00:00.000Z');
-  await runTask(e.ctx({ now: () => t1 }), { project: e.project }, 'first session');
+  await runTask(e.ctx({ now: () => t1 }), { project: e.project, route: 'system-prompt' }, 'first session');
 
   const firstRecords = readPacketRecords(e.home);
   assert.equal(firstRecords.length, 1);
@@ -216,7 +216,7 @@ test('05 AC-20: a changed packet file is recorded as a packet change', async () 
   // Edit AGENTS.md and start a new session.
   fs.appendFileSync(path.join(e.project, 'AGENTS.md'), '\nUpdated architecture rule.\n');
   const t2 = Date.parse('2026-12-10T10:00:00.000Z');
-  await runTask(e.ctx({ now: () => t2 }), { project: e.project }, 'second session');
+  await runTask(e.ctx({ now: () => t2 }), { project: e.project, route: 'system-prompt' }, 'second session');
 
   const afterRecords = readPacketRecords(e.home);
   assert.equal(afterRecords.length, 2);
@@ -227,7 +227,7 @@ test('05 AC-20: a changed packet file is recorded as a packet change', async () 
 
   // Re-running without edits does not record another change.
   const t3 = Date.parse('2026-12-10T11:00:00.000Z');
-  await runTask(e.ctx({ now: () => t3 }), { project: e.project }, 'third session');
+  await runTask(e.ctx({ now: () => t3 }), { project: e.project, route: 'system-prompt' }, 'third session');
   const thirdRecords = readPacketRecords(e.home);
   assert.equal(thirdRecords.length, 3);
   assert.equal(thirdRecords[2].changed, false);
@@ -278,7 +278,7 @@ test('05 AC-21: six changes in seven days give a churn warning naming the files'
   assert.match(statsEmptyCli.stdout, /most changed: AGENTS\.md/);
   assert.match(statsEmptyCli.stdout, /keep often-edited files out of the packet/i);
 
-  await runTask(e.ctx({ now: () => now }), { project: e.project }, 'check stats');
+  await runTask(e.ctx({ now: () => now }), { project: e.project, route: 'system-prompt' }, 'check stats');
   const statsCli = e.cli(['stats', '--project', e.project]);
   assert.equal(statsCli.code, 0, statsCli.stderr);
   assert.match(statsCli.stdout, /most changed: AGENTS\.md/);
