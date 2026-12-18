@@ -22,7 +22,7 @@ import {
 } from './desktop-base.js';
 import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError, WATCHER_EXIT_STOP } from './desktop-watcher.js';
 import { cleanupHandoffs, findHandoff, planHandoff, removeHandoff } from './handoff.js';
-import { formatStatusLine } from './statusline.js';
+import { formatHandoffLine, terminalHandoffPoint } from './statusline.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
@@ -349,7 +349,11 @@ async function main(argv: string[]): Promise<number> {
       } catch {
         input = null;
       }
-      const warnAt = loadDesktopPluginSettings(ctx.home).handoffWarnAt;
+      const hp = terminalHandoffPoint(ctx.home, input, {
+        handoffWarnAt: loadDesktopPluginSettings(ctx.home).handoffWarnAt,
+        nowMs: ctx.now(),
+      });
+      const ctxLine = hp ? formatHandoffLine(hp.context, hp.point) : '';
       let line = '';
       if (values['terminal-key']) {
         // Feature 11 FR-07.2 + R-04: before 1st message, current_usage echoes the base's usage, so show context only after 1st message.
@@ -357,10 +361,9 @@ async function main(argv: string[]): Promise<number> {
           forkId: process.env[FORK_ID_ENV] ?? null,
           input,
         });
-        const ctxLine = band.hasFirstMessage ? formatStatusLine(input, warnAt) : '';
-        line = [band.line, ctxLine].filter(Boolean).join(' · ');
+        line = [band.line, band.hasFirstMessage ? ctxLine : ''].filter(Boolean).join(' · ');
       } else {
-        line = formatStatusLine(input, warnAt);
+        line = ctxLine;
       }
       if (line) console.log(line);
       return 0;

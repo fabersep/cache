@@ -48,7 +48,7 @@ Use the same model and effort as the base: another model has its own cache and w
 
 ### Long tasks (optional)
 
-Every request sends the whole conversation again (read from cache, but on every request), so a fork gets dearer as it grows. When one task keeps going, it is cheaper to write a short summary and continue in a new fork once the fork has grown **about 100K tokens past the base**: about 150K for a 50K base, 200K for a 100K base ([how we calculated it](research/2026-12-12-session-length.md)). `/faber-handoff` writes the summary; `/faber-continue` in a new fork reads it. A new task always goes in a new fork.
+Every request sends the whole conversation again (read from cache, but on every request), so a fork gets dearer as it grows. When one task keeps going, it is cheaper to write a short summary and continue in a new fork once the fork reaches its **hand-off point**, which the warning computes for each session from its start, its growth per message and its model's prices: on Opus 5.5 at 10K a message about 165K for a 50K base and 215K for a 100K base, below 100K on Haiku 5.5 ([how we calculated it](research/2026-12-12-session-length.md)). `/faber-handoff` writes the summary; `/faber-continue` in a new fork reads it. A new task always goes in a new fork.
 
 ## In the terminal
 

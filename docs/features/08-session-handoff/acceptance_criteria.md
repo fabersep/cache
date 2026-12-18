@@ -3,7 +3,7 @@ id: feature.session-handoff.acceptance_criteria
 type: acceptance_criteria
 feature: session-handoff
 status: approved
-last_updated: 2026-12-12
+last_updated: 2026-12-17
 ---
 
 # Session Hand-off — Acceptance Criteria (BDD)
@@ -37,6 +37,32 @@ last_updated: 2026-12-12
 | `AC-19` | `FR-02` | Happy Path | The hand-off reply says where the summary is and when it is removed | `Draft` |
 | `AC-20` | `FR-03` | Happy Path | Continue removes the hand-off after reading it | `Draft` |
 | `AC-21` | `FR-03` | Error Handling | Continue keeps the hand-off when it cannot read it | `Draft` |
+| `AC-22` | `FR-05.5`, `FR-05.7` | Happy Path | The hand-off point grows with the session's start | `Draft` |
+| `AC-23` | `FR-05.5` | Happy Path | The hand-off point follows the measured growth per request | `Draft` |
+| `AC-24` | `FR-05.5`, `FR-05.8` | Edge Case | Before four requests the point is an estimate at 10K growth | `Draft` |
+| `AC-25` | `FR-05.6` | Edge Case | Haiku 5.5 is capped below its price step | `Draft` |
+| `AC-26` | `FR-05.1` | Edge Case | A developer's `handoffWarnAt` replaces the computed point | `Draft` |
+| `AC-27` | `FR-05.5`, `FR-05.7` | Happy Path | The terminal status line keeps the session's start between calls | `Draft` |
+| `AC-28` | `FR-05.7` | Edge Case | Old terminal session files are cleaned up | `Draft` |
+| `AC-29` | `FR-05.6` | Edge Case | A Haiku session that starts above the cap warns from its first call | `Draft` |
+| `AC-30` | `FR-05.7` | Edge Case | A terminal session file holds no message text | `Draft` |
+| `AC-31` | `FR-05.5` | Edge Case | The terminal counts requests, not redraws, and switches from the estimate at four | `Draft` |
+| `AC-32` | `FR-05.5` | Edge Case | A context below the start restarts the session | `Draft` |
+| `AC-33` | `FR-05.5` | Edge Case | A switch to Haiku 5.5 brings its cap at once | `Draft` |
+| `AC-34` | `FR-05.5` | Edge Case | The growth floor applies before rounding | `Draft` |
+| `AC-35` | `FR-05.7` | Edge Case | Before the first `Stop`, a fork of a Haiku base uses the cap | `Draft` |
+| `AC-36` | `FR-05.8` | Happy Path | The band says how the point was worked out | `Draft` |
+| `AC-37` | `FR-05.8` | Edge Case | The warning shows at exactly the point | `Draft` |
+| `AC-38` | `FR-05.9` | Error Handling | A status line call with no session ID gets a one-call estimate and no file | `Draft` |
+| `AC-39` | `FR-05.9` | Error Handling | A bad `handoffWarnAt` is ignored | `Draft` |
+| `AC-40` | `FR-05.9` | Error Handling | A garbled terminal session file restarts the session | `Draft` |
+| `AC-41` | `FR-05.5` | Edge Case | Requests after a restart count from the restart | `Draft` |
+| `AC-42` | `FR-05.5` | Edge Case | A request that leaves the context unchanged still counts | `Draft` |
+| `AC-43` | `FR-05.5` | Edge Case | Before a fork's first message the line shows the context alone | `Draft` |
+| `AC-44` | `FR-05.7` | Edge Case | Before the first `Stop`, a fork whose observed request is on Haiku 5.5 uses the cap | `Draft` |
+| `AC-45` | `FR-05.9` | Error Handling | A call with no session ID writes no file | `Draft` |
+| `AC-46` | `FR-05.9` | Error Handling | A replaced session file holds the restart | `Draft` |
+| `AC-47` | `FR-05.5`, `FR-05.7` | Edge Case | A desktop fork counts requests from its restart | `Draft` |
 
 ---
 
@@ -85,14 +111,14 @@ last_updated: 2026-12-12
 ### Group B: Terminal warning
 
 #### Scenario AC-07: The terminal status line warns at the threshold
-- **GIVEN:** the default threshold, and status line input whose current usage is 140,000 read, 9,000 written and 1,500 input
+- **GIVEN:** `handoffWarnAt` set to 150000, and status line input whose current usage is 140,000 read, 9,000 written and 1,500 input
 - **WHEN:** `faber-cache statusline` runs with that input
 - **THEN:** it prints the context as about 151K and the warning to run `/faber-handoff`, then `/clear` and `/faber-continue` for the same task, or `/clear` for a new task
 
 #### Scenario AC-08: The terminal status line below the threshold or without usage shows no warning
-- **GIVEN:** the default threshold
+- **GIVEN:** `handoffWarnAt` set to 150000
 - **WHEN:** `faber-cache statusline` runs with a current usage of 120,000 in total, or with input that reports no usage
-- **THEN:** it prints no warning in either case
+- **THEN:** for 120,000 it prints `context ~120K of ~150K` and no warning, and with no usage it prints nothing
 
 #### Scenario AC-09: `open` sets the status line for its own session only
 - **GIVEN:** a developer with no status line in their settings
@@ -134,7 +160,7 @@ last_updated: 2026-12-12
 #### Scenario AC-16: The README says when to move on and what the summary holds and leaves out
 - **GIVEN:** the released README
 - **WHEN:** a reader looks for moving to a new session
-- **THEN:** it says a new task always moves on, the same task at about 150K and no later than 200K, lists what the summary holds and leaves out, and says for each surface what `/compact` does, marked as not yet measured until research gates `R-02` and `R-03` answer
+- **THEN:** it says a new task always moves on, the same task at the hand-off point the warning computes for the session (on Opus 5.5 at 10K growth a request about 105K to 115K above its start, below 100K on Haiku 5.5), lists what the summary holds and leaves out, and says for each surface what `/compact` does, with the desktop row marked as not yet measured until research gate `R-03` answers
 
 #### Scenario AC-17: A long session kept warm with no packet can hand off to a fork of the morning base
 - **GIVEN:** a desktop session kept warm with no packet and a morning base of the same project on the same model
@@ -160,3 +186,135 @@ last_updated: 2026-12-12
 - **GIVEN:** a hand-off file the session cannot read (for example its permission is removed)
 - **WHEN:** the developer runs `/faber-continue`
 - **THEN:** the skill reports the read error and the file is still there
+
+### Group D: Hand-off point per session (`v0.11`)
+
+#### Scenario AC-22: The hand-off point grows with the session's start
+- **GIVEN:** no `handoffWarnAt` set, two desktop forks on Opus 5.5 with 11 own requests each growing 10K a request, one whose first request was 50K and one whose first request was 100K
+- **WHEN:** the `Stop` hook records each fork
+- **THEN:** the first fork's hand-off point is 165K and the second's is 215K, and the band shows each as `of ~165K` and `of ~215K` below the point
+
+#### Scenario AC-23: The hand-off point follows the measured growth per request
+- **GIVEN:** no `handoffWarnAt` set, a desktop fork on Opus 5.5 whose first request was 50K, now at 450K after 11 own requests (40K a request)
+- **WHEN:** the `Stop` hook records it
+- **THEN:** the hand-off point is 250K (the 200K growth limit), and the band shows the hand-off warning with the point
+
+#### Scenario AC-24: Before four requests the point is an estimate at 10K growth
+- **GIVEN:** no `handoffWarnAt` set, a desktop fork on Opus 5.5 whose first request was 50K and whose last is 80K, with 2 own requests
+- **WHEN:** the `Stop` hook records it and the band draws
+- **THEN:** the band shows `context ~80K of ~165K (estimate)`
+
+#### Scenario AC-25: Haiku 5.5 is capped below its price step
+- **GIVEN:** no `handoffWarnAt` set, a terminal session on Haiku 5.5 whose first context was 50K
+- **WHEN:** `faber-cache statusline` runs with a current context of 96K
+- **THEN:** it prints the hand-off warning with a point of 95K and the words "Haiku price rises above 100K"
+
+#### Scenario AC-26: A developer's `handoffWarnAt` replaces the computed point
+- **GIVEN:** `handoffWarnAt` is 120000, a desktop fork on Opus 5.5 whose first request was 100K, and a terminal session on Haiku 5.5
+- **WHEN:** each session reaches a context of 121K
+- **THEN:** both show the hand-off warning with a point of 120K, and the band's details say "set in settings"
+
+#### Scenario AC-27: The terminal status line keeps the session's start between calls
+- **GIVEN:** no `handoffWarnAt` set, a terminal session on Opus 5.5 whose first status line call reported a 50K context at request count 1
+- **WHEN:** later calls report 60K, 70K, 80K and 90K at request counts 2 to 5 for the same session ID
+- **THEN:** the last call prints `context ~90K of ~155K`
+
+#### Scenario AC-28: Old terminal session files are cleaned up
+- **GIVEN:** a `statusline/` session file last written 8 days ago, one written today, and a file in `statusline/` that is not a session file
+- **WHEN:** any one of `faber-cache handoff --latest --project .`, `faber-cache handoff --done` with another hand-off's id, `faber-cache desktop-base --project .` or `faber-cache open --print --project .` runs
+- **THEN:** the 8-day-old session file is gone, and today's file and the other file stay
+
+#### Scenario AC-29: A Haiku session that starts above the cap warns from its first call
+- **GIVEN:** no `handoffWarnAt` set, a terminal session on Haiku 5.5
+- **WHEN:** the first status line call of the session reports a 98K context
+- **THEN:** it prints the hand-off warning with a point of 95K and the words "Haiku price rises above 100K"
+
+#### Scenario AC-30: A terminal session file holds no message text
+- **GIVEN:** the terminal session of `AC-27`, whose status line input also carries the session's transcript path and model name
+- **WHEN:** the last call has run
+- **THEN:** the session's file under `statusline/` holds the 50K start, the 90K last context, the request count and the model, and no message text or transcript path
+
+#### Scenario AC-31: The terminal counts requests, not redraws, and switches from the estimate at four
+- **GIVEN:** no `handoffWarnAt` set, a terminal session on Opus 5.5 whose status line calls report request counts 1, 2, 2, 3 and 4 with contexts 50K, 54K, 54K, 58K and 62K
+- **WHEN:** `faber-cache statusline` runs for each call
+- **THEN:** the fourth call prints `context ~58K of ~155K (estimate)` and the fifth prints `context ~62K of ~115K`
+
+#### Scenario AC-32: A context below the start restarts the session
+- **GIVEN:** no `handoffWarnAt` set, a terminal session on Opus 5.5 that started at 50K and is at 140K after 10 requests
+- **WHEN:** the next status line call for the same session ID reports a 30K context
+- **THEN:** it prints `context ~30K of ~135K (estimate)`
+
+#### Scenario AC-33: A switch to Haiku 5.5 brings its cap at once
+- **GIVEN:** no `handoffWarnAt` set, a desktop fork that started on Opus 5.5 at 50K and is at 110K after 7 requests
+- **WHEN:** its next request runs on Haiku 5.5 at a context of 120K and the `Stop` hook records it
+- **THEN:** the band shows the hand-off warning with a point of 95K and the words "Haiku price rises above 100K"
+
+#### Scenario AC-34: The growth floor applies before rounding
+- **GIVEN:** no `handoffWarnAt` set, a desktop fork on Opus 5.5 whose first request was 52K and whose fourth is 55K
+- **WHEN:** the `Stop` hook records it and the band draws
+- **THEN:** the band shows `context ~55K of ~110K`
+
+#### Scenario AC-35: Before the first `Stop`, a fork of a Haiku base uses the cap
+- **GIVEN:** no `handoffWarnAt` set, a fork of a base recorded on Haiku 5.5, with no `Stop` recorded yet
+- **WHEN:** the band observes a first request of 96K
+- **THEN:** the band shows the hand-off warning with a point of 95K
+
+#### Scenario AC-36: The band says how the point was worked out
+- **GIVEN:** the first fork of `AC-22`
+- **WHEN:** the band draws
+- **THEN:** its details read "start 50K, +10K a request, Opus 5.5"
+
+#### Scenario AC-37: The warning shows at exactly the point
+- **GIVEN:** `handoffWarnAt` set to 150000
+- **WHEN:** `faber-cache statusline` runs with a current context of exactly 150,000
+- **THEN:** it prints the hand-off warning
+
+#### Scenario AC-38: A status line call with no session ID gets a one-call estimate and no file
+- **GIVEN:** no `handoffWarnAt` set, and status line input on Opus 5.5 with an 80K context and no session ID
+- **WHEN:** `faber-cache statusline` runs with that input
+- **THEN:** it prints `context ~80K of ~185K (estimate)`
+
+#### Scenario AC-39: A bad `handoffWarnAt` is ignored
+- **GIVEN:** `handoffWarnAt` set to `"abc"`, and the terminal session of `AC-27`
+- **WHEN:** the last call runs
+- **THEN:** it prints `context ~90K of ~155K`
+
+#### Scenario AC-40: A garbled terminal session file is replaced
+- **GIVEN:** no `handoffWarnAt` set, and a session file under `statusline/` for the session that is not valid JSON
+- **WHEN:** a status line call for that session on Opus 5.5 reports a 70K context at request count 10
+- **THEN:** it prints `context ~70K of ~175K (estimate)`
+
+#### Scenario AC-41: Requests after a restart count from the restart
+- **GIVEN:** the terminal session of `AC-32` after its restart at 30K, at request count 11
+- **WHEN:** the next three calls report 34K, 38K and 42K at request counts 12, 13 and 14
+- **THEN:** the call at count 13 prints `context ~38K of ~135K (estimate)` and the call at count 14 prints `context ~42K of ~95K`
+
+#### Scenario AC-42: A request that leaves the context unchanged still counts
+- **GIVEN:** no `handoffWarnAt` set, a terminal session on Opus 5.5
+- **WHEN:** its status line calls report request counts 1, 2, 3 and 4 with contexts 50K, 50K, 56K and 62K
+- **THEN:** the fourth call prints `context ~62K of ~115K`
+
+#### Scenario AC-43: Before a fork's first message the line shows the context alone
+- **GIVEN:** no `handoffWarnAt` set, a terminal fork whose status line input has `prompt_cache` null and usage repeating the base's last request of 60K
+- **WHEN:** `faber-cache statusline` runs with that input
+- **THEN:** it prints `context ~60K` with no point, and no file is written under `statusline/`
+
+#### Scenario AC-44: Before the first `Stop`, a fork whose observed request is on Haiku 5.5 uses the cap
+- **GIVEN:** no `handoffWarnAt` set, a fork of a base recorded on Opus 5.5, with no `Stop` recorded yet
+- **WHEN:** the band observes a first request of 96K that names Haiku 5.5 as its model
+- **THEN:** the band shows the hand-off warning with a point of 95K
+
+#### Scenario AC-45: A call with no session ID writes no file
+- **GIVEN:** the status line input of `AC-38`
+- **WHEN:** `faber-cache statusline` runs with that input
+- **THEN:** no file is written under `statusline/`
+
+#### Scenario AC-46: A replaced session file holds the restart
+- **GIVEN:** the garbled session file of `AC-40`
+- **WHEN:** the call of `AC-40` has run
+- **THEN:** the session file is valid and holds a 70K start at request count 10
+
+#### Scenario AC-47: A desktop fork counts requests from its restart
+- **GIVEN:** no `handoffWarnAt` set, a desktop fork on Opus 5.5 that started at 50K, whose 11th request dropped to 30K after `/compact`
+- **WHEN:** its 12th to 14th requests reach 34K, 38K and 42K and the `Stop` hook records it
+- **THEN:** the band shows `context ~42K of ~105K`

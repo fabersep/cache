@@ -1,4 +1,5 @@
 import * as crypto from 'node:crypto';
+import { cleanupTerminalSessions } from './statusline.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Config, gitMainCheckoutRoot, resolveProject } from './config.js';
@@ -81,7 +82,8 @@ function newHandoffName(nowMs: number): string {
  * Lists one folder per project; a failure to remove is ignored and retried on the next call.
  */
 export function cleanupHandoffs(home: string, nowMs: number): string[] {
-  const removed: string[] = [];
+  // Feature 08 FR-05.7: terminal status line session files go in the same clean-up.
+  const removed: string[] = cleanupTerminalSessions(home, nowMs);
   const root = handoffsRoot(home);
   let projects: string[];
   try {

@@ -95,7 +95,7 @@ You can. Open a session, read your project files into it, and fork it for every 
 | You pick and read the files every morning. Read one the app already loads and it is sent twice; paste them through a command and the app keeps only a short preview | One command loads the packet files the app does not already load, with `Read` calls, after a secret and size check (today an `AGENTS.md` counts as loaded only when `CLAUDE.md` imports it; see the [guide](docs/guide.md)) |
 | After an hour with no new fork (lunch, a meeting) the next fork writes the whole base again at 2x. Working on in an open fork does not keep the base warm, only a new fork does | Keep-warm wakes the base only after a quiet gap, for about a tenth of a rewrite, until the time you chose. On a measured day 2 of its 4 pings each saved a full rewrite |
 | The app shows no cache numbers. A fork on another model, an app update or an edited file writes the whole base again, and you do not see it | The status band shows the base as **stale**, **likely dropped** or **broken**, and `faber-cache stats` shows what each fork read and saved |
-| Long tasks grow until every request is expensive | The band shows the context size and `/faber-handoff` moves the task to a new fork at about 150K |
+| Long tasks grow until every request is expensive | The band shows the context size and `/faber-handoff` moves the task to a new fork at the session's hand-off point |
 
 **In the terminal**
 
@@ -108,7 +108,7 @@ You can. Open a session, read your project files into it, and fork it for every 
 
 ## Long tasks (optional)
 
-Every request sends the whole conversation again, so a session gets dearer as it grows. When **one task** keeps going and its session has grown about **100K tokens past its start** (about 150K for a typical project; the status band tells you), run `/faber-handoff`, open a new fork (or `/clear` in the terminal) and start with `/faber-continue`. A new task simply goes in a new fork. [Why 100K](docs/how-it-works.md#long-tasks-optional)
+Every request sends the whole conversation again, so a session gets dearer as it grows. When **one task** keeps going and its session reaches its **hand-off point**, run `/faber-handoff`, open a new fork (or `/clear` in the terminal) and start with `/faber-continue`. A new task simply goes in a new fork. The point is computed for each session from where it started, how fast it grows and its model's prices: about 115K past its start on Opus 5.5 at 10K a message (about 165K for a 50K base), and below 100K on Haiku 5.5. The status band and the terminal status line show it as `context ~120K of ~165K`. [Why](docs/how-it-works.md#long-tasks-optional)
 
 ## Everyday commands
 
