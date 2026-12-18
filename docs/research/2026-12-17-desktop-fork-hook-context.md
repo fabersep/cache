@@ -12,7 +12,7 @@ last_updated: 2026-12-17
 
 ## 1. Setup
 
-- Desktop app (Code tab), Claude Code `2.1.352`, macOS, claude.ai subscription login, `claude-opus-5-5`.
+- Desktop app (Code tab), Claude Code `2.1.347` (the app's own runtime), macOS, claude.ai subscription login, `claude-opus-5-5`.
 - A morning base made with `faber-cache-base` (plugin `0.10.0`; two packet files, master PRD and architecture), keep-warm on.
 - A fork of that base made with the app's Fork action in day-to-day use (no probe hook: the plugin's own hook is the one under test), first prompt typed by the developer.
 - Requests from the session files (`~/.claude/projects/<slug>/<session>.jsonl`, `message.usage` of each unique assistant message).
@@ -32,4 +32,4 @@ This differs from the card's plan (cheapest model, a probe hook): the plugin's s
 
 ## 3. Consequence
 
-`FR-07.3` (the title instruction the hook adds on a fork's first prompt) is safe as built: the added context sits after the cached prefix and costs only its own few tokens of write. `R-10` is answered in full. Still open, in the order of the 2026-12-12 note §4: `R-09` (the guard before any request) and feature 08 `R-03` (`/compact` in a fork); both need prompts typed by the developer.
+`FR-07.3` (the title instruction the hook adds on a fork's first prompt) is safe as built: the added context sits after the cached prefix and costs only its own few tokens of write. `R-10` is answered in full. `R-09` and feature 08 `R-03` were answered the next day: [desktop-guard-and-compact-gates](2026-12-18-desktop-guard-and-compact-gates.md).
