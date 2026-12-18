@@ -15,6 +15,7 @@ import {
   StartSummary,
   StreamStep,
   summarizeStarts,
+  paybackFork,
   toUsd,
   freshStartCost,
 } from './benchmark.js';
@@ -41,6 +42,7 @@ export function parseBenchRequests(text: string, sessionId: string): BenchReques
   const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   const byId = new Map<string, BenchRequest>();
   let anon = 0;
+  let compacted = false;
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     let e: Record<string, unknown>;
@@ -49,7 +51,12 @@ export function parseBenchRequests(text: string, sessionId: string): BenchReques
     } catch {
       continue;
     }
-    if (e.sessionId !== sessionId || e.type !== 'assistant') continue;
+    if (e.sessionId !== sessionId) continue;
+    if (e.type === 'system' && e.subtype === 'compact_boundary') {
+      compacted = true;
+      continue;
+    }
+    if (e.type !== 'assistant') continue;
     const msg = e.message as Record<string, unknown> | undefined;
     const u = msg?.usage as Record<string, unknown> | undefined;
     if (!u || typeof u !== 'object') continue;
@@ -68,7 +75,9 @@ export function parseBenchRequests(text: string, sessionId: string): BenchReques
       output: num(u.output_tokens),
       model: typeof msg?.model === 'string' ? msg.model : null,
       version: typeof e.version === 'string' ? e.version : null,
+      ...(prev?.afterCompact || (!prev && compacted) ? { afterCompact: true } : {}),
     });
+    compacted = false;
   }
   return [...byId.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 }
@@ -150,6 +159,9 @@ export interface BaseFigure {
   projectContext: number;
   pings: number;
   costs: BaseCosts;
+  /** Forks started from this base on the day, and the one whose savings first covered its own costs. */
+  forks?: number;
+  paybackFork?: number | null;
 }
 
 export interface DayFigures {
@@ -270,7 +282,7 @@ function surfaceFigures(
     const reqs = reader.ownRequests(f.session, f.parent) ?? [];
     const fileFirst = reqs[0] ?? null;
     const first = f.recordFirst
-      ? { ...f.recordFirst, model: fileFirst?.model ?? null, version: fileFirst?.version ?? null }
+      ? { ...f.recordFirst, model: fileFirst?.model ?? null, version: fileFirst?.version ?? null, ...(fileFirst?.afterCompact ? { afterCompact: true } : {}) }
       : fileFirst;
     const source = f.recordFirst ? 'record' : fileFirst ? 'session file' : null;
     const start = forkStart(
@@ -299,6 +311,12 @@ function surfaceFigures(
     const h = handoffEstimate(f.label, own, f.basePrefix, w);
     if (h) longForks.push(h);
   });
+  // SC-04 per base: each base against the savings of its own forks.
+  for (const b of bases) {
+    const own = forks.filter((f) => f.base === b.label);
+    b.forks = own.length;
+    b.paybackFork = paybackFork(own.map((f) => f.saving), sumCosts(b.costs));
+  }
   const baseCost = bases.reduce((n, b) => n + sumCosts(b.costs), 0);
   const baseOther = bases.reduce((n, b) => n + b.costs.other, 0);
   const pc = bases.length ? Math.round(bases.reduce((n, b) => n + b.projectContext, 0) / bases.length) : 0;
@@ -499,6 +517,9 @@ function desktopSurface(o: DayOptions, reader: SessionReader, w: PriceRatios, wi
   return surfaceFigures('desktop', head, [...bases.values()].map((b) => b.fig), forks, reader, w, model);
 }
 
+/** SC-04: a base is judged once it had this many forks. */
+export const SC04_MIN_FORKS = 3;
+
 const pct = (x: number | null): string => (x === null ? 'n/a' : `${Math.round(x * 100)}%`);
 
 /** FR-07.2, AC-25: each success criterion with its target, the measured value and met / not met. */
@@ -533,14 +554,26 @@ export function evaluateTargets(surfaces: SurfaceReport[]): Target[] {
     measured: pct(median(t)),
     met: median(t) === null ? null : median(t)! >= 0.75,
   });
-  const paybacks = surfaces.map((s) => s.summary.paybackFork);
+  // SC-04 is judged per base (owner, 2026-12-18): each base with at least SC04_MIN_FORKS forks must pay
+  // for itself by its third fork. A base with fewer forks (one cut short by an engine update, say) is
+  // listed and not judged.
+  const allBases = surfaces.flatMap((s) => s.bases);
+  const judged = allBases.filter((b) => (b.forks ?? 0) >= SC04_MIN_FORKS);
+  const notJudged = allBases.filter((b) => (b.forks ?? 0) < SC04_MIN_FORKS);
+  const paid = (b: BaseFigure) => (b.paybackFork === null || b.paybackFork === undefined ? 'not paid back' : `fork ${b.paybackFork}`);
+  const measured = [
+    judged.map((b) => `${b.label}: ${paid(b)}`).join('; ') || 'no base with 3 forks',
+    notJudged.length ? `not judged (fewer than ${SC04_MIN_FORKS} forks): ${notJudged.map((b) => `${b.label}, ${b.forks ?? 0} fork(s)`).join('; ')}` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
   out.push({
     id: 'SC-04',
     priority: 'P0',
-    claim: 'The base pays for itself',
-    target: 'by the third fork of the day',
-    measured: surfaces.map((s) => `${s.surface}: ${s.summary.paybackFork === null ? 'not paid back' : `fork ${s.summary.paybackFork}`}`).join('; ') || 'n/a',
-    met: surfaces.length ? paybacks.every((p) => p !== null && p <= 3) : null,
+    claim: 'Each base pays for itself',
+    target: 'by its third fork',
+    measured,
+    met: judged.length ? judged.every((b) => b.paybackFork !== null && b.paybackFork !== undefined && b.paybackFork <= 3) : null,
   });
   const withBase = surfaces.reduce((n, s) => n + s.day.withBase, 0);
   const c500 = surfaces.reduce((n, s) => n + s.day.compact500, 0);
@@ -624,9 +657,9 @@ export function dayMarkdown(r: DayReport): string {
       `Head: ${k(s.head.tokens)} (${s.head.source}${s.head.previous !== null && s.head.previous !== s.head.tokens ? `; previous reference ${k(s.head.previous)}` : ''}).`,
       '',
     );
-    out.push('| Base | Prefix | Project context | Build | Warm-up | Pings | Stop |', '| :--- | ---: | ---: | ---: | ---: | ---: | ---: |');
+    out.push('| Base | Prefix | Project context | Build | Warm-up | Pings | Stop | Forks | Paid back |', '| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |');
     for (const b of s.bases) {
-      out.push(`| ${b.label} | ${k(b.prefix)} | ${k(b.projectContext)} | ${usd(b.costs.build)} | ${usd(b.costs.warmup)} | ${usd(b.costs.ping)} (${b.pings}) | ${usd(b.costs.stop)} |`);
+      out.push(`| ${b.label} | ${k(b.prefix)} | ${k(b.projectContext)} | ${usd(b.costs.build)} | ${usd(b.costs.warmup)} | ${usd(b.costs.ping)} (${b.pings}) | ${usd(b.costs.stop)} | ${b.forks ?? 0} | ${b.paybackFork ? `fork ${b.paybackFork}` : 'no'} |`);
     }
     out.push('');
     out.push(
@@ -642,7 +675,7 @@ export function dayMarkdown(r: DayReport): string {
     out.push('');
     out.push(
       `Median saving ${pct(s.summary.medianSaving)} (whole prefix written: ${pct(s.summary.medianSavingWhole)}), lowest ${pct(s.summary.lowestSaving)}, over ${s.summary.counted} of ${s.summary.forks} forks. ` +
-        `Base costs ${usd(s.baseCost)}; ${s.summary.paybackFork === null ? 'not paid back on this day' : `paid back at fork ${s.summary.paybackFork}`}.`,
+        `All bases together cost ${usd(s.baseCost)}; ${s.summary.paybackFork === null ? "together not paid back on this day" : `together paid back at fork ${s.summary.paybackFork}`}.`,
       '',
     );
     out.push(`### Day: ${s.surface}`, '', r.counterfactualLabel, '');

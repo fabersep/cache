@@ -3,7 +3,7 @@ id: feature.savings-benchmark.prd
 type: prd
 feature: savings-benchmark
 status: in_review
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # Savings Benchmark (Claude Code, terminal and desktop) — Product Requirements Document (PRD)
@@ -54,7 +54,7 @@ Start savings in `SC-02` to `SC-04` use the conservative fresh-start price of `F
 | **SC-01** | `P0` | A fork reads its base | Every developer fork of a warmed base, the first one included, reads at least 95% of the base's prefix on its first request (`FR-02.3`; desktop forks read 98% on 2026-12-15) |
 | **SC-02** | `P0` | A start is much cheaper (desktop) | Median first-request saving against a fresh session at least 80% |
 | **SC-03** | `P0` | A start is much cheaper (terminal) | Median first-request saving at least 75% with the warm-up fix |
-| **SC-04** | `P0` | The base pays for itself | The base's own costs (build, warm-up, pings, stop) are covered by the start savings by the third fork of the day |
+| **SC-04** | `P0` | Each base pays for itself | Each base's own costs (build, warm-up, pings, stop) are covered by the start savings of its own forks by its third fork. A base with fewer than 3 forks that day (one cut short by an engine update, or one left from another session) is listed and not judged |
 | **SC-05** | `P0` | The day costs less | The day's total with base and forks is at least 20% lower than the same work as one session that compacts at 500K (`FR-03.2` a); the 2026-12-12 day gave 18% against compaction at 200K and 35% at 400K |
 | **SC-06** | `P1` | Gaps | A fork 55 minutes after the base's last read reads the base with no ping; a fork 65 minutes after the last read reads it only when keep-warm pinged |
 | **SC-07** | `P1` | Headless tasks | Reported only, no target: the number of tasks at which `faber-cache run` becomes cheaper than plain sessions (`FR-05`) |
@@ -91,7 +91,9 @@ The README is redrawn only when every `P0` target is met (`FR-07.3`).
 1. **Terminal:** the developer opens at least 5 forks with `faber-cache open` on a real project with the current release (warm-up resume included), at least one before and one after a keep-warm ping, on one day. A fork after a ping answers the interactive half of feature 11 `R-02`: whether a headless ping keeps an interactive fork's read at the bar.
 2. **Desktop:** the developer starts one base with `/faber-cache-base` and at least 5 forks of it in the Claude desktop app on the same project and model, on one day.
 3. For each fork the benchmark reports: its first-request prefix size; its **base read share** (cache read of the first request divided by the base's prefix size, the measure of `SC-01`); its first-request read share (cache read divided by the whole first request); its write; its input-side cost and its output tokens; the fresh-start cost (`FR-01`) and the saving.
-4. Per surface it reports the median and the lowest saving, the base's own costs (build, warm-up, pings, stop) and the fork number at which the base paid for itself.
+4. Per surface it reports the median and the lowest saving, each base's own costs (build, warm-up, pings, stop), its number of forks and the fork number at which that base paid for itself (`SC-04`), and the same for all bases together.
+6. A project is one repository: records and session files from any git worktree of it count for the project. A terminal fork still open when the report runs (its `open` record is written on exit) counts from its live entry.
+7. A fork whose first step is a compaction (`/compact`) is listed with the mark `compacted first` and left out of the medians and of `SC-01`: its first request is the compacted context, not a start from the base.
 5. The first request of each fork comes from what `faber-cache` recorded for it (terminal `open` records, desktop session records); when a record lacks it, from the session's own file in Claude Code's project folder, counting only that session's requests, each request once.
 
 ### FR-03: Day benchmark (whole day against one long session)

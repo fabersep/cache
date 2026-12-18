@@ -405,7 +405,7 @@ function desktopFixture(): Fixture {
 
 // ---- One project across worktrees, and forks still running ----
 
-test('a record made in a git worktree counts for the project of its main checkout', () => {
+test('AC-38: a record made in a git worktree counts for the project of its main checkout', () => {
   const fx = terminalFixture();
   fs.mkdirSync(path.join(fx.project, '.git', 'worktrees', 'w1'), { recursive: true });
   const worktree = path.join(fx.project, '.claude', 'worktrees', 'w1');
@@ -419,7 +419,7 @@ test('a record made in a git worktree counts for the project of its main checkou
   assert.equal(dayReport({ home: fx.home, date: fx.date, project: other, env: fx.env }).surfaces.length, 0);
 });
 
-test('a terminal fork still running counts from its live entry, and its session ID stays private', () => {
+test('AC-38: a terminal fork still running counts from its live entry, and its session ID stays private', () => {
   const fx = terminalFixture();
   const at = new Date(2026, 11, 18, 9, 0).getTime() + 170 * MIN;
   const first = req(40_000, 1_000, 2, 100, at);
@@ -446,4 +446,31 @@ test('a terminal fork still running counts from its live entry, and its session 
   assert.equal(t.forks.length, 6);
   assert.ok(daySecrets({ home: fx.home, project: fx.project, date: fx.date }).includes('fork-session-6'));
   assert.ok(!JSON.stringify(r).includes('fork-session-6'));
+});
+
+test('AC-37: a fork whose first step is /compact is marked and left out of the medians', () => {
+  const at = Date.UTC(2026, 11, 18, 9, 0);
+  const text = [
+    JSON.stringify({ type: 'system', subtype: 'compact_boundary', sessionId: 'f', timestamp: new Date(at).toISOString() }),
+    line('f', 'm1', at + 1_000, req(20_000, 37_000)),
+    line('f', 'm2', at + 60_000, req(57_000, 1_000)),
+  ].join('\n');
+  const reqs = parseBenchRequests(text, 'f');
+  assert.equal(reqs[0].afterCompact, true);
+  assert.equal(reqs[1].afterCompact, undefined);
+  const f = forkStart({ label: 'x', first: reqs[0], source: 'session file', basePrefix: 70_000, baseModel: null, baseVersion: null, head: 20_000, projectContext: 50_000 }, w);
+  assert.equal(f.excluded, 'compacted first');
+});
+
+test('AC-36: SC-04 is judged per base: a base with fewer than 3 forks is listed, not judged', () => {
+  const base = (label: string, forks: number, paybackFork: number | null) => ({ label, prefix: 1, projectContext: 1, pings: 0, costs: { build: 0, warmup: 0, ping: 0, stop: 0, other: 0 }, forks, paybackFork });
+  const surface = (bases: ReturnType<typeof base>[]) => ({ surface: 'terminal', bases, forks: [], summary: { medianSaving: null, paybackFork: 6 }, day: { withBase: 0, compact500: 0 } }) as unknown as SurfaceReport;
+  const met = evaluateTargets([surface([base('terminal base 1', 1, null), base('terminal base 2', 4, 2)])]).find((t) => t.id === 'SC-04')!;
+  assert.equal(met.met, true);
+  assert.match(met.measured, /terminal base 2: fork 2/);
+  assert.match(met.measured, /not judged .*terminal base 1, 1 fork/);
+  const late = evaluateTargets([surface([base('terminal base 1', 5, 4)])]).find((t) => t.id === 'SC-04')!;
+  assert.equal(late.met, false);
+  const none = evaluateTargets([surface([base('terminal base 1', 2, null)])]).find((t) => t.id === 'SC-04')!;
+  assert.equal(none.met, null);
 });
