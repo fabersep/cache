@@ -72,6 +72,7 @@ Restart the Claude desktop app after installing the plugin. There is no account,
 
 1. Open a new session in your project and run `/faber-cache-base 18:00`.
 2. For every task, use the app's **Fork** action on that base session. Keep forks on the base's model.
+3. When a task gets long, hand it off to a new fork instead of compacting ([below](#long-tasks-hand-off-dont-compact)).
 
 **Terminal**
 
@@ -85,6 +86,19 @@ That is all. Keep-warm keeps the base alive through breaks (4 hours by default, 
 | See whether the base is warm | `faber-cache status` |
 | Find out why a session read less than expected | `faber-cache doctor` |
 | Report a problem (redacted, asks first) | `faber-cache report` |
+
+## Long tasks: hand off, don't compact
+
+<p align="center">
+  <img src="docs/assets/handoff-vs-compact.svg" alt="A fork at about 180K tokens. After /compact the session keeps only the app's head and a summary written to cache again; the project files are lost. After /faber-handoff, a new fork of the base and /faber-continue, the session reads the app's head and the project files from cache and writes only about 3K." width="820">
+</p>
+
+A fork grows as its task goes on, and every request reads the whole context again. Claude Code's `/compact` shrinks it, but in a desktop fork it summarizes away the project files the base loaded (the model can no longer quote them) and writes about half a base again: 37K written, only the app's head read (measured). A hand-off keeps the base instead:
+
+1. When the status band shows the hand-off warning, run `/faber-handoff`. It writes a short summary of the task.
+2. Fork the base again (in the terminal: `/clear`) and run `/faber-continue` as the first message.
+
+The new session reads the whole base from cache and adds only the summary. Two real hand-offs (2026-12-17) cost about $0.25 each and paid for themselves after about 12 requests. In the terminal the project files survive `/compact`, because they sit in the system prompt; a hand-off there still starts from a short summary of the task. [How long to keep one session](docs/guide.md#how-long-to-keep-one-session)
 
 ## Load less into every session
 
