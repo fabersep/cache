@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DesktopBaseRegistry, startDesktopBase } from '../src/desktop-base.js';
+import { status } from '../src/core.js';
+import { desktopBaseGuard, DesktopBaseRegistry, startDesktopBase } from '../src/desktop-base.js';
 import { setup } from './helpers.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -423,4 +424,34 @@ test('06 AC-68: the band draws red for an expired or broken cache, yellow for ad
   assert.deepEqual(mod.bandProps('alarm'), { color: 'red' });
   assert.deepEqual(mod.bandProps('warning'), { color: 'yellow' });
   assert.deepEqual(mod.bandProps(null), { dimColor: true });
+});
+
+test('06 AC-74: desktop status, the second-base guard and fork history agree on five minutes', async () => {
+  const e = setup();
+  const mod = await loadMod();
+  const start = Date.parse('2026-12-11T11:00:00Z');
+  const minute = 60_000;
+  const now = start + 10 * minute;
+  const config = e.ctx().config;
+  const req = { project: e.project, model: 'opus', sessionId: 'short-base', hostSessionId: 'local_short', now: start };
+  const { base } = startDesktopBase(e.home, config, req, { CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' });
+  const reg = new DesktopBaseRegistry(e.home);
+  const snapshot = (at: number) => status(e.ctx({ now: () => at }), { project: e.project }).desktopBases[0];
+  const until = new Date(start + 5 * minute).toISOString();
+  assert.equal(snapshot(start + minute).likelyWarmUntil, until);
+  assert.equal(snapshot(now).likelyWarmUntil, null);
+  const guard = { sessionId: 'other', prompt: '/faber-cache-base', cwd: e.project, lifetimeMs: 60 * minute };
+  assert.equal(desktopBaseGuard(e.home, { ...guard, now: start + minute })?.[0].id, base.id);
+  assert.equal(desktopBaseGuard(e.home, { ...guard, now }), null);
+  assert.equal(startDesktopBase(e.home, config, { ...req, sessionId: 'other', hostSessionId: 'local_other', now }).activeBase, null);
+
+  const render = (id: string, at: number, lastRequestAt?: number) => {
+    const host = fakeHost(async (p) => fs.readFileSync(p, 'utf8'), { id, cwd: e.project });
+    return mod.renderStatusBand(host, {}, { recordsPath: reg.file, now: () => at, lastRequestAt });
+  };
+  assert.ok((await render(req.sessionId, now)).includes(`cache likely expired at ${localHHMM(until)}`));
+  reg.recordPromptActivity({ sessionId: 'short-fork', prompt: 'Forked from local_short', now });
+  assert.equal(reg.get(base.id)?.forkStarts?.['short-fork'].baseWarmUntil, until);
+  const forkUntil = new Date(now + 5 * minute).toISOString();
+  assert.ok((await render('short-fork', now + 10 * minute, now)).includes(`cache likely expired at ${localHHMM(forkUntil)}`));
 });

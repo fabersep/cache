@@ -32,19 +32,24 @@ export const SHORT_CACHE_REASON = 'a five-minute cache expires before the 50-min
 export const FIVE_MINUTES_MS = 5 * 60_000;
 
 /** Detect explicit overrides only. Billing and the provider's effective default can be unknown. */
-export function fiveMinuteCache(projectDir: string): boolean {
+export function promptCacheTtl(projectDir: string, env: NodeJS.ProcessEnv = process.env): '5m' | '1h' | null {
   let ttl: unknown;
   let envTtl: unknown;
   let force: unknown;
   for (const layer of claudeSettings(projectDir)) {
     if (layer.promptCacheTtl !== undefined) ttl = layer.promptCacheTtl;
     if (layer.env && typeof layer.env === 'object') {
-      const env = layer.env as Record<string, unknown>;
-      envTtl = env.CLAUDE_CODE_PROMPT_CACHE_TTL ?? envTtl;
-      force = env.FORCE_PROMPT_CACHING_5M ?? force;
+      const layerEnv = layer.env as Record<string, unknown>;
+      envTtl = layerEnv.CLAUDE_CODE_PROMPT_CACHE_TTL ?? envTtl;
+      force = layerEnv.FORCE_PROMPT_CACHING_5M ?? force;
     }
   }
-  if ((process.env.FORCE_PROMPT_CACHING_5M ?? force) === '1') return true;
-  const override = process.env.CLAUDE_CODE_PROMPT_CACHE_TTL ?? envTtl;
-  return (override === '1h' || override === '5m' ? override : ttl) === '5m';
+  if ((env.FORCE_PROMPT_CACHING_5M ?? force) === '1') return '5m';
+  const override = env.CLAUDE_CODE_PROMPT_CACHE_TTL ?? envTtl;
+  if (override === '1h' || override === '5m') return override;
+  return ttl === '1h' || ttl === '5m' ? ttl : null;
+}
+
+export function fiveMinuteCache(projectDir: string): boolean {
+  return promptCacheTtl(projectDir) === '5m';
 }

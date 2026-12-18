@@ -327,9 +327,13 @@ test('06 AC-74: desktop plans respect the explicit lifetime and leave settings u
   const r = e.cli(args);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /keep-warm off.*five-minute.*50-minute/);
+  const reg = new DesktopBaseRegistry(e.home);
+  assert.equal(reg.get(base.id)?.cacheLifetimeMs, 5 * 60_000);
   const env = { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' };
   assert.equal(JSON.parse(e.cli([...args, '--json'], env).stdout).enabled, true);
+  assert.equal(reg.get(base.id)?.cacheLifetimeMs, 60 * 60_000);
   const forced = e.cli([...args, '--json'], { ...env, FORCE_PROMPT_CACHING_5M: '1' });
+  assert.equal(reg.get(base.id)?.cacheLifetimeMs, 5 * 60_000);
   assert.equal(JSON.parse(forced.stdout).enabled, false);
   assert.equal(new DesktopBaseRegistry(e.home).get(base.id)?.keepWarm?.enabled, false);
   assert.equal(fs.readFileSync(settings, 'utf8'), original);

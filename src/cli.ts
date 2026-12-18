@@ -420,6 +420,7 @@ async function main(argv: string[]): Promise<number> {
       const plan = planDesktopKeepWarm(ctx.home, {
         baseId: resolveDesktopBaseId(ctx.home, values.base),
         until: values.until,
+        lifetimeMs: ctx.config.lifetimeMin * 60_000,
         now: ctx.now(),
       });
       if (values.json) {

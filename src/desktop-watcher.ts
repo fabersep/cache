@@ -1,8 +1,9 @@
 import { ChildProcess, spawn } from 'node:child_process';
-import { FIVE_MINUTES_MS, fiveMinuteCache, SHORT_CACHE_REASON } from './claude-settings.js';
+import { FIVE_MINUTES_MS, SHORT_CACHE_REASON } from './claude-settings.js';
 import { appendDesktopRecord } from './records.js';
 import {
   defaultKeepWarm,
+  desktopLifetimeMs,
   DESKTOP_IDLE_GAP_MIN,
   DesktopBaseRecord,
   DesktopBaseRegistry,
@@ -85,6 +86,7 @@ export function planDesktopKeepWarm(
   opts: {
     baseId: string;
     until: string;
+    lifetimeMs?: number;
     now?: number;
     platform?: NodeJS.Platform;
   },
@@ -98,9 +100,11 @@ export function planDesktopKeepWarm(
   const settings = loadDesktopPluginSettings(home);
   const raw = opts.until.trim().toLowerCase();
 
-  const short = fiveMinuteCache(base.project);
+  const ttl = desktopLifetimeMs(base, opts.lifetimeMs);
+  const short = ttl <= FIVE_MINUTES_MS;
   if (short || raw === 'no' || raw === 'off' || raw === 'none') {
     reg.update(base.id, (b) => {
+      b.cacheLifetimeMs = ttl;
       b.keepWarm = {
         ...(b.keepWarm ?? defaultKeepWarm(settings.keepAwake)),
         enabled: false,
@@ -152,6 +156,7 @@ export function planDesktopKeepWarm(
   }
 
   reg.update(base.id, (b) => {
+    b.cacheLifetimeMs = ttl;
     const prev = b.keepWarm ?? defaultKeepWarm(settings.keepAwake);
     b.keepWarm = {
       ...prev,
@@ -357,40 +362,30 @@ export class DesktopKeepWarmWatcher {
       return { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'fork-stop' };
     }
 
+    // The registry retires the old watcher when it replaces the base, even after a silent stop.
+    if (base.status === 'replaced') {
+      this.releaseHold();
+      return { action: 'idle', reason: 'replaced' };
+    }
     if (this.turnedOff) return { action: 'idle', reason: 'off' };
-    const short = fiveMinuteCache(base.project);
+    const ttl = desktopLifetimeMs(base, this.lifetimeMs);
+    const short = ttl <= FIVE_MINUTES_MS;
     const firstStep = !this.initialized;
     if (!short) this.initOnce(base, nowMs);
 
-    // FR-02.3 / AC-33: replaced base -> record "replaced", release sleep hold, stay idle without exiting.
-    if (base.status === 'replaced') {
-      this.releaseHold();
-      this.reg.update(base.id, (b) => {
-        const prev = b.keepWarm ?? defaultKeepWarm(this.keepAwakeSetting);
-        b.keepWarm = {
-          ...prev,
-          state: 'replaced',
-          keepAwakeActive: false,
-          heartbeatAt: nowIso,
-        };
-      });
-      return { action: 'idle', reason: 'replaced' };
-    }
-
     // FR-03.1 / AC-69: keep-warm turned off while the watcher runs stops it at its next check, with no ping.
-    // Only an off recorded after the watcher started counts: its own start records keep-warm as on.
-    // A replaced base (above) stays idle first (AC-33). Once off, the watcher only idles and writes nothing,
-    // so a keep-warm turned on again later is never overwritten by it.
+    // A short lifetime also prevents the initial start. Once off, never overwrite a later plan.
     if (short || (!firstStep && base.keepWarm?.enabled === false)) {
       this.turnedOff = true;
       this.releaseHold();
       const offPromptMs = Math.max(tsOrZero(base.lastBasePromptAt), tsOrZero(base.lastForkStartAt));
       const offActivityMs = Math.max(this.watcherStartMs, offPromptMs, tsOrZero(base.keepWarm?.lastPingAt));
       // A lapsed cache (FR-03.7): exiting would wake the base and write it again, so stay idle instead.
-      const silent = this.lapsed || nowMs - offActivityMs >= (short ? FIVE_MINUTES_MS : this.lifetimeMs);
+      const silent = this.lapsed || nowMs - offActivityMs >= ttl;
       this.reg.update(base.id, (b) => {
         const prev = b.keepWarm ?? defaultKeepWarm(this.keepAwakeSetting);
-        if (!short && prev.enabled !== false) return; // turned on again meanwhile: leave the new plan alone
+        if (b.status === 'replaced' || (!short && prev.enabled !== false)) return; // turned on again meanwhile: leave the new plan alone
+        b.cacheLifetimeMs = ttl;
         b.keepWarm = {
           ...prev,
           enabled: false,
@@ -464,7 +459,7 @@ export class DesktopKeepWarmWatcher {
 
     // Ordered checks (FR-03.7):
     // (a) Lifetime exceeded -> lapse, release sleep hold, never exit (AC-27, AC-36, AC-41).
-    if (nowMs - lastActivityMs >= this.lifetimeMs) {
+    if (nowMs - lastActivityMs >= ttl) {
       this.lapsed = true;
       this.lapsedAtMs = nowMs;
       this.releaseHold();

@@ -232,7 +232,7 @@ last_updated: 2026-12-18
 #### Scenario AC-33: The skill run again in the same session refreshes the base and idles the old watcher
 - **GIVEN:** a base with keep-warm until 18:00 whose watcher is waiting
 - **WHEN:** the developer runs `faber-cache-base` again in the same base session at 11:00
-- **THEN:** `faber-cache status` shows the new record as current and the older one as replaced, and the older watcher does not exit, so the base is not woken by it; a base of another session is never replaced
+- **THEN:** `faber-cache status` shows the new record as current and the older one as replaced, and the old watcher stays idle without waking the base. The old watcher state is replaced even when keep-warm had already stopped silently. A base of another session is never replaced
 
 #### Scenario AC-34: Bases on two models are listed apart
 - **GIVEN:** a base started on one model and a base started on another model in the same project
@@ -490,3 +490,4 @@ last_updated: 2026-12-18
 - **GIVEN:** a session explicitly configured for five-minute caching
 - **WHEN:** the developer requests keep-warm
 - **THEN:** the plan reports that keep-warm is off because the cache would expire before the ping
+- **AND:** after ten idle minutes, status no longer reports a warm base, the band shows likely expiry at five minutes and the old base does not block a new one. A fork records the same pre-fork expiry and uses five minutes from its own last request.
