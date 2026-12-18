@@ -1,0 +1,421 @@
+{
+  "kind": "day",
+  "date": "2026-12-17",
+  "faberCacheVersion": "0.10.0",
+  "engineVersions": [
+    "2.1.347",
+    "2.1.348",
+    "2.1.352"
+  ],
+  "prices": {
+    "family": "claude-opus-5-5",
+    "usdPerMTokInput": 4,
+    "ratios": {
+      "input": 1,
+      "write5m": 1.25,
+      "write1h": 2,
+      "read": 0.05,
+      "output": 5
+    },
+    "note": "Every dollar figure at Claude Opus 5.5 list prices (feature 12 NG-05)."
+  },
+  "counterfactualLabel": "A model built from the day's measured request sizes, not a second run (FR-03.5).",
+  "surfaces": [
+    {
+      "surface": "terminal",
+      "model": "claude-opus-5-5",
+      "head": {
+        "tokens": 0,
+        "source": "measured",
+        "measuredRead": 0,
+        "measuredWrite": 34481,
+        "engineVersion": "2.1.352",
+        "previous": null
+      },
+      "bases": [
+        {
+          "label": "terminal base 1",
+          "prefix": 44211,
+          "projectContext": 44211,
+          "pings": 0,
+          "costs": {
+            "build": 88440,
+            "warmup": 26723.05,
+            "ping": 0,
+            "stop": 0,
+            "other": 0
+          },
+          "forks": 1,
+          "paybackFork": null
+        },
+        {
+          "label": "terminal base 2",
+          "prefix": 40311,
+          "projectContext": 40311,
+          "pings": 0,
+          "costs": {
+            "build": 80640,
+            "warmup": 24195.85,
+            "ping": 0,
+            "stop": 0,
+            "other": 0
+          },
+          "forks": 1,
+          "paybackFork": null
+        },
+        {
+          "label": "terminal base 3",
+          "prefix": 42986,
+          "projectContext": 42986,
+          "pings": 2,
+          "costs": {
+            "build": 85990,
+            "warmup": 24407.6,
+            "ping": 5351.5,
+            "stop": 0,
+            "other": 0
+          },
+          "forks": 4,
+          "paybackFork": 2
+        }
+      ],
+      "forks": [
+        {
+          "label": "terminal fork 1",
+          "source": null,
+          "excluded": "no first request",
+          "afterPing": false,
+          "prefix": null,
+          "baseReadShare": null,
+          "readShare": null,
+          "read": null,
+          "write": null,
+          "output": null,
+          "cost": null,
+          "fresh": null,
+          "freshWhole": null,
+          "saving": null,
+          "savingShare": null,
+          "savingShareWhole": null,
+          "base": "terminal base 1"
+        },
+        {
+          "label": "terminal fork 2",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 44442,
+          "baseReadShare": 1,
+          "readShare": 0.9074749111201116,
+          "read": 40330,
+          "write": 4110,
+          "output": 107,
+          "cost": 10238.5,
+          "fresh": 88882,
+          "freshWhole": 88882,
+          "saving": 78643.5,
+          "savingShare": 0.8848079476159403,
+          "savingShareWhole": 0.8848079476159403,
+          "base": "terminal base 2"
+        },
+        {
+          "label": "terminal fork 3",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 47554,
+          "baseReadShare": 1,
+          "readShare": 0.9043403288892627,
+          "read": 43005,
+          "write": 4547,
+          "output": 107,
+          "cost": 11246.25,
+          "fresh": 95106,
+          "freshWhole": 95106,
+          "saving": 83859.75,
+          "savingShare": 0.8817503627531386,
+          "savingShareWhole": 0.8817503627531386,
+          "base": "terminal base 3"
+        },
+        {
+          "label": "terminal fork 4",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 47554,
+          "baseReadShare": 1,
+          "readShare": 0.9091138495184422,
+          "read": 43232,
+          "write": 4320,
+          "output": 107,
+          "cost": 10803.6,
+          "fresh": 95106,
+          "freshWhole": 95106,
+          "saving": 84302.4,
+          "savingShare": 0.8864046432401741,
+          "savingShareWhole": 0.8864046432401741,
+          "base": "terminal base 3"
+        },
+        {
+          "label": "terminal fork 5",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 47554,
+          "baseReadShare": 1,
+          "readShare": 0.9091138495184422,
+          "read": 43232,
+          "write": 4320,
+          "output": 125,
+          "cost": 10803.6,
+          "fresh": 95106,
+          "freshWhole": 95106,
+          "saving": 84302.4,
+          "savingShare": 0.8864046432401741,
+          "savingShareWhole": 0.8864046432401741,
+          "base": "terminal base 3"
+        },
+        {
+          "label": "terminal fork 6",
+          "source": "record",
+          "excluded": null,
+          "afterPing": true,
+          "prefix": 47927,
+          "baseReadShare": 1,
+          "readShare": 0.9024349531579277,
+          "read": 43251,
+          "write": 4674,
+          "output": 211,
+          "cost": 11512.55,
+          "fresh": 95852,
+          "freshWhole": 95852,
+          "saving": 84339.45,
+          "savingShare": 0.8798924383424446,
+          "savingShareWhole": 0.8798924383424446,
+          "base": "terminal base 3"
+        }
+      ],
+      "summary": {
+        "forks": 6,
+        "counted": 5,
+        "medianSaving": 0.8848079476159403,
+        "lowestSaving": 0.8798924383424446,
+        "medianSavingWhole": 0.8848079476159403,
+        "readingBase": 5,
+        "lowestBaseRead": 1,
+        "paybackFork": 6
+      },
+      "baseCost": 335748,
+      "day": {
+        "withBase": 2558015.4,
+        "compact500": 3565688.1000000006,
+        "compact200": 3093498.049999999,
+        "allFresh": 2637714.9000000004,
+        "compactions500": 0,
+        "compactions200": 2,
+        "idleRewrites": 1,
+        "peak500": 403472,
+        "longForks": [
+          {
+            "label": "terminal fork 6",
+            "peak": 233731,
+            "costAbove": 776449.6499999999,
+            "estimatedAbove": 618389.15
+          }
+        ]
+      }
+    },
+    {
+      "surface": "desktop",
+      "model": "claude-opus-5-5",
+      "head": {
+        "tokens": 28386,
+        "source": "measured",
+        "measuredRead": 28386,
+        "measuredWrite": 21856,
+        "engineVersion": "2.1.347",
+        "previous": null
+      },
+      "bases": [
+        {
+          "label": "desktop base 1",
+          "prefix": 67858,
+          "projectContext": 39472,
+          "pings": 1,
+          "costs": {
+            "build": 103178.75,
+            "warmup": 0,
+            "ping": 8872.8,
+            "stop": 0,
+            "other": 0
+          },
+          "forks": 5,
+          "paybackFork": 2
+        }
+      ],
+      "forks": [
+        {
+          "label": "desktop fork 1",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 70900,
+          "baseReadShare": 0.999970526688084,
+          "readShare": 0.9570662905500705,
+          "read": 67856,
+          "write": 3042,
+          "output": 358,
+          "cost": 9478.8,
+          "fresh": 86445.3,
+          "freshWhole": 141798,
+          "saving": 76966.5,
+          "savingShare": 0.8903491572127114,
+          "savingShareWhole": 0.9331527948208015,
+          "base": "desktop base 1"
+        },
+        {
+          "label": "desktop fork 2",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 71034,
+          "baseReadShare": 1,
+          "readShare": 0.9634822760931385,
+          "read": 68440,
+          "write": 2592,
+          "output": 275,
+          "cost": 8608,
+          "fresh": 86713.3,
+          "freshWhole": 142066,
+          "saving": 78105.3,
+          "savingShare": 0.9007303377913192,
+          "savingShareWhole": 0.9394084439626652,
+          "base": "desktop base 1"
+        },
+        {
+          "label": "desktop fork 3",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 71072,
+          "baseReadShare": 1,
+          "readShare": 0.9629671319225575,
+          "read": 68440,
+          "write": 2630,
+          "output": 362,
+          "cost": 8684,
+          "fresh": 86789.3,
+          "freshWhole": 142142,
+          "saving": 78105.3,
+          "savingShare": 0.8999415826605354,
+          "savingShareWhole": 0.9389061642582769,
+          "base": "desktop base 1"
+        },
+        {
+          "label": "desktop fork 4",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 72042,
+          "baseReadShare": 1,
+          "readShare": 0.9597734654784709,
+          "read": 69144,
+          "write": 2896,
+          "output": 92,
+          "cost": 9251.2,
+          "fresh": 88729.3,
+          "freshWhole": 144082,
+          "saving": 79478.1,
+          "savingShare": 0.8957368084725114,
+          "savingShareWhole": 0.9357921183770352,
+          "base": "desktop base 1"
+        },
+        {
+          "label": "desktop fork 5",
+          "source": "record",
+          "excluded": null,
+          "afterPing": false,
+          "prefix": 71943,
+          "baseReadShare": 1,
+          "readShare": 0.9611497991465465,
+          "read": 69148,
+          "write": 2793,
+          "output": 371,
+          "cost": 9045.4,
+          "fresh": 88531.3,
+          "freshWhole": 143884,
+          "saving": 79485.90000000001,
+          "savingShare": 0.8978282257235577,
+          "savingShareWhole": 0.9371340802312975,
+          "base": "desktop base 1"
+        }
+      ],
+      "summary": {
+        "forks": 5,
+        "counted": 5,
+        "medianSaving": 0.8978282257235577,
+        "lowestSaving": 0.8903491572127114,
+        "medianSavingWhole": 0.9371340802312975,
+        "readingBase": 5,
+        "lowestBaseRead": 0.999970526688084,
+        "paybackFork": 2
+      },
+      "baseCost": 112051.55,
+      "day": {
+        "withBase": 3275085.4999999995,
+        "compact500": 4889715.399999999,
+        "compact200": 4446638.550000003,
+        "allFresh": 3555175.0500000003,
+        "compactions500": 0,
+        "compactions200": 4,
+        "idleRewrites": 0,
+        "peak500": 468091,
+        "longForks": []
+      }
+    }
+  ],
+  "incomplete": [],
+  "targets": [
+    {
+      "id": "SC-01",
+      "priority": "P0",
+      "claim": "A fork reads its base",
+      "target": "every fork reads at least 95% of its base",
+      "measured": "10 of 10 forks; lowest 100%",
+      "met": true
+    },
+    {
+      "id": "SC-02",
+      "priority": "P0",
+      "claim": "A start is much cheaper (desktop)",
+      "target": "median first-request saving at least 80%",
+      "measured": "90%",
+      "met": true
+    },
+    {
+      "id": "SC-03",
+      "priority": "P0",
+      "claim": "A start is much cheaper (terminal)",
+      "target": "median first-request saving at least 75%",
+      "measured": "88%",
+      "met": true
+    },
+    {
+      "id": "SC-04",
+      "priority": "P0",
+      "claim": "Each base pays for itself",
+      "target": "by its third fork",
+      "measured": "terminal base 3: fork 2; desktop base 1: fork 2; not judged (fewer than 3 forks): terminal base 1, 1 fork(s); terminal base 2, 1 fork(s)",
+      "met": true
+    },
+    {
+      "id": "SC-05",
+      "priority": "P0",
+      "claim": "The day costs less",
+      "target": "at least 20% below one session compacting at 500K",
+      "measured": "31%",
+      "met": true
+    }
+  ],
+  "readmeRedraw": true
+}
