@@ -1,0 +1,585 @@
+{
+  "kind": "handoff-check",
+  "date": "2026-12-18",
+  "faberCacheVersion": "0.12.0",
+  "engineVersion": "2.1.353",
+  "model": "haiku",
+  "source": "this repository (copy)",
+  "prices": {
+    "family": "claude-opus-5-5",
+    "usdPerMTokInput": 4,
+    "ratios": {
+      "input": 1,
+      "write5m": 1.25,
+      "write1h": 2,
+      "read": 0.05,
+      "output": 5
+    },
+    "note": "Every dollar figure at Claude Opus 5.5 list prices (feature 12 NG-05)."
+  },
+  "grow": 150000,
+  "grownContext": 164377,
+  "grownMessages": 11,
+  "basePrefix": 43990,
+  "followUps": 20,
+  "handoffRecords": {
+    "written": 1,
+    "continued": 1
+  },
+  "compactionSource": "run totals less the parent session (not in the session file, R-01)",
+  "compaction": {
+    "input": 29418,
+    "write": 0,
+    "read": 136689,
+    "output": 7370
+  },
+  "starts": {
+    "stayFirstRead": 164375,
+    "summaryFirstRead": 166653,
+    "continueFirstRead": 44343
+  },
+  "arms": [
+    {
+      "arm": "stay",
+      "coldStart": false,
+      "switchCost": 0,
+      "followUpCost": 222577.95,
+      "total": 222577.95,
+      "messages": [
+        {
+          "context": 166971,
+          "read": 164375,
+          "write": 2594,
+          "output": 573,
+          "requests": 1,
+          "cost": 16273.75
+        },
+        {
+          "context": 167860,
+          "read": 166969,
+          "write": 889,
+          "output": 306,
+          "requests": 1,
+          "cost": 11658.45
+        },
+        {
+          "context": 168484,
+          "read": 167858,
+          "write": 624,
+          "output": 226,
+          "requests": 1,
+          "cost": 10772.9
+        },
+        {
+          "context": 169028,
+          "read": 168482,
+          "write": 544,
+          "output": 226,
+          "requests": 1,
+          "cost": 10644.1
+        },
+        {
+          "context": 169568,
+          "read": 169026,
+          "write": 540,
+          "output": 387,
+          "requests": 1,
+          "cost": 11468.300000000001
+        },
+        {
+          "context": 170269,
+          "read": 169566,
+          "write": 701,
+          "output": 387,
+          "requests": 1,
+          "cost": 11817.300000000001
+        },
+        {
+          "context": 170968,
+          "read": 170267,
+          "write": 699,
+          "output": 48,
+          "requests": 1,
+          "cost": 10153.35
+        },
+        {
+          "context": 171328,
+          "read": 170966,
+          "write": 360,
+          "output": 48,
+          "requests": 1,
+          "cost": 9510.300000000001
+        },
+        {
+          "context": 171691,
+          "read": 171326,
+          "write": 363,
+          "output": 111,
+          "requests": 1,
+          "cost": 9849.300000000001
+        },
+        {
+          "context": 172117,
+          "read": 171689,
+          "write": 426,
+          "output": 111,
+          "requests": 1,
+          "cost": 9993.45
+        },
+        {
+          "context": 172540,
+          "read": 172115,
+          "write": 423,
+          "output": 341,
+          "requests": 1,
+          "cost": 11158.75
+        },
+        {
+          "context": 173192,
+          "read": 172538,
+          "write": 652,
+          "output": 244,
+          "requests": 1,
+          "cost": 11152.9
+        },
+        {
+          "context": 173747,
+          "read": 173190,
+          "write": 555,
+          "output": 244,
+          "requests": 1,
+          "cost": 10991.5
+        },
+        {
+          "context": 174304,
+          "read": 173745,
+          "write": 557,
+          "output": 81,
+          "requests": 1,
+          "cost": 10208.25
+        },
+        {
+          "context": 174698,
+          "read": 174302,
+          "write": 394,
+          "output": 81,
+          "requests": 1,
+          "cost": 9910.1
+        },
+        {
+          "context": 175090,
+          "read": 174696,
+          "write": 392,
+          "output": 388,
+          "requests": 1,
+          "cost": 11460.800000000001
+        },
+        {
+          "context": 175789,
+          "read": 175088,
+          "write": 699,
+          "output": 388,
+          "requests": 1,
+          "cost": 12094.4
+        },
+        {
+          "context": 176489,
+          "read": 175787,
+          "write": 700,
+          "output": 88,
+          "requests": 1,
+          "cost": 10631.35
+        },
+        {
+          "context": 176889,
+          "read": 176487,
+          "write": 400,
+          "output": 88,
+          "requests": 1,
+          "cost": 10066.35
+        },
+        {
+          "context": 177292,
+          "read": 176887,
+          "write": 403,
+          "output": 622,
+          "requests": 1,
+          "cost": 12762.35
+        }
+      ],
+      "peakContext": 177292,
+      "aboveHaikuStep": 20,
+      "payback": null
+    },
+    {
+      "arm": "compact",
+      "coldStart": false,
+      "switchCost": 73102.45,
+      "followUpCost": 172787.2,
+      "total": 245889.65000000002,
+      "messages": [
+        {
+          "context": 53721,
+          "read": 30642,
+          "write": 23077,
+          "output": 759,
+          "requests": 1,
+          "cost": 51483.1
+        },
+        {
+          "context": 54868,
+          "read": 53719,
+          "write": 1147,
+          "output": 337,
+          "requests": 1,
+          "cost": 6666.950000000001
+        },
+        {
+          "context": 56313,
+          "read": 54866,
+          "write": 1445,
+          "output": 499,
+          "requests": 1,
+          "cost": 8130.3
+        },
+        {
+          "context": 57130,
+          "read": 56311,
+          "write": 817,
+          "output": 257,
+          "requests": 1,
+          "cost": 5736.55
+        },
+        {
+          "context": 57701,
+          "read": 57128,
+          "write": 571,
+          "output": 744,
+          "requests": 1,
+          "cost": 7720.4
+        },
+        {
+          "context": 58759,
+          "read": 57699,
+          "write": 1058,
+          "output": 420,
+          "requests": 1,
+          "cost": 7102.950000000001
+        },
+        {
+          "context": 59491,
+          "read": 58757,
+          "write": 732,
+          "output": 155,
+          "requests": 1,
+          "cost": 5178.85
+        },
+        {
+          "context": 59958,
+          "read": 59489,
+          "write": 467,
+          "output": 117,
+          "requests": 1,
+          "cost": 4495.450000000001
+        },
+        {
+          "context": 60390,
+          "read": 59956,
+          "write": 432,
+          "output": 296,
+          "requests": 1,
+          "cost": 5343.8
+        },
+        {
+          "context": 61001,
+          "read": 60388,
+          "write": 611,
+          "output": 139,
+          "requests": 1,
+          "cost": 4938.4
+        },
+        {
+          "context": 61452,
+          "read": 60999,
+          "write": 451,
+          "output": 917,
+          "requests": 1,
+          "cost": 8538.95
+        },
+        {
+          "context": 62680,
+          "read": 61450,
+          "write": 1228,
+          "output": 453,
+          "requests": 1,
+          "cost": 7795.5
+        },
+        {
+          "context": 63444,
+          "read": 62678,
+          "write": 764,
+          "output": 267,
+          "requests": 1,
+          "cost": 5998.9
+        },
+        {
+          "context": 64024,
+          "read": 63442,
+          "write": 580,
+          "output": 192,
+          "requests": 1,
+          "cost": 5294.1
+        },
+        {
+          "context": 64529,
+          "read": 64022,
+          "write": 505,
+          "output": 126,
+          "requests": 1,
+          "cost": 4843.1
+        },
+        {
+          "context": 64966,
+          "read": 64527,
+          "write": 437,
+          "output": 738,
+          "requests": 1,
+          "cost": 7792.35
+        },
+        {
+          "context": 66015,
+          "read": 64964,
+          "write": 1049,
+          "output": 412,
+          "requests": 1,
+          "cost": 7408.200000000001
+        },
+        {
+          "context": 66739,
+          "read": 66013,
+          "write": 724,
+          "output": 248,
+          "requests": 1,
+          "cost": 5990.65
+        },
+        {
+          "context": 67299,
+          "read": 66737,
+          "write": 560,
+          "output": 144,
+          "requests": 1,
+          "cost": 5178.85
+        },
+        {
+          "context": 67758,
+          "read": 67297,
+          "write": 459,
+          "output": 573,
+          "requests": 1,
+          "cost": 7149.85
+        }
+      ],
+      "peakContext": 166107,
+      "aboveHaikuStep": 1,
+      "payback": null
+    },
+    {
+      "arm": "hand-off",
+      "coldStart": false,
+      "switchCost": 60867.05,
+      "followUpCost": 245102.94999999998,
+      "total": 305970,
+      "messages": [
+        {
+          "context": 51489,
+          "read": 192872,
+          "write": 4599,
+          "output": 2527,
+          "requests": 4,
+          "cost": 31484.6
+        },
+        {
+          "context": 53201,
+          "read": 51487,
+          "write": 1712,
+          "output": 432,
+          "requests": 1,
+          "cost": 8160.35
+        },
+        {
+          "context": 56179,
+          "read": 107148,
+          "write": 2978,
+          "output": 1033,
+          "requests": 2,
+          "cost": 16482.4
+        },
+        {
+          "context": 57052,
+          "read": 56177,
+          "write": 873,
+          "output": 360,
+          "requests": 1,
+          "cost": 6356.85
+        },
+        {
+          "context": 59166,
+          "read": 114774,
+          "write": 2114,
+          "output": 2059,
+          "requests": 2,
+          "cost": 20265.7
+        },
+        {
+          "context": 61085,
+          "read": 59164,
+          "write": 1919,
+          "output": 567,
+          "requests": 1,
+          "cost": 9633.2
+        },
+        {
+          "context": 62538,
+          "read": 185359,
+          "write": 1453,
+          "output": 667,
+          "requests": 3,
+          "cost": 15514.95
+        },
+        {
+          "context": 63065,
+          "read": 62536,
+          "write": 527,
+          "output": 153,
+          "requests": 1,
+          "cost": 4947.8
+        },
+        {
+          "context": 64005,
+          "read": 126594,
+          "write": 940,
+          "output": 463,
+          "requests": 2,
+          "cost": 10528.7
+        },
+        {
+          "context": 64565,
+          "read": 64003,
+          "write": 560,
+          "output": 228,
+          "requests": 1,
+          "cost": 5462.15
+        },
+        {
+          "context": 66395,
+          "read": 129666,
+          "write": 1830,
+          "output": 1033,
+          "requests": 2,
+          "cost": 15312.3
+        },
+        {
+          "context": 68166,
+          "read": 133897,
+          "write": 1771,
+          "output": 685,
+          "requests": 2,
+          "cost": 13665.85
+        },
+        {
+          "context": 68999,
+          "read": 68164,
+          "write": 833,
+          "output": 379,
+          "requests": 1,
+          "cost": 6971.200000000001
+        },
+        {
+          "context": 69954,
+          "read": 138686,
+          "write": 955,
+          "output": 280,
+          "requests": 2,
+          "cost": 10248.300000000001
+        },
+        {
+          "context": 70380,
+          "read": 69952,
+          "write": 426,
+          "output": 172,
+          "requests": 1,
+          "cost": 5211.6
+        },
+        {
+          "context": 72059,
+          "read": 141239,
+          "write": 1679,
+          "output": 904,
+          "requests": 2,
+          "cost": 14943.949999999999
+        },
+        {
+          "context": 73111,
+          "read": 72057,
+          "write": 1052,
+          "output": 543,
+          "requests": 1,
+          "cost": 8423.85
+        },
+        {
+          "context": 74308,
+          "read": 147073,
+          "write": 1197,
+          "output": 291,
+          "requests": 2,
+          "cost": 11206.650000000001
+        },
+        {
+          "context": 74746,
+          "read": 74306,
+          "write": 438,
+          "output": 222,
+          "requests": 1,
+          "cost": 5703.3
+        },
+        {
+          "context": 77308,
+          "read": 150025,
+          "write": 2562,
+          "output": 2390,
+          "requests": 2,
+          "cost": 24579.25
+        }
+      ],
+      "peakContext": 170130,
+      "aboveHaikuStep": 3,
+      "payback": null
+    }
+  ],
+  "sc08": false,
+  "note": null,
+  "dayReportModel": {
+    "label": "hand-off 1",
+    "status": "paired",
+    "surface": "terminal",
+    "oldContext": 167774,
+    "summaryCost": 42766.1,
+    "summaryRequests": 3,
+    "newStart": 45238,
+    "newStartRead": 44343,
+    "summaryBytes": 2154,
+    "continueCost": 18100.95,
+    "switchCost": 60867.05,
+    "followUps": 34,
+    "peakWith": 77308,
+    "peakWithout": 199844,
+    "avoided": 208311.2,
+    "net": 147444.15000000002,
+    "payback": 10,
+    "compact": {
+      "cost": 135605.84999999998,
+      "context": 94343,
+      "overFollowUp": 219084.34999999998
+    }
+  }
+}

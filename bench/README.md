@@ -6,6 +6,7 @@ The scripts behind [docs/benchmark.md](../docs/benchmark.md) (feature 12, [spec]
 | :--- | :--- | :--- |
 | `day-report.mjs` | One real working day: each fork's start against the same start as a fresh session, and the whole day against one long session that compacts at 500K or 200K | `FR-01`, `FR-02`, `FR-03`, `FR-06`, `FR-07` |
 | `terminal-start.mjs` | Real interactive `faber-cache open` forks of one terminal base (one after a keep-warm ping) against one real fresh interactive session, run in a pseudo-terminal (`pty_session.py`) | `FR-02.1`, `FR-06` |
+| `handoff-check.mjs` | One session grown to the hand-off point, then three forks (stay, `/compact`, `/faber-handoff` + `/faber-continue`) given the same 20 follow-up messages, headless on the cheapest model in a throwaway copy and cache home | `FR-08` |
 | `gap-check.mjs` | Forks 10, 55 and 65 minutes after a terminal base's last read, with keep-warm off and on | `FR-04` |
 | `ab.mjs` | `faber-cache run` against plain `claude -p` sessions that load the project themselves, after 1, 3 and 10 tasks | `FR-05` |
 
@@ -52,3 +53,12 @@ Ten tool-using tasks per arm, one after another, in a throwaway copy of this rep
 ## Earlier results
 
 The four `2026-11-29-*.json` files are the first headless A/B (Claude Code 2.1.330): six one-sentence tasks with the packet glued in front of each plain task. **Superseded** by the headless check above: its plain arm was not what a developer runs (a session that loads `CLAUDE.md` / `AGENTS.md` itself), its tasks used no tools, and the product's routes have changed since. The files stay for the record.
+
+## Hand-off check (`handoff-check.mjs`)
+
+```bash
+npm run build
+node bench/handoff-check.mjs --out bench/results/2026-12-18-handoff-check.json --md bench/results/2026-12-18-handoff-check.md
+```
+
+Needs the desktop plugin installed (its `faber-handoff` and `faber-continue` skills); `faber-cache` on the run's PATH is this build. `--grow` sets the hand-off point (default 150000), `--follow-ups` the messages per arm (default 20).

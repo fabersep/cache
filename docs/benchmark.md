@@ -18,7 +18,8 @@ Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-
 | Start benchmark, terminal (`FR-02.1`) | Working day run (2026-12-17); scripted check run (2026-12-17) | Working day: every fork read 100% of its base, one after a keep-warm ping; median start saving 88%; the day's base paid back at its 2nd fork |
 | Start benchmark, desktop (`FR-02.2`) | Working day run (2026-12-17) | Every fork read 100% of its base; median start saving 90%; base paid back at fork 2 |
 | Day benchmark (`FR-03`) | Working day run (2026-12-17) | 31% below one session compacting at 500K (terminal 28%, desktop 33%); earlier days 23% to 34% |
-| Hand-off (not in the spec) | Two real hand-offs measured after the fact (2026-12-17) | Each cost about $0.25 and paid back after about 12 requests; net $1.26 and $0.36 saved against staying in one session |
+| Hand-off check (`FR-08`) | Scripted run (2026-12-18), one run | `SC-08` not met: after a hand-off at 164K, 20 detail questions cost $1.22 in total against $0.89 staying and $0.98 after `/compact`; the summary lost file details, so the hand-off arm made 34 requests instead of 20 |
+| Hand-off, after the fact (`FR-09` model) | Two real hand-offs (2026-12-17) | Each cost about $0.25 and paid back after about 12 requests in the model; net $1.26 and $0.36 |
 | Gap check (`FR-04`) | Run (2026-12-17) | Keep-warm off: forks at 10 and 55 minutes read 100% of the base, the 65-minute fork read 22% and wrote the base again (miss). Keep-warm on: every fork read 100%; each ping wrote 0.3K to 1.0K |
 | Headless task check (`FR-05`) | Run (2026-12-17) | Default route: 7 to 11% saved at 10 tasks that need the project docs, none on tasks that do not; fork route: 64% and 30 to 35% |
 
@@ -176,11 +177,28 @@ Two real hand-offs on 2026-12-17 in the desktop app: `/faber-handoff` in a fork 
 
 - A hand-off pays for itself after about 12 follow-up requests (about $0.02 of extra context per request against about $0.25 once).
 - Against `/compact` at the same point (a model: read the whole context, write a 5K summary, write the head, project context and a 50K summary again), the compaction turn alone is about $1.08, and the context after it is about 46K larger than after a hand-off.
-- Not measured: a controlled run of the same follow-up task after a hand-off, in the grown session and after a real `/compact`. That is planned as its own benchmark.
+- The model assumes the follow-up requests stay the same after a hand-off. The scripted check below measured that they need not: see there.
+
+## Hand-off check (scripted)
+
+One run on Haiku 5.5 (2026-12-18, [`bench/handoff-check.mjs`](../bench/handoff-check.mjs), result [`bench/results/2026-12-18-handoff-check.md`](../bench/results/2026-12-18-handoff-check.md)). A terminal base (44K) in a throwaway copy of this repository, one fork grown to 164K by reading 11 source files for a module guide, then three forks of that session, each given the same 20 follow-up questions about the files read (exported names and imports):
+
+| Arm | Switch | 20 follow-ups | Total | Requests | Peak context |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Stay in the grown session | — | $0.89 | **$0.89** | 20 | 177K |
+| `/compact`, then the questions | $0.29 | $0.69 | $0.98 | 20 | 166K |
+| `/faber-handoff`, new base fork with `/faber-continue`, then the questions | $0.24 | $0.98 | $1.22 | 34 | 170K |
+
+- **`SC-08` not met.** Staying was cheapest over 20 questions; neither the compact nor the hand-off arm paid back within them.
+- The hand-off summary did not keep each file's exported names and imports, so the hand-off arm read files again: 34 requests against 20, and 15K output tokens against 5K. A summary that drops a detail costs it back later. The follow-up questions here ask for exactly such details, which is close to the worst case for a summary.
+- Staying is cheap per request because the grown context is read from cache: at Opus prices about $0.04 a question at 170K. The hand-off's gain is the smaller context, which pays back only over many requests that need no detail the summary lost.
+- The day report's model, applied to the same hand-off from its records, gives a net saving of $0.59 paid back at request 10, because it assumes the follow-up requests are the same in both sessions. The measured run did not hold that assumption: read the model's figures (above, and in the day report) as an upper bound.
+- The compaction request read 137K of the 164K from cache and sent the rest as new input; the first question after it wrote the compacted context again ($0.21).
+- Haiku's price step: every stay request was above 100K (20), against 1 for compact and 3 for hand-off.
 
 ## Not measured here
 
 - Answer quality (`NG-01`), and engines other than Claude Code (`NG-02`).
-- A controlled long task done both ways: the one-long-session figures are a model from real request sizes (`OQ-04`). The same holds for the hand-off figures above.
+- A controlled long task done both ways: the one-long-session figures are a model from real request sizes (`OQ-04`). The after-the-fact hand-off figures are a model too; the scripted hand-off check is one run of one kind of task.
 - Compaction's loss of detail, and that one session cannot run tasks in parallel: neither is priced.
 - The 2026-11-29 headless A/B in `bench/results/` is **superseded** by the headless check above: its plain arm had the packet glued in front of each task instead of a session that loads the project itself, its tasks used no tools, and the product's routes have changed since.

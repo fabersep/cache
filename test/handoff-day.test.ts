@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { BenchRequest, COMPACTION_KEEP, COMPACTION_OUTPUT, OPUS_LIST, privateLeaks, requestCost } from '../src/benchmark.js';
+import { BenchRequest, COMPACTION_KEEP, COMPACTION_OUTPUT, OPUS_LIST, privateLeaks, requestCost, toUsd } from '../src/benchmark.js';
 import { dayMarkdown, dayReport, daySecrets } from '../src/benchmark-day.js';
 import { compactComparison, HandoffPair } from '../src/benchmark-handoff.js';
 import { handoffProjectKey } from '../src/handoff.js';
@@ -249,4 +249,27 @@ test('12 AC-52: a terminal hand-off continued in a new session starts at its fir
   assert.equal(p.summaryCost, cost(old.slice(1, 3)), 'the old session after its summary turn is not counted');
   assert.equal(p.continueCost, cost(neu.slice(0, 2)));
   assert.equal(p.followUps, 4);
+});
+
+test('12 AC-51: SC-08 is judged on totals with switch cost', async () => {
+  const { judgeHandoffCheck } = await import('../src/benchmark-handoff.js');
+  // One output-only request priced at exactly `usd` dollars (output ratio 5, $4 per million input).
+  const of = (usd: number): BenchRequest => ({ at: null, input: 0, write: 0, write1h: null, read: 0, output: Math.round((usd * 1_000_000) / 4 / w.output) });
+  const msgs = (usd: number, n = 4) => Array.from({ length: n }, () => ({ requests: [of(usd / n)] }));
+  const r = judgeHandoffCheck(
+    [
+      { arm: 'stay', switchRequests: [], messages: msgs(1.4), coldStart: false },
+      { arm: 'compact', switchRequests: [of(1.1)], messages: msgs(0.4), coldStart: false },
+      { arm: 'hand-off', switchRequests: [of(0.3)], messages: msgs(0.9), coldStart: false },
+    ],
+    w,
+  );
+  const total = (arm: string) => toUsd(r.arms.find((a) => a.arm === arm)!.total);
+  assert.equal(total('hand-off'), 1.2);
+  assert.equal(total('stay'), 1.4);
+  assert.equal(total('compact'), 1.5);
+  assert.equal(r.sc08, true);
+  // A cold stay arm judges nothing.
+  const cold = judgeHandoffCheck([{ arm: 'stay', switchRequests: [], messages: msgs(1.4), coldStart: true }], w);
+  assert.equal(cold.sc08, null);
 });

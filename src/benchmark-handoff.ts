@@ -259,3 +259,96 @@ export function handoffSecrets(home: string, project: string, win: { from: numbe
   }
   return [...out];
 }
+
+// ---- Feature 12 FR-08: the scripted hand-off check ----
+
+export type CheckArmName = 'stay' | 'compact' | 'hand-off';
+
+/** One follow-up message of an arm: its requests (a message with tool calls makes several). */
+export interface CheckMessage {
+  requests: BenchRequest[];
+}
+
+export interface CheckArmInput {
+  arm: CheckArmName;
+  /** The switch: none for stay; the compaction turn; the summary turn and the whole continue turn. */
+  switchRequests: BenchRequest[];
+  messages: CheckMessage[];
+  /** FR-08.3: the arm's first request (or the hand-off arm's new base fork) read under 95% of what it should. */
+  coldStart: boolean;
+}
+
+export interface CheckArm {
+  arm: CheckArmName;
+  coldStart: boolean;
+  switchCost: number;
+  followUpCost: number;
+  total: number;
+  /** Per follow-up message: its last request's context and the message's read, write, output and cost. */
+  messages: Array<{ context: number; read: number; write: number; output: number; requests: number; cost: number }>;
+  peakContext: number;
+  /** Requests above Haiku's 100K price step (AC-35), flagged on purpose. */
+  aboveHaikuStep: number;
+  /** Compact and hand-off: the message after which the running total stays below stay's; null is `not within N`. */
+  payback: number | null;
+}
+
+export interface CheckResult {
+  arms: CheckArm[];
+  /** SC-08: the hand-off arm's total below the stay and compact totals; null when not judged. */
+  sc08: boolean | null;
+  note: string | null;
+}
+
+/** Price the arms of one hand-off check and judge `SC-08` (FR-08.3, FR-08.5, AC-51). */
+export function judgeHandoffCheck(inputs: CheckArmInput[], w: PriceRatios, haikuStep = 100_000): CheckResult {
+  const arms: CheckArm[] = inputs.map((a) => {
+    const switchCost = a.switchRequests.reduce((n, r) => n + requestCost(r, w), 0);
+    const messages = a.messages.map((m) => {
+      const last = m.requests[m.requests.length - 1];
+      return {
+        context: last ? requestSize(last) : 0,
+        read: m.requests.reduce((n, r) => n + r.read, 0),
+        write: m.requests.reduce((n, r) => n + r.write, 0),
+        output: m.requests.reduce((n, r) => n + r.output, 0),
+        requests: m.requests.length,
+        cost: m.requests.reduce((n, r) => n + requestCost(r, w), 0),
+      };
+    });
+    const all = [...a.switchRequests, ...a.messages.flatMap((m) => m.requests)];
+    const followUpCost = messages.reduce((n, m) => n + m.cost, 0);
+    return {
+      arm: a.arm,
+      coldStart: a.coldStart,
+      switchCost,
+      followUpCost,
+      total: switchCost + followUpCost,
+      messages,
+      peakContext: all.length ? Math.max(...all.map(requestSize)) : 0,
+      aboveHaikuStep: all.filter((r) => requestSize(r) > haikuStep).length,
+      payback: null,
+    };
+  });
+  const stay = arms.find((a) => a.arm === 'stay');
+  if (!stay || stay.coldStart) {
+    return { arms, sc08: null, note: 'the stay arm is a cold start: no arm is compared and SC-08 is not judged' };
+  }
+  const running = (a: CheckArm) => a.messages.reduce<number[]>((acc, m) => [...acc, (acc[acc.length - 1] ?? a.switchCost) + m.cost], []);
+  const stayRun = running(stay);
+  for (const a of arms) {
+    if (a === stay || a.coldStart) continue;
+    const run = running(a);
+    for (let i = 0; i < run.length; i++) {
+      if (run.slice(i).every((v, j) => v < stayRun[i + j])) {
+        a.payback = i + 1;
+        break;
+      }
+    }
+  }
+  const hand = arms.find((a) => a.arm === 'hand-off');
+  const compact = arms.find((a) => a.arm === 'compact');
+  if (!hand || hand.coldStart || !compact || compact.coldStart) {
+    return { arms, sc08: null, note: 'an arm is a cold start or missing: SC-08 is not judged' };
+  }
+  return { arms, sc08: hand.total < stay.total && hand.total < compact.total, note: null };
+}
