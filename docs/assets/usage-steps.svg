@@ -17,8 +17,8 @@
 <rect x="580" y="70" width="240" height="110" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
 <text x="596" y="96" font-size="13" fill="#59636e">3 · Any time</text>
 <text x="596" y="122" font-size="13.5" font-weight="600" fill="#1f2328" font-family="SFMono-Regular,Menlo,Consolas,monospace">faber-cache stats --today</text>
-<text x="596" y="148" font-size="13" fill="#59636e">what the day cost</text>
-<text x="596" y="166" font-size="13" fill="#59636e">and what it saved</text>
+<text x="596" y="148" font-size="13" fill="#59636e">compare desktop starts</text>
+<text x="596" y="166" font-size="13" fill="#59636e">with modeled fresh sessions</text>
 <text x="40" y="226" font-size="17" font-weight="600" fill="#1f2328">Terminal</text>
 <rect x="40" y="240" width="240" height="110" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
 <text x="56" y="266" font-size="13" fill="#59636e">1 · Every task</text>
@@ -28,13 +28,13 @@
 <line x1="284" y1="295" x2="306" y2="295" stroke="#8c959f" stroke-width="2" marker-end="url(#a)"/>
 <rect x="310" y="240" width="240" height="110" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
 <text x="326" y="266" font-size="13" fill="#59636e">2 · Breaks</text>
-<text x="326" y="292" font-size="16" font-weight="600" fill="#1f2328">nothing to do</text>
-<text x="326" y="318" font-size="13" fill="#59636e">keep-warm wakes the base after</text>
-<text x="326" y="336" font-size="13" fill="#59636e">50 quiet minutes, for 4 hours</text>
+<text x="326" y="292" font-size="16" font-weight="600" fill="#1f2328">One-hour cache</text>
+<text x="326" y="318" font-size="13" fill="#59636e">keep-warm pings the base</text>
+<text x="326" y="336" font-size="13" fill="#59636e">after 50 quiet minutes</text>
 <line x1="554" y1="295" x2="576" y2="295" stroke="#8c959f" stroke-width="2" marker-end="url(#a)"/>
 <rect x="580" y="240" width="240" height="110" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
 <text x="596" y="266" font-size="13" fill="#59636e">3 · Any time</text>
 <text x="596" y="292" font-size="13.5" font-weight="600" fill="#1f2328" font-family="SFMono-Regular,Menlo,Consolas,monospace">faber-cache stats --today</text>
-<text x="596" y="318" font-size="13" fill="#59636e">what the day cost</text>
-<text x="596" y="336" font-size="13" fill="#59636e">and what it saved</text>
+<text x="596" y="318" font-size="13" fill="#59636e">counts opens and setup costs</text>
+<text x="596" y="336" font-size="13" fill="#59636e">open savings are unmeasured</text>
 </svg>

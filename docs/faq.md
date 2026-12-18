@@ -5,22 +5,22 @@
 ## What it does
 
 **What exactly does it save?**
-The start of each new Claude Code session: the project context it loads (`CLAUDE.md`, `AGENTS.md`, your PRD and architecture notes, the memory index). Measured on a real working day, a session's start cost $0.35 fresh and $0.04 as a fork of the base. What the session then does costs the same either way. [What it saves](savings.md)
+A warm fork can cut the cost of reloading shared context. On one day, desktop forks cost a median $0.04 in first-request input against $0.35 for a modeled fresh start with the same context. [What it saves](savings.md)
 
 **Then why does the whole day cost less too?**
-Because a cheap start changes how you work. Without a base, people keep one session open all day; it grows to hundreds of thousands of tokens and every request pays for all of it again. With a base, each task goes in a short new fork. On the measured day that came out 28 to 33% below one long session that compacts at 500K (a model built from that day's request sizes). [Benchmark](benchmark.md)
+Including the work itself, that day cost 3% less in the terminal and 8% less on desktop than a model of fresh sessions for every task. Against one long session the modeled difference was 28% and 33%. Shorter sessions account for much of that difference. [Benchmark](benchmark.md#what-changes-when-setup-is-included)
 
 **Doesn't Claude Code cache this already?**
-Only the app's own start (system prompt and tools) is shared between sessions. Your project files come after your first message, which is different in every session, so each session writes them to cache again at twice the input price. Measured with `excludeDynamicSystemPromptSections` on and off: the setting moves about 1K between read and write, and the project files are written again either way. [How it works](how-it-works.md#the-idea-in-one-minute)
+Claude Code caches matching prefixes. In our tests, fresh sessions shared the app’s start but rewrote documents loaded after different first messages. Forking a warm base lets those documents share a prefix too. [How it works](how-it-works.md#the-idea-in-one-minute)
 
 **Should I turn on `excludeDynamicSystemPromptSections`?**
 Yes. It keeps the folder, date and git status out of Claude Code's system prompt, so that part reads from cache across folders and days. It does not make your project files shared between sessions; the base does that. `faber-cache context` shows and sets it. [Reference](reference/claude-code/exclude-dynamic-system-prompt-sections.md)
 
 **How much do I save on my project?**
-It grows with your project context. Each 10K tokens of project files costs about $0.08 to write in a fresh session and about $0.002 to read in a fork. A project with 40K of context saves about 90% per start; one with 5K about 55%, because the fork's own part and the app's start stay the same. `faber-cache status` shows your packet's size; `faber-cache stats --today` shows what your day saved.
+It grows with your project context. Each 10K tokens of project files costs about $0.08 to write in a fresh session and about $0.002 to read in a fork. A project with 40K of context saves about 90% per start; one with 5K about 55%, because the fork's own part and the app's start stay the same. `faber-cache status` shows your packet's size; `faber-cache stats --today` counts terminal opens and estimates desktop and headless savings.
 
 **Is my project too small for it?**
-With a few hundred tokens of project files there is little to save. The base itself pays back at the second session of the day on a measured 40K to 65K context.
+With only a few hundred tokens of shared files there is little to save. In the [desktop example](savings.md#session-starts-in-a-day), two starts with all-day keep-warm cost more than two fresh sessions.
 
 ## Every day
 
@@ -40,7 +40,7 @@ Another model writes the whole base again (the cache is per model). Another effo
 Yes. It reads everything before it from cache. Running `/faber-cache-base` in a fork makes it a sub-base that loads nothing again.
 
 **What happens over lunch or a long meeting?**
-Claude's cache keeps an entry for an hour after its last read. Keep-warm wakes the base after 50 quiet minutes, so the next fork still reads it. A desktop ping costs about $0.04, against about $0.35 to write the base again. Keep-warm stops at the end time you chose (4 hours by default). [Trust, privacy and cost](trust-privacy-cost.md#3-what-does-keep-warm-send-and-what-does-it-cost)
+With a one-hour cache, keep-warm pings after 50 quiet minutes. On a five-minute cache, disable keep-warm to avoid paying for a rewrite. [Check the lifetime](guide.md#cache-lifetime).
 
 **Will my Mac stay awake?**
 Yes, until the keep-warm end time, so the base survives. `--no-keep-awake` on `faber-cache open`, or `"keepAwake": false` in `~/.faber/cache/desktop-plugin.json`, turns that off.
@@ -62,13 +62,13 @@ Run `faber-cache context`. It lists everything Claude Code loads before your fir
 ## Teams and privacy
 
 **What does a team save?**
-Each developer saves on their own session starts; the table in the [README](../README.md#what-it-saves) gives monthly figures for one developer and for teams. Caches are per account: teammates do not share one base.
+The [team projections](savings.md#team-projections) extrapolate one desktop workload. Each developer maintains a separate base.
 
 **What do teammates get when I install it?**
 Nothing, unless they install it too. It writes nothing into your repository. [Trust, privacy and cost](trust-privacy-cost.md#6-what-do-teammates-get)
 
 **Does anything leave my computer?**
-Only what Claude Code itself sends. Records and stats stay in `~/.faber/cache`. `faber-cache report` shows a redacted report and sends it only after you say yes. [Trust, privacy and cost](trust-privacy-cost.md)
+Claude Code sends the selected files to your configured provider. Cache keeps local copies and usage records. A public report requires confirmation. [Trust, privacy and cost](trust-privacy-cost.md)
 
 **Do I need an API key or an account?**
 No. It uses your Claude Code login. There is no server and no background service other than the keep-warm watcher you start.

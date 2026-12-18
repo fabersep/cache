@@ -7,8 +7,8 @@ You can. Open a session, read your project files into it, and fork it for every 
 | By hand | With FaberSEP Cache |
 | :--- | :--- |
 | You pick and read the files every morning. Read one the app already loads and it is sent twice; paste them through a command and the app keeps only a short preview | One command loads the packet files the app does not already load, with `Read` calls, after a secret and size check (today an `AGENTS.md` counts as loaded only when `CLAUDE.md` imports it; see the [guide](guide.md)) |
-| After an hour with no new fork (lunch, a meeting) the next fork writes the whole base again at 2x. Working on in an open fork does not keep the base warm, only a new fork does | Keep-warm wakes the base only after a quiet gap, for about a tenth of a rewrite, until the time you chose. On a measured day 2 of its 4 pings each saved a full rewrite |
-| The app shows no cache numbers. A fork on another model, an app update or an edited file writes the whole base again, and you do not see it | The status band shows the base as **stale**, **likely dropped** or **broken**, and `faber-cache stats` shows what each fork read and saved |
+| With a [one-hour cache](guide.md#cache-lifetime), after an hour with no new fork (lunch, a meeting) the next fork writes the whole base again at 2x. Working on in an open fork does not keep the base warm, only a new fork does | Keep-warm wakes the base only after a quiet gap, for about a tenth of a rewrite, until the time you chose. On a measured day 2 of its 4 pings each saved a full rewrite |
+| Cache numbers alone may leave the cause of a miss unclear. A fork on another model, an app update or an edited file writes the whole base again, and you do not see it | The status band shows the base as **stale**, **likely dropped** or **broken**, and `faber-cache stats` estimates desktop start savings |
 | Long tasks grow until every request is expensive | The band shows the context size and `/faber-handoff` moves the task to a new fork at the session's hand-off point |
 
 ## In the terminal

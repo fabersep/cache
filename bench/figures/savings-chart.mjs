@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Draws docs/assets/savings-one-developer.svg and prints the team table of the README.
+// Draws docs/assets/savings-one-developer.svg and prints the team table in docs/savings.md.
 // Inputs are the desktop figures measured on the working day of 2026-12-17
 // (docs/benchmark.md, bench/results/2026-12-17-day.md), at Claude Opus 5.5 list prices.
 // Usage: node bench/figures/savings-chart.mjs [--print]

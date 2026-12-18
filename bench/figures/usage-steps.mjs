@@ -10,12 +10,12 @@ const rows = [
   { title: 'Claude desktop app (Code tab)', y: 70, steps: [
     ['1 · Morning, once', '/faber-cache-base 18:00', 'loads your project into a base', 'and keeps it warm until 18:00'],
     ['2 · Every task', 'Fork the base', 'the app’s Fork action: the new', 'session already knows the project'],
-    ['3 · Any time', 'faber-cache stats --today', 'what the day cost', 'and what it saved'],
+    ['3 · Any time', 'faber-cache stats --today', 'compare desktop starts', 'with modeled fresh sessions'],
   ] },
   { title: 'Terminal', y: 240, steps: [
     ['1 · Every task', 'faber-cache open', 'the first one builds the base,', 'every later one forks it'],
-    ['2 · Breaks', 'nothing to do', 'keep-warm wakes the base after', '50 quiet minutes, for 4 hours'],
-    ['3 · Any time', 'faber-cache stats --today', 'what the day cost', 'and what it saved'],
+    ['2 · Breaks', 'One-hour cache', 'keep-warm pings the base', 'after 50 quiet minutes'],
+    ['3 · Any time', 'faber-cache stats --today', 'counts opens and setup costs', 'open savings are unmeasured'],
   ] },
 ];
 const out = [];
@@ -26,7 +26,7 @@ for (const r of rows) {
   out.push(`<text x="${x0}" y="${r.y - 14}" font-size="17" font-weight="600" fill="#1f2328">${r.title}</text>`);
   r.steps.forEach(([head, cmd, l1, l2], i) => {
     const x = x0 + i * (bw + gap);
-    const code = !cmd.startsWith('Fork') && !cmd.startsWith('nothing');
+    const code = !cmd.startsWith('Fork') && cmd !== 'One-hour cache';
     out.push(`<rect x="${x}" y="${r.y}" width="${bw}" height="${bh}" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>`);
     out.push(`<text x="${x + 16}" y="${r.y + 26}" font-size="13" fill="#59636e">${head}</text>`);
     out.push(`<text x="${x + 16}" y="${r.y + 52}" font-size="${code ? 13.5 : 16}" font-weight="600" fill="#1f2328"${code ? ' font-family="SFMono-Regular,Menlo,Consolas,monospace"' : ''}>${cmd}</text>`);

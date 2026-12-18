@@ -1,10 +1,10 @@
 # What FaberSEP Cache saves
 
-> The numbers behind the [README](../README.md), how they were found, and when the tool does not pay. Prices are Claude Opus 5.5 list prices per million tokens: input $4, cache read $0.20 (0.05x), one-hour cache write $8 (2x), output $20. On a subscription the same tokens count against your usage limits instead; the ratios hold.
+> The numbers behind the [README](../README.md), how they were found, and when the tool does not pay. Prices are Claude Opus 5.5 list prices per million tokens: input $4, cache read $0.20 (0.05x), one-hour cache write $8 (2x), output $20. These estimates assume a one-hour cache. Subscription usage limits and bills may differ.
 
 ## Where the saving comes from
 
-Every new Claude Code session sends its whole start again: the app's head (system prompt and tools), then your project files. The head is shared between sessions and read from cache. **Your project context is not**: each session's first message is different, so the files read after it never match another session's, and each session writes them to cache again at twice the input price.
+When each session loads the same documents after a different first message, the prefixes diverge before those documents. In the measured setup, each fresh load writes them at twice the input price.
 
 A base holds the project context once. A **fork** of the base starts with the base's history, which the cache already holds, so it reads the whole start at 0.05x and writes only its own new part.
 
@@ -14,7 +14,7 @@ A base holds the project context once. A **fork** of the base starts with the ba
 | Fork of a warm base | $0.030 |
 | Keep-warm ping (2 requests that read the base) | $0.026 |
 
-These are the cost model's figures. **Measured** ([benchmark](benchmark.md)): on the working day of 2026-12-17 a terminal fork's start cost $0.04 against $0.38 for the same start fresh (88%), a desktop fork's $0.04 against $0.35 (90%). Earlier days and the scripted terminal check (Haiku runs, priced at Opus rates) gave 87 to 90% as well.
+These are the cost model's figures. **Recorded forks against modeled fresh starts** ([benchmark](benchmark.md)) — on the working day of 2026-12-17 a terminal fork's start cost $0.04 against $0.38 for the same start fresh (88%), a desktop fork's $0.04 against $0.35 (90%). Earlier days and the scripted terminal check (Haiku runs, priced at Opus rates) gave 87 to 90% as well.
 
 ## Session starts in a day
 
@@ -36,8 +36,18 @@ One developer's day with a desktop base: the base loaded once ($0.41), keep-warm
 - **It pays from 3 sessions a day** with keep-warm on all day. With 2 sessions the pings cost more than they save.
 - **Without keep-warm**, when the sessions fall within the hour after the base or after each other's forks, the base pays from the 2nd session.
 - The limit is 89%: a fork's start costs about a ninth of a fresh session's.
-- **For a team**, multiply by developers and working days: 10 developers with 20 sessions a day each save about $1,200 a month on their starts (the [README](../README.md#what-it-saves) has the table).
 - **The saving grows with the project context.** Each 10K tokens of project files costs about $0.08 to write in a fresh session and about $0.002 to read in a fork. The figures above come from a 40K to 68K base. With 5K of project context a start saves about 55% instead of about 90%, because the fork's own part (about 3K written) and the app's start stay the same. Load what agents need, not everything: large files are also read on every request of a session.
+
+## Team projections
+
+These are illustrative list-price estimates for session starts alone. Each developer uses one desktop base per day, a one-hour cache, eight hours of keep-warm and 21 working days a month. The calculation scales one project’s rounded costs from 17 December across independent users. It assumes the same context and evenly spaced starts. Actual bills depend on plans, workload and rebuilds.
+
+| Team | Sessions a day each | Saved a month | Saved a year |
+| :--- | ---: | ---: | ---: |
+| 1 developer | 10 | $56 | $678 |
+| 1 developer | 20 | $122 | $1,459 |
+| 10 developers | 20 | $1,216 | $14.6K |
+| 20 developers | 30 | $3,734 | $44.8K |
 
 ## One real working day
 
@@ -65,7 +75,7 @@ With a base, a new task is a cheap new fork, so sessions stay short. On the real
 | One session, compacted at 200K | $57.18 | 18% |
 | One session, compacted at 400K | $71.76 | 35% |
 
-**Measured on more days** ([benchmark](benchmark.md)): against one session that compacts at 500K, the day with base and forks cost 23 to 34% less on every day with 4 or more forks; against compaction at 200K, 12 to 24%.
+**Modeled from more days** ([benchmark](benchmark.md)): against one session that compacts at 500K, the day with base and forks cost 23 to 34% less on every day with 4 or more forks; against compaction at 200K, 12 to 24%.
 
 **Move on at the session's hand-off point.** When one task keeps going, a short summary and a new fork are cheaper than carrying the context ([session length](research/2026-12-12-session-length.md)). The point is computed for each session from its start, its growth per request and its model's prices: on Opus 5.5 at 10K a request about 165K for a 50K base. On the real day, 8 forks went past 150K; the two longest (268K and 298K) were 36% of the day's cost, and moving on at 150K would have saved about $3.50. Two real hand-offs on 2026-12-17 each paid back after about 12 requests ([benchmark](benchmark.md#hand-off-measured-after-the-fact)). `/faber-handoff` and `/faber-continue` do this in two steps.
 
@@ -84,4 +94,4 @@ Measured 2026-12-17 against plain `claude -p` sessions that load the project the
 
 - The cost model uses request shapes measured in the desktop app and the CLI ([research ledger](research/README.md)): what a fork, a ping and a stop read and write.
 - The real day was calculated from Claude Code's own session files: per session only its own requests, each request once; no message text. The fresh-session and long-session figures are counterfactuals built from that day's request sizes, not separate runs.
-- `faber-cache stats --today` shows your own numbers; `faber-cache stats --card` makes an anonymous card you can share.
+- `faber-cache stats --today` counts interactive terminal opens and estimates savings for desktop and headless work; `faber-cache stats --card` makes an anonymous card you can share.

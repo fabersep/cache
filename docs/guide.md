@@ -10,7 +10,13 @@ Needs Node 20+ and Claude Code, logged in.
 npm install -g @fabersep/cache
 ```
 
-Run every command from your project's folder (or point at it with `--project <dir>`). There is no setup step: the first command finds the context files by itself. `faber-cache init` is optional. It only shows which files it found and saves the list, so you can edit it in `~/.faber/cache/config.json`. Context files are scanned for secrets and machine paths before anything is sent.
+Run every command from your project's folder (or point at it with `--project <dir>`). The first command looks for [default packet files](#choose-what-goes-into-the-packet). If none match, choose the documents you want to share. `faber-cache init` is optional. It only shows which files it found and saves the list, so you can edit it in `~/.faber/cache/config.json`. Context files are scanned for secrets and machine paths before anything is sent.
+
+## Cache lifetime
+
+The 50-minute keep-warm schedule targets a **one-hour** cache. After the first response, check [`/usage` → Session → Prompt cache (main)](https://code.claude.com/docs/en/costs#prompt-cache-statistics) in Claude Code. [Claude Code’s lifetime rules](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets) depend on billing and request type. Included subscription usage normally gets an hour for the main conversation. API keys, cloud providers and usage credits default to five minutes.
+
+If you see `5m`, use `faber-cache open --keep-warm off` or `/faber-cache-base no`. A ping after 50 minutes could write the entire base again. It cannot infer every provider or billing change. When the lifetime is unknown, it assumes one hour. It never changes your provider settings.
 
 ## Claude desktop app (Code tab)
 
@@ -27,6 +33,8 @@ claude plugin install faber-cache-desktop@fabersep-cache
 Restart the desktop app. The plugin adds the skills below, two hooks that track the base and its forks, and a status band.
 
 **Every morning**
+
+The desktop base needs a document in addition to the instruction files. If you have only `CLAUDE.md`, [select a shared document](#choose-what-goes-into-the-packet) before starting. When using both entry files, import `@AGENTS.md` in `CLAUDE.md` if your app does not load both.
 
 1. Open a new session in the project and run `/faber-cache-base 18:00` (the end time for keep-warm; no time keeps it warm for 4 hours, `no` turns it off). The skill loads the packet (master PRD, architecture and the other packet files the app does not load by itself), names the session `Base · <model> · <day.month> <HH:MM> · <project>` and starts keep-warm.
 2. For each task, fork the base with the app's **Fork** action. The fork starts with the whole base read from cache. Keep the fork on the base's model and effort: another model writes the whole base again.
@@ -93,7 +101,7 @@ faber-cache model --unset --project . # back to the global default
 Two things to know:
 
 - It runs in a terminal. A session started with the **+** button in the Claude desktop app is a fresh session and does not start from the base.
-- It uses Claude Code's own system prompt, so it needs `"excludeDynamicSystemPromptSections": true` in `~/.claude/settings.json`. Without it the folder, date and git status sit at the top of the prompt and no fork can match the base. `faber-cache doctor` tells you whether it is on.
+- For more stable prefixes across changes of folder, date or git status, consider `"excludeDynamicSystemPromptSections": true` in `~/.claude/settings.json`. Interactive `open` also works without this setting. `faber-cache doctor` tells you whether it is on.
 
 ### 2. Run headless tasks (several at once)
 
@@ -195,7 +203,7 @@ faber-cache stats
   saved:  at least $0.0071 (51%) against sending the context fresh to every run; paid $0.0067
 ```
 
-The saving shown is a floor. It prices the cached context as if a fresh session had sent it at the plain input price. A fresh Claude Code session actually writes it to cache at twice that price, so the real saving is larger: these same six runs saved 70% when measured directly.
+The saving shown is a floor. It prices the cached context as if a fresh session had sent it at the plain input price. With a one-hour cache, a fresh session writing that context pays twice the input price. In the example, these same six runs saved 70% when measured directly.
 
 If a run reads less than expected, `faber-cache doctor` says why (a changed tool set, model or Claude Code version, for example).
 
@@ -207,6 +215,8 @@ faber-cache stats --week
 ```
 
 Both start with one total for all projects: desktop bases, forks and pings, terminal and runner runs, what the period paid and what it saved, as input-token equivalents and as dollars at list price (with the price table's date). Then one block per project, with the desktop base as its own route. `--json` prints the same as one JSON object; plain `faber-cache stats` keeps its output and adds the desktop route.
+
+Interactive `open` sessions count separately from headless runs. The terminal base row counts setup and ping costs. Interactive savings are unmeasured, even when the first request has usage data. For a cache hit check the prompt cache line in Claude Code’s `/usage`.
 
 The desktop saving comes first as the **starts**: what opening the base, its keep-warm pings and stop, and every fork's first request cost, against the same starts as fresh sessions with the same context (a fresh session reads only the app's shared start from cache and writes the rest). Under it, the **floor** counts only the project packet a fork read from cache instead of sending it fresh, net of loading the packet into the base and of every ping; the app's own shared start is never counted in it. When a base's session file cannot be read, its opening is estimated and marked so. A fork's tokens are read from Claude Code's own session files (token counts, times and IDs only, never message text); a file that cannot be read is counted as unknown and left out. On a subscription plan, list price is a comparison, not a bill.
 
@@ -231,7 +241,7 @@ Every warning ends with `Report it: faber-cache report`. That command writes a r
 
 - **One task, once.** Building the base costs about one normal run, so a single task costs a little more (10 to 60% more in our runs). From the second task in the same hour it is cheaper.
 - **Tiny context.** With a few hundred tokens of project files there is little to save.
-- **More than an hour apart.** The cache lives one hour. A base older than about 55 minutes is rebuilt.
+- **Long gaps.** With a one-hour cache, a base idle for more than about 55 minutes is rebuilt. [Check your cache lifetime](#cache-lifetime).
 
 ## How long to keep one session
 
@@ -284,7 +294,20 @@ Details: [architecture](architecture.md), [spec](features/01-shared-base-session
 
 ## Choose what goes into the packet
 
-The packet is what the desktop base loads and what `open` and `run` put in the system prompt. By default it is the memory index, `AGENTS.md`, `CLAUDE.md` (with the files it imports), `docs/master-prd.md` and `docs/architecture.md`, when present. Files the app already loads in every session (the entry files, their imports and the memory index) are left out of the desktop packet, and `open` excludes them from automatic loading, so no file is sent twice. Claude Code loads `AGENTS.md` only when `CLAUDE.md` imports it ([research](research/2026-12-12-entry-files-loaded-at-start.md)); today the packet still counts every `AGENTS.md` as loaded by the app, so import it from `CLAUDE.md` (`@AGENTS.md`) to have it in the base. Feature 10 fixes this. `faber-cache status` lists the packet.
+The packet is a snapshot of shared files. By default Cache looks for the FaberSEP Memory index, `AGENTS.md`, `CLAUDE.md`, their project imports, `docs/master-prd.md` and `docs/architecture.md`. Use `faber-cache status` to review the selected files. Check the full list of documents, including imports, before starting a base.
+
+**Example for a project with only CLAUDE.md and a shared domain guide**
+
+1. Run `faber-cache init` in the project.
+2. Open `~/.faber/cache/config.json` and find the entry for the folder printed by `init`. Add the existing document to its `packet` list, keeping any other files you need.
+
+   ```json
+   { "packet": ["CLAUDE.md", "docs/domain.md"] }
+   ```
+
+3. Run `faber-cache status` to check the list. Start a new base. The desktop packet needs at least one document outside the set the app is assumed to load.
+
+The desktop builder omits entry files, their imports and the memory index. [Claude Code’s instruction settings](https://code.claude.com/docs/en/memory) determine whether it loads `AGENTS.md` alongside `CLAUDE.md`. Cache assumes both load. Import `@AGENTS.md` from `CLAUDE.md` if needed. In the terminal, `open` excludes the packet’s entry files from automatic loading to avoid duplicates.
 
 Pick the place for an extra file by who needs it:
 

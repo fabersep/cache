@@ -1,6 +1,6 @@
 # Trust, privacy and cost
 
-Read this before you install FaberSEP Cache or use it on a private repository. It answers six questions: who reads your work, which files change on your machine, what keep-warm sends and costs, what stays after removal, and what teammates get. It describes version 0.10.0.
+Read this before you install FaberSEP Cache or use it on a private repository. It answers six questions: who reads your work, which files change on your machine, what keep-warm sends and costs, what stays after removal, and what teammates get.
 
 **Short answer.** FaberSEP Cache has no server, no account, no API key and no telemetry of its own. It starts Claude Code (`claude`) on your machine under your existing login, so your project files go where Claude Code already sends them, and nowhere else. It does three things a plain session does not: it keeps copies of your packet files and token counts in `~/.faber/cache`, it sends short **keep-warm** requests on a schedule you choose (on by default for 4 hours), and on macOS it keeps the computer awake until then. Check your organization's rules before you send code to any AI provider.
 
@@ -23,6 +23,7 @@ Read this before you install FaberSEP Cache or use it on a private repository. I
 Only the provider of the engine FaberSEP Cache starts, under your login. On Claude Code that is the same provider and account your sessions use without FaberSEP Cache; the packet files are read into a session exactly like a file you open yourself. FaberSEP Cache never calls a model API itself, needs no API key, and sends no usage data anywhere.
 
 - **The packet** is the set of files a base loads. `faber-cache init` lists the memory index, `AGENTS.md`, `CLAUDE.md`, `docs/master-prd.md` and `docs/architecture.md` when present, in the project's `packet` list in `~/.faber/cache/config.json`; you can add paths there. Files Claude Code already loads by itself (`CLAUDE.md`, its imports, the memory index) are left out of the base or of automatic loading, so they are not sent twice; in practice the base adds the PRD and architecture. `faber-cache status` lists the packet.
+- **File selection.** Review the default memory index and any shared documents with `faber-cache status`. Cache assembles the packet before starting Claude Code, so do not rely on a later import prompt to filter it.
 - **Secret scan.** Before any engine starts, packet files are scanned for known secret patterns and home-folder paths; a finding stops the build. A pattern scan can miss values: keep secrets out of packet files.
 - **The terminal telemetry receiver.** For each `faber-cache open` session, FaberSEP Cache sets Claude Code's OpenTelemetry export to a receiver on `127.0.0.1` that keeps only token counts and the session ID and drops every other attribute, including your account e-mail. Nothing leaves your machine. If you already export Claude Code telemetry yourself, it does not override your endpoint.
 - **Antigravity.** `faber-cache run --engine agy` sends the packet and task to Antigravity's provider instead; it saves nothing there (see [Antigravity and Codex](other-engines.md)).
@@ -54,7 +55,7 @@ Apart from `context` with `--scope project` or `local`, nothing is written insid
 
 ## 3. What does keep-warm send, and what does it cost?
 
-A base only saves money while Claude's prompt cache still holds it, about one hour after it was last read. Keep-warm reads it again before then.
+A base only saves money while Claude's prompt cache still holds it, one hour in the setup described here. [Check the actual lifetime](guide.md#cache-lifetime). API billing and usage credits can use five minutes. Disable keep-warm in that case to avoid rewriting expired context. Keep-warm reads it again before then.
 
 **What it sends.** Nothing new from your project. After **50 minutes** with no new fork:
 
@@ -84,7 +85,7 @@ When keep-warm starts, the desktop skill reports the estimated cost of one ping 
 - **Building a base** writes the packet to cache once, at twice the input price for the one-hour cache; each fork then reads it at 0.05x the input price on Opus 5.5 and Sonnet 5.5 (0.1x on other models). Measured on the working day of 2026-12-17 (Opus 5.5): a terminal fork's start $0.04 against $0.38 fresh, a desktop fork's $0.04 against $0.35 ([benchmark](benchmark.md)). A fork on another model, or after the base expired, writes the whole base again.
 - **One or two sessions a day** with keep-warm on can cost more than no base ([when it does not pay](savings.md#when-it-does-not-pay)).
 - **`faber-cache context`** reads Claude Code's `/context` with no model call: no usage.
-- All prices are list prices from the [price table](../data/list-prices.json) shipped with the package; your plan or contract may differ. `faber-cache stats --today` shows what a day cost and saved from your own records.
+- All prices are list prices from the [price table](../data/list-prices.json) shipped with the package; your plan or contract may differ. `faber-cache stats --today` reports recorded activity, desktop estimates and headless savings. Interactive terminal savings are unmeasured.
 
 ## 5. What remains after removal?
 
