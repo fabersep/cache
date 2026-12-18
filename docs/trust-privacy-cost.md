@@ -25,7 +25,7 @@ Only the provider of the engine FaberSEP Cache starts, under your login. On Clau
 - **The packet** is the set of files a base loads. `faber-cache init` lists the memory index, `AGENTS.md`, `CLAUDE.md`, `docs/master-prd.md` and `docs/architecture.md` when present, in the project's `packet` list in `~/.faber/cache/config.json`; you can add paths there. Files Claude Code already loads by itself (`CLAUDE.md`, its imports, the memory index) are left out of the base or of automatic loading, so they are not sent twice; in practice the base adds the PRD and architecture. `faber-cache status` lists the packet.
 - **Secret scan.** Before any engine starts, packet files are scanned for known secret patterns and home-folder paths; a finding stops the build. A pattern scan can miss values: keep secrets out of packet files.
 - **The terminal telemetry receiver.** For each `faber-cache open` session, FaberSEP Cache sets Claude Code's OpenTelemetry export to a receiver on `127.0.0.1` that keeps only token counts and the session ID and drops every other attribute, including your account e-mail. Nothing leaves your machine. If you already export Claude Code telemetry yourself, it does not override your endpoint.
-- **Antigravity.** `faber-cache run --engine agy` sends the packet and task to Antigravity's provider instead; it saves nothing there (see the [README](../README.md#when-it-does-not-help)).
+- **Antigravity.** `faber-cache run --engine agy` sends the packet and task to Antigravity's provider instead; it saves nothing there (see [Antigravity and Codex](other-engines.md)).
 
 ## 2. Which files change on my computer?
 
@@ -81,7 +81,7 @@ When keep-warm starts, the desktop skill reports the estimated cost of one ping 
 
 ## 4. What else costs money?
 
-- **Building a base** writes the packet to cache once, at twice the input price for the one-hour cache; each fork then reads it at 0.05x the input price on Opus 5.5 and Sonnet 5.5 (0.1x on other models). Measured on Opus 5.5: a terminal fork's start $0.03 against $0.28 fresh, a desktop fork's $0.04 to $0.06 against $0.41 to $0.43 ([benchmark](benchmark.md)). A fork on another model, or after the base expired, writes the whole base again.
+- **Building a base** writes the packet to cache once, at twice the input price for the one-hour cache; each fork then reads it at 0.05x the input price on Opus 5.5 and Sonnet 5.5 (0.1x on other models). Measured on the working day of 2026-12-17 (Opus 5.5): a terminal fork's start $0.04 against $0.38 fresh, a desktop fork's $0.04 against $0.35 ([benchmark](benchmark.md)). A fork on another model, or after the base expired, writes the whole base again.
 - **One or two sessions a day** with keep-warm on can cost more than no base ([when it does not pay](savings.md#when-it-does-not-pay)).
 - **`faber-cache context`** reads Claude Code's `/context` with no model call: no usage.
 - All prices are list prices from the [price table](../data/list-prices.json) shipped with the package; your plan or contract may differ. `faber-cache stats --today` shows what a day cost and saved from your own records.

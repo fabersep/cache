@@ -63,7 +63,7 @@ faber-cache open
 
 `open` starts a normal interactive Claude Code session in your terminal with your project files added to its system prompt, with your own settings, hooks, skills and MCP servers. The files Claude Code would load by itself are left out for that session, so nothing is sent twice.
 
-- **The first `open` builds a terminal base** (one short headless session holding the project files) **and forks it; every later `open` forks the same base** and reads it from cache. A fork writes about 5K tokens of its own, against about 12K for a fresh session. The first fork of a new base also writes Claude Code's interactive part once (about 11K).
+- **The first `open` builds a terminal base** (one short headless session holding the project files) **and forks it; every later `open` forks the same base** and reads it from cache. A fork writes about 3K tokens of its own; a fresh session writes 20K to 35K on its first request. One warm-up request right after the build makes even the first fork read the whole base.
 - **Every `open` prints one line before Claude Code starts:** `warm: forking base` with the base's start time, or `cold: building base`, `expired: rebuilding base` (with the reason) or `packet changed: rebuilding base` (with the changed files), each with an estimated cost.
 - **`--confirm`** (or `"confirmRebuild": true` in `config.json`) asks before any build. On a changed packet while the previous base is still warm it offers **rebuild**, **keep** (fork the previous base this time; its copy of the files is older) or **cancel**. With no terminal on standard input it takes the default (rebuild).
 - **Keep-warm** is on by default for 4 hours (`"keepWarmHours"` in `config.json`, global or per project). One background watcher per base sends one short headless request only when nothing has read the base for 50 minutes, so a busy day sends no pings and a lunch break costs one. `--keep-warm 18:00`, `--keep-warm 90m` or `--keep-warm off` sets or stops it; `faber-cache keep-warm` starts it without opening a session, and `faber-cache keep-warm stop` (or `--all`) stops terminal watchers only, never the desktop one. On macOS the watcher keeps the computer from idle sleep until its end time; `--no-keep-awake` or `"keepAwake": false` turns that off.
@@ -300,7 +300,7 @@ Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `t
 
 ## Status
 
-v0.8 on Claude Code: headless forks, the terminal base route for `open` with its keep-warm watcher, the system-prompt route, the desktop base with keep-warm, usage stats and the share card, session hand-off and cache health. `faber-cache doctor` shows what is measured for your Claude Code version. Antigravity runs work without a saving; Codex is planned.
+Claude Code, terminal and desktop app: the terminal base route for `open` with its keep-warm watcher, headless `run` tasks, the desktop base with keep-warm, usage stats and the share card, session hand-off with a hand-off point per session, and cache health. `faber-cache doctor` shows what is measured for your Claude Code version. Antigravity runs work without a saving; Codex showed no saving in its measurement and has no adapter.
 
 ## Updating
 
@@ -312,4 +312,13 @@ faber-cache --version
 faber-cache doctor
 ```
 
-Restart the desktop app after a plugin update. Your `~/.faber/cache` configuration, registry and records stay untouched. If you registered the MCP server (`faber-cache mcp`), start a new Claude Code session so it picks up the new version.
+Restart the desktop app (and any open terminal sessions) after an update, then start a new base with `/faber-cache-base`. The plugin carries the same version number as the CLI (`faber-cache --version`). Your `~/.faber/cache` configuration, registry and records stay untouched. If you registered the MCP server (`faber-cache mcp`), start a new Claude Code session so it picks up the new version.
+
+A terminal keep-warm watcher keeps running the old version until it ends; `faber-cache keep-warm stop --all` stops it, and the next `faber-cache open` starts a new one.
+
+If the plugin still behaves like an older release after the update, reinstall it:
+
+```bash
+claude plugin uninstall faber-cache-desktop@fabersep-cache
+claude plugin install faber-cache-desktop@fabersep-cache
+```

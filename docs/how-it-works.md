@@ -6,7 +6,7 @@
 
 - **Claude caches the start of every request for an hour.** If the next request starts with exactly the same text, that part is read from cache at 0.05x the input price instead of sent fresh. Writing something into the cache costs 2x. Every read starts the hour again.
 - **Only an exact match counts.** A new session starts with the app's own head (system prompt and tools), then your first message, then the files it reads. Your first message is different every time, so the project files read after it never match another session's: **each session writes them again**.
-- **FaberSEP Cache puts your project files where they match.** On the desktop app they go into one **base** session, and every task is a **fork** of it: a copy of the base's conversation, so its start matches the base exactly. In the terminal `faber-cache open` does the same with a **terminal base** that holds them in its system prompt; headless tasks (`faber-cache run`) get them in their own system prompt, which comes before the task, so every task starts the same way.
+- **FaberSEP Cache puts your project files where they match.** On the desktop app they go into one **base** session, and every task is a **fork** of it: a copy of the base's conversation, so its start matches the base exactly. In the terminal `faber-cache open` does the same with a **terminal base** that holds them in its system prompt; headless tasks (`faber-cache run`) fork one shared headless base the same way.
 - **It keeps that start warm.** A fork's first request reads the base and starts its hour again. When nobody forks for a while, a small **ping** does it, until the end time you chose.
 
 ```text
@@ -55,7 +55,7 @@ Every request sends the whole conversation again (read from cache, but on every 
 ### `faber-cache open`
 
 1. **The first `open` builds a terminal base.** It is one short headless Claude Code session in the project folder, with your project files added to its **system prompt** (`--append-system-prompt-file`) and the files Claude Code would load by itself left out, so nothing is sent twice. Its session ID is recorded in `~/.faber/cache/terminal-bases.json`.
-2. **Every `open` is a fork of that base** (`claude --resume <base> --fork-session`): a normal interactive session with your own settings, hooks, skills and MCP servers. A fork reads the base from cache and writes about 5K tokens of its own, against about 12K for a fresh session. The first fork of a new base also writes Claude Code's interactive part once (about 11K); later forks read it.
+2. **Every `open` is a fork of that base** (`claude --resume <base> --fork-session`): a normal interactive session with your own settings, hooks, skills and MCP servers. A fork reads the whole base from cache and writes about 3K tokens of its own; a fresh session writes 20K to 35K on its first request (measured 2026-12-17). Right after the build, one short warm-up request resumes the base once, so even the first fork reads all of it.
 3. **One line before Claude Code starts** says what happens: `warm: forking base`, or `cold: building base`, `expired: rebuilding base` (with the reason) or `packet changed: rebuilding base` (with the changed files), each with an estimated cost. `--confirm` asks first.
 4. **One base per key.** The key is the project folder, the model, the tool set and profile, the settings that shape the system prompt, the Claude Code version, the login and the packet's contents. Two worktrees of one repository have their own bases. Opens that start at once build one base: they share a lock.
 5. Each terminal session is its own conversation, so the long-task rule above applies there too; `/clear` with `/faber-continue` moves on in the same terminal.
@@ -69,9 +69,9 @@ Every request sends the whole conversation again (read from cache, but on every 
 
 ### `faber-cache run` (several tasks at once)
 
-- Runs each task as a headless Claude Code session (`claude -p`) with the same system prompt, and prints each answer.
-- With several tasks it first sends one short **warm-up** so the packet is in cache, then starts the tasks in parallel (four at a time); each reads the packet instead of writing it.
-- `--route fork` uses a headless base and forks instead, for tools that want a fork of a base.
+- Runs each task as a headless fork (`claude -p --resume <base> --fork-session`) of one shared headless base that holds the project files, and prints each answer. Each task reads the base, Claude Code's own session start included, from cache.
+- The first call builds the base and one warm-up; later calls within the hour fork it. Several tasks start in parallel, four at a time.
+- `--route system-prompt` runs each task as a fresh session with the packet in its system prompt instead: no base, but each task writes Claude Code's own session start again. Measured, it saves far less ([benchmark](benchmark.md#headless-task-check-fr-05)).
 
 ### MCP
 
@@ -102,7 +102,7 @@ The watcher writes a heartbeat while it waits, so `faber-cache status` can tell 
 
 ### Files
 
-Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `desktop-bases.json` (desktop bases, their forks and keep-warm), `terminal-bases.json` (terminal bases and their watchers), `registry.json` (fork-route bases of `run --route fork`), `packets/` (rendered packets), `records/` (one line per run and desktop event), `desktop-usage-cache.json` (token counts per session), `handoffs/`, `health.json`, `reports/`. Nothing is written inside your project. No data leaves your computer unless you choose to open an issue with `faber-cache report`.
+Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `desktop-bases.json` (desktop bases, their forks and keep-warm), `terminal-bases.json` (terminal bases and their watchers), `registry.json` (fork-route bases of `run`), `packets/` (rendered packets), `records/` (one line per run and desktop event), `desktop-usage-cache.json` (token counts per session), `handoffs/`, `health.json`, `statusline/` (terminal hand-off inputs), `locks/`, `errors.jsonl`, `reports/`, and `desktop-plugin.json` (keep-warm span and keep-awake for the desktop app). Nothing is written inside your project. No data leaves your computer unless you choose to open an issue with `faber-cache report`.
 
 ### Where to read more
 

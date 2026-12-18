@@ -8,9 +8,12 @@ Claude plugin for FaberSEP Cache. Claude Code loads it in the terminal as well a
 
 ## Install
 
+```bash
+claude plugin marketplace add fabersep/cache
+claude plugin install faber-cache-desktop@fabersep-cache
 ```
-/plugin install faber-cache-desktop --marketplace fabersep/cache
-```
+
+Restart the Claude desktop app after installing.
 
 ## Behavior
 

@@ -14,30 +14,30 @@ A base holds the project context once. A **fork** of the base starts with the ba
 | Fork of a warm base | $0.030 |
 | Keep-warm ping (2 requests that read the base) | $0.026 |
 
-These are the cost model's figures. **Measured** ([benchmark](benchmark.md), 2026-12-17 and earlier real days): a terminal fork's start $0.03 against $0.28 for the same start fresh (89%), a desktop fork's $0.04 to $0.06 against $0.41 to $0.43 (87 to 90%).
+These are the cost model's figures. **Measured** ([benchmark](benchmark.md)): on the working day of 2026-12-17 a terminal fork's start cost $0.04 against $0.38 for the same start fresh (88%), a desktop fork's $0.04 against $0.35 (90%). Earlier days and the scripted terminal check (Haiku runs, priced at Opus rates) gave 87 to 90% as well.
 
 ## Session starts in a day
 
-A base kept warm all day (up to 10 pings), plus one fork per session, against the same number of fresh sessions:
+One developer's day with a desktop base: the base loaded once ($0.41), keep-warm on for 8 hours ($0.04 a ping after each quiet 50 minutes), and one fork per session ($0.04), against the same number of fresh sessions ($0.35 each). The start costs are the medians measured on 2026-12-17; the sessions are spread evenly over the day. The script is [`bench/figures/savings-chart.mjs`](../bench/figures/savings-chart.mjs).
 
 <p align="center">
-  <img src="assets/savings-by-sessions.svg" alt="Saving on a day's session starts: 2 sessions -18%, 3 sessions 17%, 5 sessions 45%, 10 sessions 66%, measured day with 15 sessions 72%, 20 sessions 77%, 50 sessions 83%, limit 88%." width="820">
+  <img src="assets/savings-one-developer.svg" alt="One developer's day of session starts with a base, against fresh sessions: 2 sessions -16%, 3 sessions 15%, 5 sessions 54%, 10 sessions 77%, 20 sessions 83%, 30 sessions 85%; limit 89%." width="820">
 </p>
 
-| Sessions a day | Fresh sessions | Base + forks | Saving |
-| ---: | ---: | ---: | ---: |
-| 2 | $0.49 | $0.58 | **-18% (loss)** |
-| 3 | $0.73 | $0.61 | 17% |
-| 5 | $1.22 | $0.67 | 45% |
-| 10 | $2.44 | $0.82 | 66% |
-| **15 (one real day)** | **$6.54** | **$1.81** | **72%** |
-| 20 | $4.88 | $1.12 | 77% |
-| 50 | $12.20 | $2.02 | 83% |
+| Sessions a day | Pings | Fresh sessions | Base + forks | Saving |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 8 | $0.70 | $0.81 | **-16% (loss)** |
+| 3 | 9 | $1.05 | $0.89 | 15% |
+| 5 | 5 | $1.75 | $0.81 | 54% |
+| 10 | 0 | $3.50 | $0.81 | 77% |
+| 20 | 0 | $7.00 | $1.21 | 83% |
+| 30 | 0 | $10.50 | $1.61 | 85% |
 
 - **It pays from 3 sessions a day** with keep-warm on all day. With 2 sessions the pings cost more than they save.
-- **Without keep-warm**, when the sessions fall within the hour after the base or after each other's forks, the base pays from 2 sessions: they save 38%. A single session costs a little more with a base than without.
-- The limit is 88%: a fork's start costs about an eighth of a fresh session's.
-- The rows other than the real day are the [cost model](research/2026-12-11-cost-model-base-and-forks.md) (a 50K base). The real day's base was about 65K, so its sessions cost more on both sides.
+- **Without keep-warm**, when the sessions fall within the hour after the base or after each other's forks, the base pays from the 2nd session.
+- The limit is 89%: a fork's start costs about a ninth of a fresh session's.
+- **For a team**, multiply by developers and working days: 10 developers with 20 sessions a day each save about $1,200 a month on their starts (the [README](../README.md#what-it-saves) has the table).
+- **The saving grows with the project context.** Each 10K tokens of project files costs about $0.08 to write in a fresh session and about $0.002 to read in a fork. The figures above come from a 40K to 68K base. With 5K of project context a start saves about 55% instead of about 90%, because the fork's own part (about 3K written) and the app's start stay the same. Load what agents need, not everything: large files are also read on every request of a session.
 
 ## One real working day
 
@@ -67,7 +67,7 @@ With a base, a new task is a cheap new fork, so sessions stay short. On the real
 
 **Measured on more days** ([benchmark](benchmark.md)): against one session that compacts at 500K, the day with base and forks cost 23 to 34% less on every day with 4 or more forks; against compaction at 200K, 12 to 24%.
 
-**Move on at about 150K.** When one task keeps going, a short summary and a new fork are cheaper than carrying the context ([session length](research/2026-12-12-session-length.md)). On the real day, 8 forks went past 150K; the two longest (268K and 298K) were 36% of the day's cost, and moving on at 150K would have saved about $3.50. `/faber-handoff` and `/faber-continue` do this in two steps.
+**Move on at the session's hand-off point.** When one task keeps going, a short summary and a new fork are cheaper than carrying the context ([session length](research/2026-12-12-session-length.md)). The point is computed for each session from its start, its growth per request and its model's prices: on Opus 5.5 at 10K a request about 165K for a 50K base. On the real day, 8 forks went past 150K; the two longest (268K and 298K) were 36% of the day's cost, and moving on at 150K would have saved about $3.50. Two real hand-offs on 2026-12-17 each paid back after about 12 requests ([benchmark](benchmark.md#hand-off-measured-after-the-fact)). `/faber-handoff` and `/faber-continue` do this in two steps.
 
 ## Headless tasks (terminal)
 
@@ -78,7 +78,7 @@ Measured 2026-12-17 against plain `claude -p` sessions that load the project the
 - **One or two sessions a day with keep-warm on all day.** Turn keep-warm off, or start the base only on busy days.
 - **A tiny project context.** With a few hundred tokens of project files there is little to save.
 - **Switching models.** Each model has its own cache; a fork on another model writes the whole base again.
-- **Antigravity (`agy`).** It cannot fork a session, and separate conversations do not share a cache.
+- **Antigravity (`agy`) and Codex.** An Antigravity fork starts cold, and a Codex fork reads only Codex's own fixed start; neither reads the project context from cache.
 
 ## How the numbers were found
 

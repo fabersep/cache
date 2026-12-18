@@ -22,7 +22,7 @@ Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-
 | Gap check (`FR-04`) | Run (2026-12-17) | Keep-warm off: forks at 10 and 55 minutes read 100% of the base, the 65-minute fork read 22% and wrote the base again (miss). Keep-warm on: every fork read 100%; each ping wrote 0.3K to 1.0K |
 | Headless task check (`FR-05`) | Run (2026-12-17) | Default route: 7 to 11% saved at 10 tasks that need the project docs, none on tasks that do not; fork route: 64% and 30 to 35% |
 
-The README's "What it saves, measured" table is redrawn from the 2026-12-17 working day: the day is complete and meets every `P0` target (feature 12 §2.3). The chart stays as drawn from the earlier days.
+The README's "What it saves" table and chart are drawn from the 2026-12-17 working day: the day is complete and meets every `P0` target (feature 12 §2.3). The chart and the team table apply that day's median start costs to a day of 2 to 30 sessions ([`bench/figures/savings-chart.mjs`](../bench/figures/savings-chart.mjs)).
 
 ## Method
 
@@ -74,16 +74,16 @@ Two task sets: **simple** (each task reads one source file; the PRD and architec
 
 | Tasks | Cache route | Saved after 1 task | after 3 | after 10 | Break-even |
 | :--- | :--- | ---: | ---: | ---: | ---: |
-| simple | system-prompt (default) | −65% / −85% | −28% / −40% | **−4% / −8%** | never in 10 |
-| context | system-prompt (default) | −45% / −38% | −13% / −3% | **7% / 11%** | 7 tasks |
-| simple | fork (`--route fork --mode default`) | −144% / −85% | −22% / 9% | **30% / 35%** | 3 to 5 tasks |
-| context | fork (`--route fork --mode default`) | −93% / −53% | 25% / 31% | **64% / 64%** | 2 to 3 tasks |
+| simple | system-prompt (default in 0.9.2) | −65% / −85% | −28% / −40% | **−4% / −8%** | never in 10 |
+| context | system-prompt (default in 0.9.2) | −45% / −38% | −13% / −3% | **7% / 11%** | 7 tasks |
+| simple | fork (`--route fork --mode default`; default now) | −144% / −85% | −22% / 9% | **30% / 35%** | 3 to 5 tasks |
+| context | fork (`--route fork --mode default`; default now) | −93% / −53% | 25% / 31% | **64% / 64%** | 2 to 3 tasks |
 
 (cache-first run / plain-first run.)
 
-**Why the default route saves little.** Both arms write about 9K tokens per task again: the session context Claude Code puts in the messages of every new session (environment, skills list, hook text) and the task's own work. The system-prompt route starts a new session per task, so it reads only the packet (in the system prompt) from cache; that saves what a plain session would load again, which in this repository is a small entry file, plus the docs when a task needs them. The fork route resumes one base, so a task also reads that session context from cache (its first request read 95 to 100% of the base in the 2026-11-28 measurement), and the saving grows with every task.
+**Why the system-prompt route saves little.** Both arms write about 9K tokens per task again: the session context Claude Code puts in the messages of every new session (environment, skills list, hook text) and the task's own work. The system-prompt route starts a new session per task, so it reads only the packet (in the system prompt) from cache; that saves what a plain session would load again, which in this repository is a small entry file, plus the docs when a task needs them. The fork route resumes one base, so a task also reads that session context from cache (its first request read 95 to 100% of the base in the 2026-11-28 measurement), and the saving grows with every task.
 
-**Not a defect, and not removed:** `run` pays on its default route only when the packet holds what the tasks would otherwise load (a large entry file, or docs the tasks need), after several tasks. The fork route paid in every set here; whether it should become the default for `run` is a product decision for its own spec (feature 05), not part of this benchmark (`NG-03`).
+**Not a defect, and not removed:** `run` pays on the system-prompt route only when the packet holds what the tasks would otherwise load (a large entry file, or docs the tasks need), after several tasks. The fork route paid in every set here, and it is now the default of `run`; that was decided in its own spec (feature 05 `FR-11`), not in this benchmark (`NG-03`).
 
 ## Terminal starts: scripted check (`FR-02.1`, `FR-06`)
 
