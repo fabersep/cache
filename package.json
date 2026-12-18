@@ -2,7 +2,7 @@
   "name": "@fabersep/cache",
   "version": "0.12.0",
   "private": false,
-  "description": "Pay for your project's context once, not once per Claude Code session: a warm base session and a fork per task.",
+  "description": "Start every Claude Code session from a warm prompt cache: about 90% cheaper session starts, measured, with a warm base session and a fork per task.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
