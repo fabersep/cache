@@ -2,7 +2,7 @@
 id: project.faber-cache.benchmark
 type: research
 status: draft
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # Savings benchmark
@@ -18,7 +18,7 @@ Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-
 | Start benchmark, terminal (`FR-02.1`) | Scripted check run (2026-12-17); working day pending | Every fork read 100% of its base; median start saving 89%; base paid back at fork 2 |
 | Start benchmark, desktop (`FR-02.2`) | Earlier real days reported; working day pending | Median start saving 87% to 90% on the days with 5 or more forks |
 | Day benchmark (`FR-03`) | Earlier real days reported; working day pending | 23% to 34% below one session compacting at 500K on the days with 4 or more forks |
-| Gap check (`FR-04`) | Not run yet | Script ready: `bench/gap-check.mjs` (about 75 minutes, keep-warm off and on in parallel) |
+| Gap check (`FR-04`) | Run (2026-12-17) | Keep-warm off: forks at 10 and 55 minutes read 100% of the base, the 65-minute fork read 22% and wrote the base again (miss). Keep-warm on: every fork read 100%; each ping wrote 0.3K to 1.0K |
 | Headless task check (`FR-05`) | Run (2026-12-17) | Default route: 7 to 11% saved at 10 tasks that need the project docs, none on tasks that do not; fork route: 64% and 30 to 35% |
 
 The README's "What it saves, measured" table and chart are redrawn only from a complete working day that meets every `P0` target (feature 12 §2.3). Until then they stay as they are.
@@ -47,7 +47,23 @@ Forks that went past 200K are listed with their cost above 150K and the estimate
 
 ## Gap check (`FR-04`)
 
-Not run yet. `bench/gap-check.mjs` builds a terminal base on Haiku and starts a headless fork 10, 55 and 65 minutes after the base's last read, once with keep-warm off and once with it on ([how](../bench/README.md#gap-check-gap-checkmjs)). The result will answer feature 01 `FR-11` and the cache-lifetime half of feature 11 `R-02`.
+Run 2026-12-17 on Haiku, Claude Code 2.1.348, faber-cache 0.10.0 ([result](../bench/results/2026-12-17-gap-check.json), [how](../bench/README.md#gap-check-gap-checkmjs)). Two terminal bases of about 53.1K tokens, built and warmed up as `open` does, in throwaway projects; each gap is counted from the base's last read (the previous fork's first request, or a ping). The two series ran at the same time; no engine update during the run.
+
+| Series | Fork | Minutes since last read | Read | Write | Base read | Miss |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| Keep-warm off | after 10 min | 10 | 53,126 | 1,542 | 100% | no |
+| Keep-warm off | after 55 min | 55 | 53,392 | 1,276 | 100% | no |
+| Keep-warm off | after 65 min | 65 | 11,522 | 43,186 | 22% | **yes** |
+| Keep-warm on | after 10 min | 10 | 53,119 | 1,542 | 100% | no |
+| Keep-warm on | after 55 min (ping at 50) | 4.9 | 53,388 | 1,542 | 100% | no |
+| Keep-warm on | after 65 min (ping at 50) | 14.9 | 54,429 | 810 | 100% | no |
+
+The two pings (the watcher's own headless resume, sent 50 minutes after the last read) read 53,369 and 54,410 and wrote 1,038 and 266.
+
+- **Lifetime:** a fork 55 minutes after the last read still reads the whole base with nothing keeping it warm; a fork 65 minutes after it reads only the engine's shared head (11.5K) and writes the rest of the base again (43.2K, about $0.35 at Opus 5.5 list prices against about $0.02 for a warm fork). The one-hour lifetime counted from the last read holds.
+- **Keep-warm:** a ping 50 minutes after the last read keeps the base warm; the fork 65 minutes after the previous fork read 100%. One ping costs less than a tenth of the write it saves.
+
+This answers feature 01 `FR-11` for the terminal base mode and the cache-lifetime half of feature 11 `R-02`.
 
 ## Headless task check (`FR-05`)
 

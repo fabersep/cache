@@ -1,0 +1,206 @@
+{
+  "kind": "gap-check",
+  "at": "2026-12-18T00:06:37.892Z",
+  "faberCacheVersion": "0.10.0",
+  "engineVersions": [
+    "2.1.348"
+  ],
+  "model": "haiku",
+  "gapsMinutes": [
+    10,
+    55,
+    65
+  ],
+  "pingAfterIdleMinutes": 50,
+  "prices": {
+    "family": "claude-opus-5-5",
+    "usdPerMTokInput": 4,
+    "note": "opusUsd: the input side priced at Claude Opus 5.5 list prices (NG-05); the run itself was on the model above."
+  },
+  "results": [
+    {
+      "series": "keep-warm off",
+      "model": "haiku",
+      "basePrefix": 53107,
+      "engineVersion": "2.1.348",
+      "steps": [
+        {
+          "step": "build",
+          "at": "2026-12-17T21:56:26.336Z",
+          "input": 2,
+          "write": 53105,
+          "read": 0,
+          "output": 4,
+          "size": 53107,
+          "opusUsd": 0.4248
+        },
+        {
+          "step": "warm-up",
+          "input": 2,
+          "write": 12376,
+          "read": 40997,
+          "output": 4,
+          "size": 53375,
+          "opusUsd": 0.1072
+        },
+        {
+          "step": "fork after 10 min",
+          "at": "2026-12-17T22:06:30.163Z",
+          "minutesSinceLastRead": 10,
+          "pings": [],
+          "ok": true,
+          "input": 2,
+          "write": 1542,
+          "read": 53126,
+          "output": 4,
+          "size": 54670,
+          "opusUsd": 0.023,
+          "baseReadShare": 1,
+          "miss": false,
+          "engineUpdate": false,
+          "engineVersion": "2.1.348",
+          "aboveHaikuTier": false
+        },
+        {
+          "step": "fork after 55 min",
+          "at": "2026-12-17T23:01:34.285Z",
+          "minutesSinceLastRead": 55,
+          "pings": [],
+          "ok": true,
+          "input": 2,
+          "write": 1276,
+          "read": 53392,
+          "output": 4,
+          "size": 54670,
+          "opusUsd": 0.0209,
+          "baseReadShare": 1,
+          "miss": false,
+          "engineUpdate": false,
+          "engineVersion": "2.1.348",
+          "aboveHaikuTier": false
+        },
+        {
+          "step": "fork after 65 min",
+          "at": "2026-12-18T00:06:37.791Z",
+          "minutesSinceLastRead": 65,
+          "pings": [],
+          "ok": true,
+          "input": 2,
+          "write": 43186,
+          "read": 11522,
+          "output": 4,
+          "size": 54710,
+          "opusUsd": 0.3478,
+          "baseReadShare": 0.21695821643097896,
+          "miss": true,
+          "engineUpdate": false,
+          "engineVersion": "2.1.348",
+          "aboveHaikuTier": false
+        }
+      ]
+    },
+    {
+      "series": "keep-warm on",
+      "model": "haiku",
+      "basePrefix": 53100,
+      "engineVersion": "2.1.348",
+      "steps": [
+        {
+          "step": "build",
+          "at": "2026-12-17T21:56:26.410Z",
+          "input": 2,
+          "write": 53098,
+          "read": 0,
+          "output": 4,
+          "size": 53100,
+          "opusUsd": 0.4248
+        },
+        {
+          "step": "warm-up",
+          "input": 2,
+          "write": 12373,
+          "read": 40993,
+          "output": 4,
+          "size": 53368,
+          "opusUsd": 0.1072
+        },
+        {
+          "step": "fork after 10 min",
+          "at": "2026-12-17T22:06:30.257Z",
+          "minutesSinceLastRead": 10,
+          "pings": [],
+          "ok": true,
+          "input": 2,
+          "write": 1542,
+          "read": 53119,
+          "output": 4,
+          "size": 54663,
+          "opusUsd": 0.023,
+          "baseReadShare": 1,
+          "miss": false,
+          "engineUpdate": false,
+          "engineVersion": "2.1.348",
+          "aboveHaikuTier": false
+        },
+        {
+          "step": "fork after 55 min",
+          "at": "2026-12-17T23:01:34.023Z",
+          "minutesSinceLastRead": 4.9,
+          "pings": [
+            {
+              "at": "2026-12-17T22:56:33.510Z",
+              "ok": true,
+              "input": 2,
+              "write": 1038,
+              "read": 53369,
+              "output": 4,
+              "size": 54409,
+              "opusUsd": 0.019
+            }
+          ],
+          "ok": true,
+          "input": 2,
+          "write": 1542,
+          "read": 53388,
+          "output": 4,
+          "size": 54932,
+          "opusUsd": 0.023,
+          "baseReadShare": 1,
+          "miss": false,
+          "engineUpdate": false,
+          "engineVersion": "2.1.348",
+          "aboveHaikuTier": false
+        },
+        {
+          "step": "fork after 65 min",
+          "at": "2026-12-18T00:06:37.892Z",
+          "minutesSinceLastRead": 14.9,
+          "pings": [
+            {
+              "at": "2026-12-17T23:51:37.900Z",
+              "ok": true,
+              "input": 2,
+              "write": 266,
+              "read": 54410,
+              "output": 4,
+              "size": 54678,
+              "opusUsd": 0.013
+            }
+          ],
+          "ok": true,
+          "input": 2,
+          "write": 810,
+          "read": 54429,
+          "output": 4,
+          "size": 55241,
+          "opusUsd": 0.0174,
+          "baseReadShare": 1,
+          "miss": false,
+          "engineUpdate": false,
+          "engineVersion": "2.1.348",
+          "aboveHaikuTier": false
+        }
+      ]
+    }
+  ]
+}

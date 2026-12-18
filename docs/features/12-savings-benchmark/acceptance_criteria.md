@@ -3,7 +3,7 @@ id: feature.savings-benchmark.acceptance_criteria
 type: acceptance_criteria
 feature: savings-benchmark
 status: in_review
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # Savings Benchmark (Claude Code, terminal and desktop) — Acceptance Criteria (BDD)
@@ -29,8 +29,8 @@ last_updated: 2026-12-17
 | `AC-11` | `FR-03` | Edge Case | Idle gap over an hour makes the counterfactual rewrite its context | `Passing` |
 | `AC-12` | `FR-03` | Happy Path | Forks past 200K are listed with the hand-off estimate at 150K | `Passing` |
 | `AC-13` | `FR-03` | Happy Path | Counterfactual figures are labelled as a model | `Passing` |
-| `AC-14` | `FR-04` | Happy Path | Gap series without keep-warm: each fork's read share, misses marked | `Pending` |
-| `AC-15` | `FR-04` | Happy Path | Gap series with keep-warm: 65-minute fork's read and the pings between | `Pending` |
+| `AC-14` | `FR-04` | Happy Path | Gap series without keep-warm: each fork's read share, misses marked | `Passing` |
+| `AC-15` | `FR-04` | Happy Path | Gap series with keep-warm: 65-minute fork's read and the pings between | `Passing` |
 | `AC-16` | `FR-04` | Edge Case | Engine update during a run is marked and excluded | `Passing` |
 | `AC-17` | `FR-05` | Happy Path | Plain arm is a fresh session that loads the project itself | `Pending` |
 | `AC-18` | `FR-05` | Happy Path | Headless check reports per-task and total cost, read share, wall time and break-even | `Pending` |
@@ -49,7 +49,7 @@ last_updated: 2026-12-17
 | `AC-31` | `FR-02` | Edge Case | Fork on another model than its base is excluded | `Passing` |
 | `AC-32` | `FR-02` | Happy Path | Terminal fork after a keep-warm ping is reported as such | `Passing` |
 | `AC-33` | `FR-03` | Happy Path | A compaction in the counterfactual is priced | `Passing` |
-| `AC-34` | `FR-04` | Happy Path | Gap answers are written into the specs they close | `Pending` |
+| `AC-34` | `FR-04` | Happy Path | Gap answers are written into the specs they close | `Passing` |
 | `AC-35` | `FR-05` | Edge Case | Scripted session above 100K on Haiku is flagged | `Passing` |
 
 ---

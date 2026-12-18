@@ -3,7 +3,7 @@ id: feature.shared-base-sessions.prd
 type: prd
 feature: shared-base-sessions
 status: in_review
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # Shared Base Sessions — Product Requirements Document (PRD)
@@ -134,6 +134,7 @@ Any caller asks for "a task on project P with engine E and tool profile T" and g
 3. A mode is kept only if its forks within the lifetime read at least 90%. The result is written into the research folder (the human record) and into the package's measured-modes data (what `doctor` and the adapters read at run time), with its date and engine version.
 4. Any engine version change gives a new key (`FR-01.4`). The full measurement is rerun on a new major version, or when forks on a new version fall under the bar; until then `doctor` marks the mode "re-check".
 5. For agy: three independent single-turn `agy -p` runs with the same packet first, at 0, about 1 and about 10 minutes; the second and third record their turn-1 cache read.
+6. Measured 2026-12-17 for the Claude Code terminal base (Claude Code 2.1.348, Haiku, feature 12 `FR-04`, [report](../../benchmark.md#gap-check-fr-04)): headless forks 10 and 55 minutes after the base's last read read 100% of it; a fork 65 minutes after the last read, with nothing keeping it warm, read 22% (the engine's shared head) and wrote the base again, so expiry follows the one-hour lifetime from the last read; with a keep-warm ping 50 minutes after the last read, the fork 65 minutes after the previous fork read 100%.
 
 ### FR-12: Command surface (v0.1)
 1. `faber-cache init`: find the installed engines and their versions and write the config (packet files per project, profiles, limits).
