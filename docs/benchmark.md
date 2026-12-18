@@ -20,7 +20,7 @@ Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-
 | Day benchmark (`FR-03`) | Working day run (2026-12-17) | 31% below one session compacting at 500K (terminal 28%, desktop 33%); earlier days 23% to 34% |
 | Hand-off (not in the spec) | Two real hand-offs measured after the fact (2026-12-17) | Each cost about $0.25 and paid back after about 12 requests; net $1.26 and $0.36 saved against staying in one session |
 | Gap check (`FR-04`) | Run (2026-12-17) | Keep-warm off: forks at 10 and 55 minutes read 100% of the base, the 65-minute fork read 22% and wrote the base again (miss). Keep-warm on: every fork read 100%; each ping wrote 0.3K to 1.0K |
-| Headless task check (`FR-05`) | Run (2026-12-17) | Default route: 7 to 11% saved at 10 tasks that need the project docs, none on tasks that do not; fork route: 64% and 30 to 35% |
+| Headless task check (`FR-05`) | Run (2026-12-17); re-run on the released default route, 0.12.0 (2026-12-18) | Default route (fork, 0.12.0): 62 to 69% saved at 10 tasks that need the project docs, 26 to 36% on tasks that do not; break-even at 2 and 3 to 5 tasks. The 0.9.2 system-prompt route: 7 to 11% and none |
 
 The README's "What it saves" table and chart are drawn from the 2026-12-17 working day: the day is complete and meets every `P0` target (feature 12 §2.3). The chart and the [team projections](savings.md#team-projections) apply that day's median start costs to a day of 2 to 30 sessions ([`bench/figures/savings-chart.mjs`](../bench/figures/savings-chart.mjs)).
 
@@ -79,7 +79,14 @@ Two task sets: **simple** (each task reads one source file; the PRD and architec
 | simple | fork (`--route fork --mode default`; default now) | −144% / −85% | −22% / 9% | **30% / 35%** | 3 to 5 tasks |
 | context | fork (`--route fork --mode default`; default now) | −93% / −53% | 25% / 31% | **64% / 64%** | 2 to 3 tasks |
 
+| simple | default route, 0.12.0 (fork, no `--route`) | −224% / −66% | −33% / 11% | **26% / 36%** | 3 to 5 tasks |
+| context | default route, 0.12.0 (fork, no `--route`) | −98% / −38% | 24% / 34% | **62% / 69%** | 2 tasks |
+
 (cache-first run / plain-first run.)
+
+**Re-run on the released default route (feature 05 `AC-75`).** Runs of 2026-12-18: FaberSEP Cache 0.12.0 as released, Claude Code 2.1.352 (the last run, context plain-first, on 2.1.353 after an update between runs), Haiku 5.5, the same tasks and packet, `ab.mjs` with no `--route` ([raw](../bench/results/), `2026-12-18-headless-*-fork-default-*.json`). Every run's records name the fork route in default-prompt mode: one build, one warm-up fork, then each task forked from the warm session, reading 97 to 98% of its tokens from cache; no task failed and no session passed 100K (largest request 37.3K). The numbers match the 2026-12-17 `--route fork` runs within run-to-run spread: the default of `run` now gives the fork route's saving with no flag. The first task costs more than a plain session (the build and warm-up), and the saving after one task depends on the arm order, as before.
+
+The first copies of these four files were labelled `system-prompt` by `ab.mjs`, which took the label from its own `prepare` call rather than from the route a run took; the script now reads the route and mode from the run records (and adds `routeRequested`), and the four files carry the route their records name.
 
 **Why the system-prompt route saves little.** Both arms write about 9K tokens per task again: the session context Claude Code puts in the messages of every new session (environment, skills list, hook text) and the task's own work. The system-prompt route starts a new session per task, so it reads only the packet (in the system prompt) from cache; that saves what a plain session would load again, which in this repository is a small entry file, plus the docs when a task needs them. The fork route resumes one base, so a task also reads that session context from cache (its first request read 95 to 100% of the base in the 2026-11-28 measurement), and the saving grows with every task.
 

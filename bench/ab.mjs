@@ -7,7 +7,8 @@
 // `--set simple`: each task reads one source file. `--set context`: each task needs the PRD or the
 // architecture document, which the packet holds and a plain session reads with its tools.
 // `--route fork`: the cache arm forks one base per key (with `--mode default`, Claude Code's own
-// system prompt, as the plain arm has) instead of the default system-prompt route.
+// system prompt, as the plain arm has); `--route system-prompt` runs it on the system-prompt route; with
+// no `--route` it takes the library's default route (the fork route since feature 05 FR-11).
 //
 // Both arms run the same tasks, one after another, in one throwaway copy of this repository whose
 // entry file starts with a random run marker, so no cache left by an earlier run helps either arm and
@@ -38,7 +39,7 @@ const { values } = parseArgs({
     tasks: { type: 'string', default: '10' },
     order: { type: 'string', default: 'cache-first' },
     set: { type: 'string', default: 'simple' },
-    route: { type: 'string', default: 'system-prompt' },
+    route: { type: 'string' },
     mode: { type: 'string', default: 'default' },
     out: { type: 'string' },
   },
@@ -96,7 +97,13 @@ fs.mkdirSync(home, { recursive: true });
 const config = { ...DEFAULTS, model: values.model, limits: { ...DEFAULTS.limits, parallel: 1 }, projects: { [project]: { packet: packetFiles } } };
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(config, null, 2));
 const ctx = defaultContext({ home });
-const req = values.route === 'fork' ? { project, model: values.model, route: 'fork', mode: values.mode } : { project, model: values.model };
+// No `--route`: the library's default route (the fork route since feature 05 FR-11); a named route is passed on.
+const req =
+  values.route === 'fork'
+    ? { project, model: values.model, route: 'fork', mode: values.mode }
+    : values.route
+      ? { project, model: values.model, route: values.route }
+      : { project, model: values.model };
 const p = prepare(ctx, req);
 const reader = new SessionReader();
 const w = OPUS_LIST.ratios;
@@ -132,6 +139,9 @@ async function plainArm() {
   return rows;
 }
 
+/** Route and mode the cache arm's records name (the route a run took, not the label `prepare` gives). */
+const taken = { route: null, mode: null };
+
 async function cacheArm() {
   const rows = [];
   let seen = 0;
@@ -148,7 +158,10 @@ async function cacheArm() {
     const t0 = Date.now();
     await runTasks(ctx, req, [task]);
     const ms = Date.now() - t0;
-    for (const r of newRecords()) rows.push(sessionRow(r.kind === 'run' ? 'task' : r.kind, ms, { ...r, ok: r.outcome === 'ok', turns: null }));
+    for (const r of newRecords()) {
+      if (r.route && !taken.route) Object.assign(taken, { route: r.route, mode: r.mode });
+      rows.push(sessionRow(r.kind === 'run' ? 'task' : r.kind, ms, { ...r, ok: r.outcome === 'ok', turns: null }));
+    }
   }
   return rows;
 }
@@ -195,8 +208,9 @@ const result = {
   faberCacheVersion: getPackageVersion(),
   engineVersion: claudeVersion(),
   model: values.model,
-  route: p.route,
-  mode: p.mode,
+  route: taken.route ?? p.route,
+  mode: taken.mode ?? p.mode,
+  routeRequested: values.route ?? 'default',
   set: values.set,
   order: values.order,
   tasks: tasks.length,
