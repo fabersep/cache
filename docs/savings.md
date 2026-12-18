@@ -71,7 +71,7 @@ With a base, a new task is a cheap new fork, so sessions stay short. On the real
 
 ## Headless tasks (terminal)
 
-Measured 2026-12-17 against plain `claude -p` sessions that load the project themselves ([benchmark](benchmark.md#headless-task-check-fr-05)): `faber-cache run` on its default route saved 7 to 11% after 10 tasks that need the project docs and nothing on tasks that do not; on the fork route (`--route fork --mode default`) it saved 64% and 30 to 35%. The earlier figure of 63 to 72% (2026-11-29) gave the plain sessions the whole packet in front of each task and is superseded.
+Measured 2026-12-17 against plain `claude -p` sessions that load the project themselves ([benchmark](benchmark.md#headless-task-check-fr-05)): the system-prompt route (`--route system-prompt`) saved 7 to 11% after 10 tasks that need the project docs and nothing on tasks that do not; the fork route in default-prompt mode saved 64% and 30 to 35%, and is now the default of `faber-cache run` (feature 05 `FR-11`). The earlier figure of 63 to 72% (2026-11-29) gave the plain sessions the whole packet in front of each task and is superseded.
 
 ## When it does not pay
 

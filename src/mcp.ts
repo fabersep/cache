@@ -12,8 +12,13 @@ interface JsonRpcRequest {
 }
 
 const project = { type: 'string', description: 'The project folder (absolute, or relative to the server working folder).' };
-const route = { type: 'string', enum: ['system-prompt', 'fork'], description: 'system-prompt (default for claude) or fork (feature 01 base + fork).' };
-const mode = { type: 'string', enum: ['fixed', 'default', 'prefix'], description: 'fixed or default (with route fork), or prefix (for agy).' };
+const route = {
+  type: 'string',
+  enum: ['system-prompt', 'fork'],
+  description:
+    'fork (feature 01 base + fork) or system-prompt. With neither route nor mode, cache_run and cache_warm use the fork route in default-prompt mode, or the system-prompt route when excludeDynamicSystemPromptSections is off.',
+};
+const mode = { type: 'string', enum: ['fixed', 'default', 'prefix'], description: 'fixed or default (fork route, with or without route fork), or prefix (for agy).' };
 const engine = { type: 'string', enum: ['claude', 'agy'], description: 'claude (default) or agy (prefix mode).' };
 
 export const MCP_TOOLS = [
@@ -24,13 +29,14 @@ export const MCP_TOOLS = [
   },
   {
     name: 'cache_warm',
-    description: "Send a warm-up request on the system-prompt route, or build and warm a read-only base with route fork (no schedule).",
+    description:
+      "Build and warm the read-only fork-route base that cache_run forks by default (no schedule), or send a warm-up request with route system-prompt.",
     inputSchema: { type: 'object', properties: { project, route, mode }, required: ['project'] },
   },
   {
     name: 'cache_run',
     description:
-      'Run one task, or a short list, with the read-only profile on the system-prompt route (or fork route with route fork, or prefix mode for agy); returns each reply and its run record. Refused inside a fork.',
+      'Run one task, or a short list, with the read-only profile as forks of a shared base (fork route by default; route system-prompt for the system-prompt route, prefix mode for agy); returns each reply and its run record. Refused inside a fork.',
     inputSchema: {
       type: 'object',
       properties: {

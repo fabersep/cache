@@ -85,7 +85,7 @@ Nothing deletes: an expired entry is replaced on its next build; engine sessions
 
 1. Build the packet (refuse on size or hygiene findings before any engine starts) and compute the key.
 2. Look up the registry. A fresh entry (last read within lifetime minus margin) is forked directly.
-3. Otherwise decide whether to build (`FR-04.3`, `FR-04.4`): expected uses ≥ the mode's break-even count, or break-even 1, or a second call within the lifetime ("seen" mark), or `warm`/fan-out. If not, run once with the packet in front and record a no-base run.
+3. Otherwise decide whether to build (`FR-04.3`, `FR-04.4`): expected uses ≥ the mode's break-even count, or break-even 1, or a second call within the lifetime ("seen" mark), or `warm`/fan-out. If not, run once with the packet in front and record a no-base run. On the default route (no route and no mode named, feature 05 `FR-11`: default-prompt mode, or the system-prompt route when `excludeDynamicSystemPromptSections` is off) the call builds unless `--uses` and the task count are both 1.
 4. Take the key's lock (wait up to `lockWaitSec`; on timeout run with no base, recorded as "lock timeout"). Re-check freshness under the lock, so a waiter forks what the builder made.
 5. Build: send packet + "reply ready"; record the build. If the mode needs a warm-up, fork the base once with a fixed short message (retry once on failure); record each attempt. Write the registry entry only after success; release the lock.
 6. Fork the warm session (or the base), send the task, record the run with the first request's usage, the read share against the reference prefix, and a cache-miss flag under the bar. Update the last read time.

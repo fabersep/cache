@@ -112,7 +112,7 @@ export function defaultContext(overrides: Partial<Context> = {}): Context {
 export interface TaskRequest {
   project: string;
   profile?: string;
-  /** Execution route for Claude Code: `system-prompt` (default) or `fork` (feature 01). */
+  /** Execution route for Claude Code: `fork` (default, feature 05 FR-11) or `system-prompt`. */
   route?: Route;
   mode?: Mode;
   engine?: string;
@@ -151,7 +151,13 @@ interface Prepared {
   systemPromptKeyParts?: SystemPromptKeyParts;
   needsWarmup: boolean;
   breakEven: number;
+  /** Feature 05 FR-11.4: the caller named neither route nor mode, so the default route's build rule applies. */
+  defaultRoute?: boolean;
+  /** Feature 05 FR-11.5: added to every record's note when the default route fell back to the system-prompt route. */
+  fallbackNote?: string;
 }
+
+export const FORK_ROUTE_NOTE = 'fork route needs excludeDynamicSystemPromptSections';
 
 function checkEngine(engine: string | undefined): Engine {
   const e = (engine ?? 'claude') as Engine;
@@ -278,6 +284,31 @@ export function prepare(ctx: Context, req: TaskRequest, defaultMode: Mode = 'fix
   };
 }
 
+/**
+ * Route and mode for `run`, `warm` and their MCP and library calls (feature 05 FR-11.1, FR-11.5):
+ * nothing named runs the fork route in default-prompt mode, or falls back to the system-prompt route
+ * when `excludeDynamicSystemPromptSections` is off; a mode without a route runs the fork route.
+ */
+function prepareRun(ctx: Context, req: TaskRequest): Prepared {
+  if (req.engine === 'agy' || req.route !== undefined) return prepare(ctx, req);
+  if (req.mode === 'fixed' || req.mode === 'default') return prepare(ctx, { ...req, route: 'fork' });
+  if (req.mode !== undefined) return prepare(ctx, req);
+  if (modeRefusal('default') === null) {
+    return { ...prepare(ctx, { ...req, route: 'fork', mode: 'default' }), defaultRoute: true };
+  }
+  const p = prepare(ctx, { ...req, route: 'system-prompt' });
+  ctx.log(
+    'the fork route is off because `"excludeDynamicSystemPromptSections": true` is not set in the Claude Code user settings (~/.claude/settings.json); running on the system-prompt route',
+  );
+  return { ...p, fallbackNote: FORK_ROUTE_NOTE };
+}
+
+/** Feature 05 FR-11.4: whether a default-route call with no fresh base builds one. */
+function defaultRouteBuilds(req: TaskRequest, taskCount: number): boolean {
+  if (req.uses === undefined) return true;
+  return Math.max(req.uses, taskCount) >= 2;
+}
+
 function effectiveLastRead(ctx: Context, entry: BaseEntry): number {
   return Math.max(entry.lastRead, ctx.forkActivity(entry) ?? 0);
 }
@@ -316,6 +347,7 @@ function record(ctx: Context, p: Prepared, fields: Partial<RunRecord> & Pick<Run
     cacheMiss: false,
     ...fields,
   };
+  if (p.fallbackNote) rec.note = rec.note ? `${rec.note}; ${p.fallbackNote}` : p.fallbackNote;
   if (rec.route === 'system-prompt' && rec.first && rec.kind !== 'build') judgeSystemPrompt(ctx, p, rec);
   appendRecord(ctx.home, rec);
   return rec;
@@ -662,9 +694,9 @@ async function runSystemPrompt(
   return { task, reply: out.reply, ok: out.ok, error: out.error, record: rec, health: entryHealth(ctx, p) };
 }
 
-/** One task (FR-05.1 / feature 05 FR-02): system-prompt route by default for Claude Code, or fork route with `--route fork`. */
+/** One task (FR-05.1 / feature 05 FR-02, FR-11): fork route in default-prompt mode by default for Claude Code, or the route and mode named. */
 export async function runTask(ctx: Context, req: TaskRequest, task: string): Promise<TaskResult> {
-  const p = prepare(ctx, req);
+  const p = prepareRun(ctx, req);
   if (p.mode === 'prefix') return runPrefix(ctx, p, req, task);
   if (p.route === 'system-prompt') return runSystemPrompt(ctx, p, req, task);
   const reg = new Registry(ctx.home);
@@ -672,7 +704,9 @@ export async function runTask(ctx: Context, req: TaskRequest, task: string): Pro
   if (isFresh(ctx, entry)) return runFork(ctx, p, req, task, entry);
 
   let build: boolean;
-  if (req.uses !== undefined) {
+  if (p.defaultRoute) {
+    build = defaultRouteBuilds(req, 1);
+  } else if (req.uses !== undefined) {
     build = req.uses >= p.breakEven;
   } else if (p.breakEven <= 1) {
     build = true;
@@ -690,7 +724,7 @@ export async function runTask(ctx: Context, req: TaskRequest, task: string): Pro
 /** A fan-out (FR-05.3): run every task with a parallel limit. */
 export async function runTasks(ctx: Context, req: TaskRequest, tasks: string[]): Promise<TaskResult[]> {
   if (tasks.length === 0) return [];
-  const p = prepare(ctx, req);
+  const p = prepareRun(ctx, req);
   if (p.mode === 'prefix') {
     const results: TaskResult[] = new Array(tasks.length);
     let next = 0;
@@ -723,7 +757,11 @@ export async function runTasks(ctx: Context, req: TaskRequest, tasks: string[]):
     await Promise.all(Array.from({ length: width }, worker));
     return results;
   }
-  const got = await ensureBase(ctx, p, req);
+  const fresh = new Registry(ctx.home).get(p.key);
+  const got: BaseOutcome | { fallback: 'no-base' } =
+    p.defaultRoute && !isFresh(ctx, fresh) && !defaultRouteBuilds(req, tasks.length)
+      ? { fallback: 'no-base' }
+      : await ensureBase(ctx, p, req);
   const results: TaskResult[] = new Array(tasks.length);
   let next = 0;
   const worker = async () => {
@@ -754,12 +792,12 @@ export interface WarmResult {
   packetFile?: string;
 }
 
-/** `faber-cache warm` (FR-04.5 / feature 05 FR-10): sends a system-prompt warm-up, or builds a fork base with `--route fork`. */
+/** `faber-cache warm` (FR-04.5 / feature 05 FR-10, FR-11.6): builds the fork base `run` forks, or sends a system-prompt warm-up on that route. */
 export async function warm(ctx: Context, req: TaskRequest): Promise<WarmResult> {
   if (req.engine === 'agy') {
     throw new CacheError('agy runs in prefix mode and has no base session to warm; run tasks directly with --engine agy');
   }
-  const p = prepare(ctx, req, 'fixed');
+  const p = prepareRun(ctx, req);
   if (p.route === 'system-prompt') {
     const packetFile = renderPacket(ctx.home, p.packet, { now: ctx.now() });
     const warmRes = await warmupSystemPrompt(ctx, p, req, packetFile);

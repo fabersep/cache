@@ -81,26 +81,26 @@ last_updated: 2026-12-17
 | `AC-63` | `FR-09` | Edge Case | Doctor lists the login limit until the login is part of the key | `Draft` |
 | `AC-64` | `FR-02` | Happy Path | A second headless run reads the packet, against a paired control (manual measurement) | `Draft` |
 | `AC-65` | `FR-06` | Edge Case | A launch without reported usage does not move the likely-warm time | `Draft` |
-| `AC-66` | `FR-11.1` | Happy Path | A run with no route forks a fresh base in default-prompt mode | `Draft` |
-| `AC-67` | `FR-11.1` | Happy Path | The system-prompt option keeps the system-prompt route | `Draft` |
-| `AC-68` | `FR-11.4` | Happy Path | The first single run of the hour builds a base and forks its warm-up | `Draft` |
-| `AC-69` | `FR-11.4` | Happy Path | A fan-out with no route builds one base, warms it once and forks every task | `Draft` |
-| `AC-70` | `FR-11.5` | Error Handling | Without the per-machine-sections setting, a run with no route falls back to the system-prompt route | `Draft` |
-| `AC-71` | `FR-11.5` | Error Handling | Without the per-machine-sections setting, default-prompt mode named by the caller is still refused | `Draft` |
-| `AC-72` | `FR-11.1` | Edge Case | A mode without a route runs on the fork route | `Draft` |
-| `AC-73` | `FR-11.6` | Happy Path | A warm with no route builds the base that the next run forks | `Draft` |
-| `AC-74` | `FR-11.7` | Edge Case | An MCP run with no route forks with the read-only profile | `Draft` |
-| `AC-75` | `FR-11.2` | Happy Path | The headless check is re-run on the default route and reported (manual measurement) | `Draft` |
-| `AC-76` | `FR-11.4` | Edge Case | A run with one expected use builds no base | `Draft` |
-| `AC-77` | `FR-11.5` | Edge Case | The fallback line goes to standard error, not to the JSON output | `Draft` |
-| `AC-78` | `FR-11.5` | Error Handling | Without the per-machine-sections setting, a warm with no route sends the system-prompt warm-up | `Draft` |
-| `AC-79` | `FR-11.1` | Edge Case | The fork option without a mode keeps fixed-prompt mode | `Draft` |
-| `AC-80` | `FR-11.5` | Edge Case | The fallback note is kept next to a failed warm-up note | `Draft` |
-| `AC-81` | `FR-11.3` | Happy Path | A default-route run keeps the developer's own MCP servers and hooks | `Draft` |
-| `AC-82` | `FR-11.4` | Edge Case | A fresh base is forked with no new warm-up | `Draft` |
-| `AC-83` | `FR-11.4` | Edge Case | One expected use with three tasks still builds and runs every task | `Draft` |
-| `AC-84` | `FR-11.4` | Edge Case | A one-task list builds as a single task does | `Draft` |
-| `AC-85` | `FR-11.4` | Edge Case | A one-task list with one expected use builds no base | `Draft` |
+| `AC-66` | `FR-11.1` | Happy Path | A run with no route forks a fresh base in default-prompt mode | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-67` | `FR-11.1` | Happy Path | The system-prompt option keeps the system-prompt route | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-68` | `FR-11.4` | Happy Path | The first single run of the hour builds a base and forks its warm-up | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-69` | `FR-11.4` | Happy Path | A fan-out with no route builds one base, warms it once and forks every task | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-70` | `FR-11.5` | Error Handling | Without the per-machine-sections setting, a run with no route falls back to the system-prompt route | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-71` | `FR-11.5` | Error Handling | Without the per-machine-sections setting, default-prompt mode named by the caller is still refused | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-72` | `FR-11.1` | Edge Case | A mode without a route runs on the fork route | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-73` | `FR-11.6` | Happy Path | A warm with no route builds the base that the next run forks | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-74` | `FR-11.7` | Edge Case | An MCP run with no route forks with the read-only profile | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-75` | `FR-11.2` | Happy Path | The headless check is re-run on the default route and reported (manual measurement) | `Pending` |
+| `AC-76` | `FR-11.4` | Edge Case | A run with one expected use builds no base | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-77` | `FR-11.5` | Edge Case | The fallback line goes to standard error, not to the JSON output | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-78` | `FR-11.5` | Error Handling | Without the per-machine-sections setting, a warm with no route sends the system-prompt warm-up | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-79` | `FR-11.1` | Edge Case | The fork option without a mode keeps fixed-prompt mode | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-80` | `FR-11.5` | Edge Case | The fallback note is kept next to a failed warm-up note | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-81` | `FR-11.3` | Happy Path | A default-route run keeps the developer's own MCP servers and hooks | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-82` | `FR-11.4` | Edge Case | A fresh base is forked with no new warm-up | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-83` | `FR-11.4` | Edge Case | One expected use with three tasks still builds and runs every task | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-84` | `FR-11.4` | Edge Case | A one-task list builds as a single task does | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-85` | `FR-11.4` | Edge Case | A one-task list with one expected use builds no base | `Verified` (`test/run-fork-default.test.ts`) |
 
 ---
 
