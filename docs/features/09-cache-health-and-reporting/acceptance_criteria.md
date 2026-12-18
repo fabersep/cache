@@ -3,7 +3,7 @@ id: feature.cache-health-and-reporting.acceptance_criteria
 type: acceptance_criteria
 feature: cache-health-and-reporting
 status: approved
-last_updated: 2026-12-12
+last_updated: 2026-12-18
 ---
 
 # Cache Health and Failure Reporting — Acceptance Criteria (BDD)
@@ -63,6 +63,7 @@ last_updated: 2026-12-12
 | `AC-45` | `FR-06.5` | Error Handling | When the secret scan cannot run, nothing is offered for sending on either surface | `Passed` (automated, `test/cache-health.test.ts`) |
 | `AC-46` | `FR-04.1` | Edge Case | A fork after the base's likely-warm time that writes the base again is not broken | `Passed` (automated, `test/cache-health.test.ts`) |
 | `AC-47` | `FR-04.1` | Error Handling | A fork inside the base's likely-warm time that writes the base again marks it broken | `Passed` (automated, `test/cache-health.test.ts`) |
+| `AC-48` | `FR-04.1` | Edge Case | A fork that ran `/compact` before its first request is not judged | `Passed` (automated, `test/cache-health.test.ts`) |
 
 ---
 
@@ -324,3 +325,8 @@ last_updated: 2026-12-12
 - **GIVEN:** a desktop base whose likely-warm time ends at 13:00 and a packet of 50,000 tokens
 - **WHEN:** a fork sends its first prompt at 12:30 and its first request, on the base's model, writes 58,000 tokens
 - **THEN:** the base is marked broken with the fork's write and the packet size as evidence, and the report line is shown
+
+#### Scenario AC-48: A fork that ran /compact before its first request is not judged
+- **GIVEN:** a desktop base whose likely-warm time ends at 13:00 and a packet of 45,000 tokens
+- **WHEN:** a fork runs `/compact` as its first prompt at 12:30 and its first request after it, on the base's model, writes 58,000 tokens
+- **THEN:** the base is not marked broken and no report line is shown; the fork's counts are still recorded

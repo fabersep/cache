@@ -133,6 +133,8 @@ export interface DesktopSessionUsage {
   firstInput?: number | null;
   firstWrite?: number | null;
   firstModel?: string | null;
+  /** Whether a `/compact` ran before the session's first own request (feature 09 FR-04.1: not judged). */
+  firstAfterCompact?: boolean | null;
   /** Size of the last own request: its cache read, cache write and input together. */
   lastRequestSize?: number | null;
   /** Base only: size of its last request in the turn the skill ran (the base with the packet loaded). */
@@ -800,6 +802,8 @@ export function summarizeTranscriptUsage(
   /** Times of the session's own user prompts (not tool results or meta lines), in file order. */
   const prompts: string[] = [];
   let anon = 0;
+  /** A compaction of this session before its first own request (its summary replaces the base's history). */
+  let compactBeforeFirst = false;
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     let e: Record<string, unknown>;
@@ -811,6 +815,10 @@ export function summarizeTranscriptUsage(
     if (e.sessionId !== sessionId) continue;
     const at = typeof e.timestamp === 'string' ? e.timestamp : null;
     const msg = e.message as Record<string, unknown> | undefined;
+    if (e.type === 'system' && e.subtype === 'compact_boundary') {
+      if (byId.size === 0) compactBeforeFirst = true;
+      continue;
+    }
     if (e.type === 'user') {
       if (at && e.isMeta !== true && isPromptContent(msg?.content)) prompts.push(at);
       continue;
@@ -837,6 +845,7 @@ export function summarizeTranscriptUsage(
     firstInput: null,
     firstWrite: null,
     firstModel: null,
+    firstAfterCompact: compactBeforeFirst,
     lastRequestSize: null,
   };
   let lastSeen: Req | null = null;
@@ -980,7 +989,8 @@ export function basePacketTokens(base: DesktopBaseRecord): number | null {
  * Feature 09 FR-04.1: judge a fork's first request once the `Stop` hook has recorded it. A fork whose
  * first prompt came inside the base's likely-warm time, on the base's model, and whose first request
  * wrote at least the base's packet tokens (no packet: half the base's last request size) marks the
- * base broken. A fork with an unknown model or no first-request counts is not judged (AC-16).
+ * base broken. A fork with an unknown model or no first-request counts is not judged (AC-16), nor one
+ * whose first request came after a `/compact` (AC-48).
  */
 export function judgeForkStart(base: DesktopBaseRecord, sessionId: string, usage: DesktopSessionUsage): void {
   const start = base.forkStarts?.[sessionId];
@@ -989,6 +999,8 @@ export function judgeForkStart(base: DesktopBaseRecord, sessionId: string, usage
   const model = usage.firstModel;
   if (typeof write !== 'number' || !model) return;
   start.judged = true;
+  // A fork that compacted before its first request writes its summary and the app's context again, not a lost base.
+  if (usage.firstAfterCompact === true) return;
   if (!base.model || base.model === 'unknown' || modelFamily(model) !== modelFamily(base.model)) return;
   const untilMs = start.baseWarmUntil ? Date.parse(start.baseWarmUntil) : NaN;
   const atMs = Date.parse(start.at);
