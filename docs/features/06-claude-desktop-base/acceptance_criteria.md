@@ -3,7 +3,7 @@ id: feature.claude-desktop-base.acceptance_criteria
 type: acceptance_criteria
 feature: claude-desktop-base
 status: in_review
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 ---
 
 # Claude Desktop Base Plugin — Acceptance Criteria (BDD)
@@ -86,6 +86,8 @@ last_updated: 2026-12-15
 | `AC-68` | `FR-05.7` | Edge Case | The band draws red for an expired or broken cache and yellow for advice | `Passed` (automated, `test/desktop-status-band.test.ts`) |
 | `AC-69` | `FR-03.1` | Edge Case | Keep-warm turned off stops a running watcher at its next check, with no ping | `Passed` (automated, `test/desktop-keep-warm.test.ts`) |
 | `AC-70` | `FR-03.5` | Edge Case | Keep-warm commands find the base from a shell with no session ID | `Passed` (automated, `test/desktop-keep-warm.test.ts`) |
+| `AC-71` | `FR-05.8` | Happy Path | The band draws one short line and shows the details on request | `Draft` |
+| `AC-72` | `FR-05.8` | Edge Case | The short line keeps every warning and the band's color | `Draft` |
 
 ---
 
@@ -348,6 +350,16 @@ last_updated: 2026-12-15
 - **GIVEN:** a new session at 09:00 and no `keepWarmHours` setting
 - **WHEN:** the developer runs `faber-cache-base` with no argument
 - **THEN:** keep-warm is recorded until 13:00, the watcher is started, and the skill asks no keep-warm question; with `keepWarmHours: 2` set, it is recorded until 11:00
+
+#### Scenario AC-71: The band draws one short line and shows the details on request
+- **GIVEN:** a base with keep-warm until 13:00 after 3 pings and 2 known forks, and a fork of it whose first request read 60K from cache, both warm
+- **WHEN:** the band draws in each session, then the developer presses the details button, the band redraws, and then presses the hide button
+- **THEN:** by default the base shows "base" and its likely-warm end time, and the fork shows "fork" and its likely-warm end time, each with a details button and without keep-warm, pings, fork count or start read; after the press the same session shows the full line with keep-warm, 3 pings and 2 forks (the base) or the 60K start (the fork), and a hide button, and a redraw keeps it; after the hide press it shows the short line again; another session still shows its short line; a host that gives no button shows the full line
+
+#### Scenario AC-72: The short line keeps every warning and the band's color
+- **GIVEN:** the band in its default short line
+- **WHEN:** it draws for a fork past its likely-warm time, a base marked broken, a base whose keep-warm stopped with an error, and a fork at the hand-off threshold
+- **THEN:** each short line starts with the warning mark and names its warning (cache likely expired at the time, the health state, keep-warm stopped, the context size with "hand-off advised"), in the same color as its full line (`AC-68`); the health cause and advice, the full hand-off advice and the report line show only with the details
 
 ### Group F: Several bases and keep-warm for any session (`v0.6`)
 
