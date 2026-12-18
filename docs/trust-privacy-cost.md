@@ -81,7 +81,7 @@ When keep-warm starts, the desktop skill reports the estimated cost of one ping 
 
 ## 4. What else costs money?
 
-- **Building a base** writes the packet to cache once, at twice the input price for the one-hour cache; each fork then reads it at 0.05x the input price on Opus 5.5 and Sonnet 5.5 (0.1x on other models). Measured on Opus 5.5: a terminal fork's start $0.03 against $0.28 fresh, a desktop fork's $0.04 to $0.06 against $0.41 to $0.43 ([benchmark](benchmark.md)). A fork on another model, or after the base expired, writes the whole base again.
+- **Building a base** writes the packet to cache once, at twice the input price for the one-hour cache; each fork then reads it at 0.05x the input price on Opus 5.5 and Sonnet 5.5 (0.1x on other models). Measured on the working day of 2026-12-17 (Opus 5.5): a terminal fork's start $0.04 against $0.38 fresh, a desktop fork's $0.04 against $0.35 ([benchmark](benchmark.md)). A fork on another model, or after the base expired, writes the whole base again.
 - **One or two sessions a day** with keep-warm on can cost more than no base ([when it does not pay](savings.md#when-it-does-not-pay)).
 - **`faber-cache context`** reads Claude Code's `/context` with no model call: no usage.
 - All prices are list prices from the [price table](../data/list-prices.json) shipped with the package; your plan or contract may differ. `faber-cache stats --today` shows what a day cost and saved from your own records.

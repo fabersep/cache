@@ -85,7 +85,7 @@ faber-cache open
 ```
 
 - `open` starts a normal Claude Code session with your project files already in it. Open one whenever you start something new.
-- The first `open` builds a small **terminal base** with your project files; every later `open` is a fork of it and reads it from cache, writing less than half of what a fresh session writes. Each `open` prints one line: `warm: forking base`, or why it builds (`cold`, `expired`, `packet changed`) with an estimated cost. Add `--confirm` to be asked before a build.
+- The first `open` builds a small **terminal base** with your project files; every later `open` is a fork of it: it reads the base from cache and writes about 3K tokens of its own, where a fresh session writes 20K to 35K. Each `open` prints one line: `warm: forking base`, or why it builds (`cold`, `expired`, `packet changed`) with an estimated cost. Add `--confirm` to be asked before a build.
 - **Keep-warm** is on by default for 4 hours: a background watcher sends one short request only after 50 minutes with no new `open`, so the base survives lunch. `faber-cache open --keep-warm 18:00` (or `90m`, or `off`) sets the end time; `faber-cache keep-warm stop` stops it. On macOS the computer stays awake until then unless you add `--no-keep-awake`.
 
 [Terminal guide](docs/guide.md#terminal), including `faber-cache run` for several headless tasks at once and the MCP server.
@@ -107,8 +107,8 @@ You can. Open a session, read your project files into it, and fork it for every 
 
 | By hand | With FaberSEP Cache |
 | :--- | :--- |
-| Every new `claude` session writes `CLAUDE.md` and your docs to cache again, plus about 12K of Claude Code's own per-session part | `faber-cache open` forks one terminal base per project and model: each new session reads it and writes about 5K, and a watcher keeps it warm through idle gaps, with no session ID to remember |
-| A fork of a base by hand (`claude --resume <id> --fork-session`) must find the ID, and forks of a base's very first request read only about 70% of it | `faber-cache run` builds, warms and forks one base for you; each task reads the base, project files and Claude Code's own start included, from cache |
+| Every new `claude` session writes `CLAUDE.md`, your docs and about 12K of Claude Code's own session context to cache again: 20K to 35K on its first request | `faber-cache open` forks one terminal base per project and model: each new session reads it and writes about 3K, and a watcher keeps it warm through idle gaps, with no session ID to remember |
+| A fork of a base by hand (`claude --resume <id> --fork-session`) must find the ID, and forks of a base's very first request read only about 70% of it | `faber-cache run --route fork` builds, warms and forks for you; forks read 95 to 100%. The default route needs no base at all |
 | Five tasks started at once each write the whole context | One small warm-up first, then all five read it |
 | `CLAUDE.md` loaded by Claude Code and the same file in your context are sent twice | The packet's own files are left out of automatic loading for that session |
 
@@ -139,7 +139,7 @@ Every request sends the whole conversation again, so a session gets dearer as it
 
 - **One or two sessions a day** with keep-warm on all day.
 - **A tiny project context:** a few hundred tokens leave little to save.
-- **Antigravity (`agy`):** not supported for cache savings — forked sessions start cold ([details](docs/research/2026-12-14-antigravity-fork-cache.md)). Codex is planned.
+- **Antigravity (`agy`) and Codex:** no saving today. An Antigravity fork starts cold (0% read from cache on its first request, [measurement](docs/research/2026-12-14-antigravity-fork-cache.md)); a Codex fork read only Codex's own fixed start, never the project context ([measurement](docs/research/2026-12-09-codex-fork-cache.md)). Claude Code only, for now.
 
 ## Updating
 
@@ -171,10 +171,6 @@ claude plugin install faber-cache-desktop@fabersep-cache
 - **[How it is built](docs/architecture.md)**, **[product and specs](docs/master-prd.md)**, **[measurements](docs/research/README.md)**, **[changelog](CHANGELOG.md)**.
 
 Free and open source, runs on your computer. Part of [FaberSEP](https://github.com/fabersep).
-
-## Antigravity
-
-FaberSEP Cache does not support Antigravity (CLI or desktop app) for cache savings. Although Antigravity can fork a conversation, a forked session starts cold (`0%` cache read on its first request) and re-processes the entire inherited context from scratch, so branching a warm base into multiple tasks does not save tokens. See [the Antigravity fork cache measurement](docs/research/2026-12-14-antigravity-fork-cache.md) for the test details and numbers.
 
 ## License
 

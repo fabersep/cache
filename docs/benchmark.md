@@ -83,7 +83,7 @@ Two task sets: **simple** (each task reads one source file; the PRD and architec
 
 **Why the default route saves little.** Both arms write about 9K tokens per task again: the session context Claude Code puts in the messages of every new session (environment, skills list, hook text) and the task's own work. The system-prompt route starts a new session per task, so it reads only the packet (in the system prompt) from cache; that saves what a plain session would load again, which in this repository is a small entry file, plus the docs when a task needs them. The fork route resumes one base, so a task also reads that session context from cache (its first request read 95 to 100% of the base in the 2026-11-28 measurement), and the saving grows with every task.
 
-**Not a defect, and not removed:** `run` pays on its default route only when the packet holds what the tasks would otherwise load (a large entry file, or docs the tasks need), after several tasks. The fork route paid in every set here; whether it should become the default for `run` is a product decision for its own spec (feature 05), not part of this benchmark (`NG-03`).
+**Not a defect, and not removed:** `run` pays on its default route only when the packet holds what the tasks would otherwise load (a large entry file, or docs the tasks need), after several tasks. The fork route paid in every set here; making it the default of `run` was decided in its own spec (feature 05 `FR-11`), not in this benchmark (`NG-03`).
 
 ## Terminal starts: scripted check (`FR-02.1`, `FR-06`)
 
