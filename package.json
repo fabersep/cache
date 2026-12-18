@@ -47,7 +47,7 @@
     "bench": "npm run build && node bench/ab.mjs"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
+    "@types/node": "^26.6.12",
     "typescript": "^5.8.3"
   }
 }
