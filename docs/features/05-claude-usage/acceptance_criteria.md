@@ -2,8 +2,8 @@
 id: feature.claude-usage.acceptance_criteria
 type: acceptance_criteria
 feature: claude-usage
-status: approved
-last_updated: 2026-12-11
+status: in_review
+last_updated: 2026-12-17
 ---
 
 # Claude Code Usage and Integration — Acceptance Criteria (BDD)
@@ -81,6 +81,26 @@ last_updated: 2026-12-11
 | `AC-63` | `FR-09` | Edge Case | Doctor lists the login limit until the login is part of the key | `Draft` |
 | `AC-64` | `FR-02` | Happy Path | A second headless run reads the packet, against a paired control (manual measurement) | `Draft` |
 | `AC-65` | `FR-06` | Edge Case | A launch without reported usage does not move the likely-warm time | `Draft` |
+| `AC-66` | `FR-11.1` | Happy Path | A run with no route forks a fresh base in default-prompt mode | `Draft` |
+| `AC-67` | `FR-11.1` | Happy Path | The system-prompt option keeps the system-prompt route | `Draft` |
+| `AC-68` | `FR-11.4` | Happy Path | The first single run of the hour builds a base and forks its warm-up | `Draft` |
+| `AC-69` | `FR-11.4` | Happy Path | A fan-out with no route builds one base, warms it once and forks every task | `Draft` |
+| `AC-70` | `FR-11.5` | Error Handling | Without the per-machine-sections setting, a run with no route falls back to the system-prompt route | `Draft` |
+| `AC-71` | `FR-11.5` | Error Handling | Without the per-machine-sections setting, default-prompt mode named by the caller is still refused | `Draft` |
+| `AC-72` | `FR-11.1` | Edge Case | A mode without a route runs on the fork route | `Draft` |
+| `AC-73` | `FR-11.6` | Happy Path | A warm with no route builds the base that the next run forks | `Draft` |
+| `AC-74` | `FR-11.7` | Edge Case | An MCP run with no route forks with the read-only profile | `Draft` |
+| `AC-75` | `FR-11.2` | Happy Path | The headless check is re-run on the default route and reported (manual measurement) | `Draft` |
+| `AC-76` | `FR-11.4` | Edge Case | A run with one expected use builds no base | `Draft` |
+| `AC-77` | `FR-11.5` | Edge Case | The fallback line goes to standard error, not to the JSON output | `Draft` |
+| `AC-78` | `FR-11.5` | Error Handling | Without the per-machine-sections setting, a warm with no route sends the system-prompt warm-up | `Draft` |
+| `AC-79` | `FR-11.1` | Edge Case | The fork option without a mode keeps fixed-prompt mode | `Draft` |
+| `AC-80` | `FR-11.5` | Edge Case | The fallback note is kept next to a failed warm-up note | `Draft` |
+| `AC-81` | `FR-11.3` | Happy Path | A default-route run keeps the developer's own MCP servers and hooks | `Draft` |
+| `AC-82` | `FR-11.4` | Edge Case | A fresh base is forked with no new warm-up | `Draft` |
+| `AC-83` | `FR-11.4` | Edge Case | One expected use with three tasks still builds and runs every task | `Draft` |
+| `AC-84` | `FR-11.4` | Edge Case | A one-task list builds as a single task does | `Draft` |
+| `AC-85` | `FR-11.4` | Edge Case | A one-task list with one expected use builds no base | `Draft` |
 
 ---
 
@@ -170,6 +190,8 @@ last_updated: 2026-12-11
 
 ### Group C: Runner fan-out
 
+Scenarios of this group run on the system-prompt route (`--route system-prompt`); the default fork route's fan-out is Group L.
+
 #### Scenario AC-15: A fan-out sends one warm-up before the tasks
 - **GIVEN:** a project with packet files
 - **WHEN:** five tasks are started in one `faber-cache run --tasks` call
@@ -177,7 +199,7 @@ last_updated: 2026-12-11
 
 #### Scenario AC-16: A single task sends no warm-up
 - **GIVEN:** a project with packet files
-- **WHEN:** one task is started with `faber-cache run`
+- **WHEN:** one task is started with `faber-cache run --route system-prompt`
 - **THEN:** no warm-up request is sent
 
 #### Scenario AC-17: A call that waited on the lock sends its own warm-up after the first
@@ -323,7 +345,7 @@ Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-16` 
 
 #### Scenario AC-48: MCP runs keep the read-only profile on the new route
 - **GIVEN:** a project whose config names an editing profile
-- **WHEN:** an agent calls `cache_run` over MCP
+- **WHEN:** an agent calls `cache_run` over MCP with route `system-prompt`
 - **THEN:** the task runs on the system-prompt route with the read-only profile
 
 #### Scenario AC-49: Antigravity runs are unchanged
@@ -380,7 +402,7 @@ Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-14` 
 - **THEN:** the likely-warm line says it is not scoped to the login
 
 #### Scenario AC-60: A fan-out after a login change still sends its warm-up
-- **GIVEN:** no documented output identifies the active login, so the key is unchanged, and the key has a completed run 10 minutes ago made under another login
+- **GIVEN:** the system-prompt route (`--route system-prompt`), no documented output identifies the active login, so the key is unchanged, and the key has a completed run 10 minutes ago made under another login
 - **WHEN:** five tasks are started in one call
 - **THEN:** one warm-up request is sent before the tasks
 
@@ -396,11 +418,115 @@ Moved to [feature 06](../06-claude-desktop-base/acceptance_criteria.md) `AC-18` 
 - **THEN:** the output says that the likely-warm time in `status` is not scoped to the login
 
 #### Scenario AC-64: A second headless run reads the packet, against a paired control (manual measurement)
-- **GIVEN:** a packet of about 20K tokens, a first `faber-cache run` on it within the last hour, and a matched control without the packet run the same way
-- **WHEN:** a second `faber-cache run` sends one task
+- **GIVEN:** a packet of about 20K tokens, a first `faber-cache run --route system-prompt` on it within the last hour, and a matched control without the packet run the same way
+- **WHEN:** a second `faber-cache run --route system-prompt` sends one task
 - **THEN:** its first request's cache read exceeds the control's second-run read by at least 90% of the packet's tokens
 
 #### Scenario AC-65: A launch without reported usage does not move the likely-warm time
 - **GIVEN:** a key whose last headless run was at 09:00, and a session opened with `faber-cache open` at 09:40 whose usage was not reported
 - **WHEN:** the developer runs `faber-cache status` at 09:50
 - **THEN:** the key is shown "likely warm until 10:00"
+
+### Group L: Fork route as the default of `run` (`FR-11`, 2026-12-17)
+
+Unless a scenario says otherwise, `excludeDynamicSystemPromptSections` is on in the Claude Code user settings and the project has packet files.
+
+#### Scenario AC-66: A run with no route forks a fresh base in default-prompt mode
+- **GIVEN:** a fresh fork-route base for the project's default-prompt key
+- **WHEN:** the developer runs `faber-cache run` with a task and no `--route`
+- **THEN:** the task's record has route `fork`, mode `default`, and that base
+
+#### Scenario AC-67: The system-prompt option keeps the system-prompt route
+- **GIVEN:** no fork-route base for the project
+- **WHEN:** the developer runs `faber-cache run --route system-prompt` with a task
+- **THEN:** the task runs with the packet in the system prompt and no fork-route base is built
+
+#### Scenario AC-68: The first single run of the hour builds a base and forks its warm-up
+- **GIVEN:** no fork-route base for the project's default-prompt key and no earlier call for that key
+- **WHEN:** the developer runs `faber-cache run` with one task and no `--uses`
+- **THEN:** one build and one warm-up are recorded, and the task runs as a fork of the warm-up session
+
+#### Scenario AC-69: A fan-out with no route builds one base, warms it once and forks every task
+- **GIVEN:** no fork-route base for the project's default-prompt key
+- **WHEN:** the developer runs `faber-cache run --tasks` with three tasks and no `--route`
+- **THEN:** one build and one warm-up are recorded, and all three tasks run as forks of the warm-up session
+
+#### Scenario AC-70: Without the per-machine-sections setting, a run with no route falls back to the system-prompt route
+- **GIVEN:** `excludeDynamicSystemPromptSections` is off
+- **WHEN:** the developer runs `faber-cache run` with a task and neither `--route` nor `--mode`
+- **THEN:** the task runs on the system-prompt route and its record's note says "fork route needs excludeDynamicSystemPromptSections"
+
+#### Scenario AC-71: Without the per-machine-sections setting, default-prompt mode named by the caller is still refused
+- **GIVEN:** `excludeDynamicSystemPromptSections` is off
+- **WHEN:** the developer runs `faber-cache run --mode default` with a task
+- **THEN:** the command is refused with the reason, and no session is started
+
+#### Scenario AC-72: A mode without a route runs on the fork route
+- **GIVEN:** no fork-route base for the project
+- **WHEN:** the developer runs `faber-cache run --mode fixed --uses 2` with a task and no `--route`
+- **THEN:** the task's record has route `fork` and mode `fixed`
+
+#### Scenario AC-73: A warm with no route builds the base that the next run forks
+- **GIVEN:** no fork-route base for the project
+- **WHEN:** the developer runs `faber-cache warm`, then `faber-cache run` with one task, both with no route
+- **THEN:** the run's record names the base that `warm` built, and no second build is recorded
+
+#### Scenario AC-74: An MCP run with no route forks with the read-only profile
+- **GIVEN:** an agent connected to `faber-cache mcp`, and a project whose config names an editing profile
+- **WHEN:** the agent calls `cache_run` with two tasks and no route
+- **THEN:** both tasks run as forks of one default-prompt base with the read-only profile's tools and permission mode
+
+#### Scenario AC-75: The headless check is re-run on the default route and reported (manual measurement)
+- **GIVEN:** the released version with this change, Claude Code's released version, the cheapest model
+- **WHEN:** the feature 12 headless check runs ten tasks per arm with no `--route`, for the simple and the context set, once cache-first and once plain-first
+- **THEN:** the four results, with the saving after 1, 3 and 10 tasks, are in the benchmark document
+
+#### Scenario AC-76: A run with one expected use builds no base
+- **GIVEN:** no fork-route base for the project's default-prompt key
+- **WHEN:** the developer runs `faber-cache run --uses 1` with a task
+- **THEN:** the task is recorded as a no-base run with the packet in front, and no build is recorded
+
+#### Scenario AC-77: The fallback line goes to standard error, not to the JSON output
+- **GIVEN:** `excludeDynamicSystemPromptSections` is off
+- **WHEN:** the developer runs `faber-cache run --json` with a task and no route
+- **THEN:** standard output is valid JSON with the run's record, and the line naming the setting is on standard error
+
+#### Scenario AC-78: Without the per-machine-sections setting, a warm with no route sends the system-prompt warm-up
+- **GIVEN:** `excludeDynamicSystemPromptSections` is off
+- **WHEN:** the developer runs `faber-cache warm` with no route
+- **THEN:** one system-prompt warm-up is recorded, and no fork-route base is built
+
+#### Scenario AC-79: The fork option without a mode keeps fixed-prompt mode
+- **GIVEN:** no fork-route base for the project
+- **WHEN:** the developer runs `faber-cache run --route fork --uses 2` with a task
+- **THEN:** the build record names the fixed-prompt mode
+
+#### Scenario AC-80: The fallback note is kept next to a failed warm-up note
+- **GIVEN:** `excludeDynamicSystemPromptSections` is off, and an engine that fails every warm-up request
+- **WHEN:** the developer runs `faber-cache run --tasks` with two tasks and no route
+- **THEN:** each task's record note contains both "warm-up failed" and "fork route needs excludeDynamicSystemPromptSections"
+
+#### Scenario AC-81: A default-route run keeps the developer's own MCP servers and hooks
+- **GIVEN:** the developer's settings name an MCP server and a hook
+- **WHEN:** the developer runs `faber-cache run` with a task and no route
+- **THEN:** the session is started without the options that turn off the developer's settings sources and MCP servers
+
+#### Scenario AC-82: A fresh base is forked with no new warm-up
+- **GIVEN:** a fork-route base for the default-prompt key, built and warmed 10 minutes ago
+- **WHEN:** the developer runs `faber-cache run --tasks` with two tasks and no route
+- **THEN:** no build and no warm-up are recorded, and both tasks run as forks of the existing warm-up session
+
+#### Scenario AC-83: One expected use with three tasks still builds and runs every task
+- **GIVEN:** no fork-route base for the project's default-prompt key
+- **WHEN:** the developer runs `faber-cache run --uses 1 --tasks` with three tasks and no route
+- **THEN:** one build and one warm-up are recorded, and three fork runs follow
+
+#### Scenario AC-84: A one-task list builds as a single task does
+- **GIVEN:** no fork-route base for the project's default-prompt key
+- **WHEN:** the developer runs `faber-cache run --tasks` with a list of one task and no route
+- **THEN:** one build and one warm-up are recorded, and the task runs as a fork of the warm-up session
+
+#### Scenario AC-85: A one-task list with one expected use builds no base
+- **GIVEN:** no fork-route base for the project's default-prompt key
+- **WHEN:** the developer runs `faber-cache run --uses 1 --tasks` with a list of one task and no route
+- **THEN:** the task is recorded as a no-base run with the packet in front, and no build is recorded
