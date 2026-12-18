@@ -66,9 +66,10 @@ last_updated: 2026-12-18
 | `AC-48` | `FR-07.1` | Happy Path | A new hand-off writes a `written` record | `Draft` |
 | `AC-49` | `FR-07.2` | Happy Path | A continued hand-off writes a `continued` record with the summary size | `Draft` |
 | `AC-50` | `FR-07.3` | Edge Case | A record holds no text, path or odd session ID | `Draft` |
-| `AC-51` | `FR-07.4`, `FR-07.7` | Edge Case | Refused, read-only and clean-up calls write no record | `Draft` |
+| `AC-51` | `FR-07.4`, `FR-07.7` | Edge Case | Read-only and clean-up calls write no record | `Draft` |
 | `AC-52` | `FR-07.5` | Error Handling | A failed append warns and the hand-off goes on | `Draft` |
 | `AC-53` | `FR-07.6` | Edge Case | Other readers skip hand-off records | `Draft` |
+| `AC-54` | `FR-07.4` | Error Handling | A refused hand-off writes no record | `Draft` |
 
 ---
 
@@ -334,7 +335,7 @@ last_updated: 2026-12-18
 
 #### Scenario AC-49: A continued hand-off writes a `continued` record with the summary size
 - **GIVEN:** a hand-off whose summary file holds 9,000 bytes
-- **WHEN:** a session with `CLAUDE_CODE_SESSION_ID` `def-456` runs `faber-cache handoff --done <its id> --project .`
+- **WHEN:** a session with `CLAUDE_CODE_SESSION_ID` `def-456` runs `faber-cache handoff --done` with that hand-off's ID
 - **THEN:** the file is removed, and the record file gains one line of kind `handoff`, event `continued`, with that hand-off ID, session `def-456` and size 9,000
 
 #### Scenario AC-50: A record holds no text, path or odd session ID
@@ -342,9 +343,9 @@ last_updated: 2026-12-18
 - **WHEN:** the hand-off is written and then continued
 - **THEN:** neither record line holds "secret plan", the hand-off file's path or the cache home's path, and both hold no session
 
-#### Scenario AC-51: Refused, read-only and clean-up calls write no record
+#### Scenario AC-51: Read-only and clean-up calls write no record
 - **GIVEN:** a project with one hand-off 8 days old and one from today
-- **WHEN:** `faber-cache handoff --latest`, `faber-cache handoff --id <today's>` and `faber-cache handoff --done not-a-handoff` run, and the 7-day clean-up removes the old file
+- **WHEN:** `faber-cache handoff --latest` runs, which also removes the 8-day-old file by the 7-day clean-up
 - **THEN:** the record file gains no hand-off line
 
 #### Scenario AC-52: A failed append warns and the hand-off goes on
@@ -354,5 +355,10 @@ last_updated: 2026-12-18
 
 #### Scenario AC-53: Other readers skip hand-off records
 - **GIVEN:** a day with two run records, one desktop base and three hand-off records
-- **WHEN:** `faber-cache stats --today` and `faber-cache status` run
-- **THEN:** their totals, counts and savings are the same as for the day without the hand-off records
+- **WHEN:** `faber-cache stats --today`, `faber-cache status`, `faber-cache doctor` and `faber-cache report` run
+- **THEN:** each prints the same totals, counts, savings and record lines as for the day without the hand-off records
+
+#### Scenario AC-54: A refused hand-off writes no record
+- **GIVEN:** a recorded desktop base session with a packet, and a project whose hand-offs do not include the name `not-a-handoff`
+- **WHEN:** the base runs `faber-cache handoff --project .`, and another session runs `faber-cache handoff --done not-a-handoff --project .`
+- **THEN:** both exit with an error and the record file gains no hand-off line

@@ -2,7 +2,7 @@
 id: feature.savings-benchmark.acceptance_criteria
 type: acceptance_criteria
 feature: savings-benchmark
-status: in_review
+status: approved
 last_updated: 2026-12-18
 ---
 
@@ -59,9 +59,15 @@ last_updated: 2026-12-18
 | `AC-41` | `FR-08` | Happy Path | The measured hand-off is shown next to the day report's model of it | `Draft` |
 | `AC-42` | `FR-08` | Edge Case | An arm that does not read the grown session is marked `cold start` | `Draft` |
 | `AC-43` | `FR-09` | Happy Path | A hand-off pair is priced from its records and session files | `Draft` |
-| `AC-44` | `FR-09` | Edge Case | A terminal hand-off with one session ID is split at the `continued` record | `Draft` |
+| `AC-44` | `FR-09` | Edge Case | A terminal hand-off with one session ID starts again at the first smaller request | `Draft` |
 | `AC-45` | `FR-09` | Edge Case | Unpaired hand-offs are listed and kept out of the totals | `Draft` |
 | `AC-46` | `FR-09` | Edge Case | The hand-off section holds no hand-off or session ID | `Draft` |
+| `AC-47` | `FR-09` | Edge Case | A day before hand-off records has no hand-off section | `Draft` |
+| `AC-48` | `FR-09` | Edge Case | A continued hand-off written on an earlier day | `Draft` |
+| `AC-49` | `FR-09` | Edge Case | A hand-off that never pays back | `Draft` |
+| `AC-50` | `FR-09` | Happy Path | The compact comparison follows the surface | `Draft` |
+| `AC-51` | `FR-08`, `SC-08` | Happy Path | `SC-08` is judged on totals with switch cost | `Draft` |
+| `AC-52` | `FR-09` | Happy Path | A terminal hand-off continued in a new session starts at its first request | `Draft` |
 
 ---
 
@@ -286,7 +292,7 @@ last_updated: 2026-12-18
 #### Scenario AC-39: Three arms start from the same grown session
 - **GIVEN:** a scripted run with `--grow 150000` whose grown session reached 151K
 - **WHEN:** the stay, compact and hand-off arms start
-- **THEN:** each arm's first request reads at least 95% of the grown session's context from cache, and the hand-off arm's new fork reads at least 95% of the terminal base
+- **THEN:** each arm's first request reads at least 95% of the grown session's context from cache, the hand-off arm's new fork reads at least 95% of the terminal base, and none of the run's records or hand-off files is in the developer's cache home
 
 #### Scenario AC-40: Per-arm switch cost, total and pay-back against staying
 - **GIVEN:** a finished run whose hand-off arm's running total falls below the stay arm's after follow-up message 9 and stays below
@@ -299,26 +305,56 @@ last_updated: 2026-12-18
 - **THEN:** the hand-off arm's measured net saving against the stay arm is shown next to the net saving `FR-09` gives from the same records, both in dollars at Opus 5.5 list prices
 
 #### Scenario AC-42: An arm that does not read the grown session is marked `cold start`
-- **GIVEN:** an arm whose first request reads less than 95% of the grown session's context
+- **GIVEN:** a compact arm whose first request reads less than 95% of the grown session's context
 - **WHEN:** the result is written
 - **THEN:** that arm is marked `cold start`, its figures are shown, and no pay-back or comparison is given for it
 
 #### Scenario AC-43: A hand-off pair is priced from its records and session files
 - **GIVEN:** a day with a desktop fork at 181K that wrote a hand-off, and a new fork that continued it, started at 72K and made 67 more requests
 - **WHEN:** the day report runs
-- **THEN:** its hand-off section shows the old context 181K, the summary turn's cost, the new start's cost and base read, 67 follow-up requests, the avoided cost of 109K extra context read on each, the net saving, the pay-back request and the compact comparison, with the avoided cost and the compact comparison labelled as a model
+- **THEN:** its hand-off section shows the old context 181K, the summary turn's cost, the continue turn's cost with the new start's base read, 67 follow-up requests, the avoided cost of 109K extra context read on each, the net saving, the pay-back request and the compact comparison, with the avoided cost and the compact comparison labelled as a model
 
-#### Scenario AC-44: A terminal hand-off with one session ID is split at the `continued` record
-- **GIVEN:** a terminal session that wrote a hand-off at 170K, ran `/clear`, then continued it under the same session ID
+#### Scenario AC-44: A terminal hand-off with one session ID starts again at the first smaller request
+- **GIVEN:** a terminal session that wrote a hand-off at 170K, ran `/clear`, then continued it under the same session ID with a first request at 45K
 - **WHEN:** the day report runs
-- **THEN:** the requests before the `written` record count as the old session, the first request after the `continued` record is the new start, and no request is counted on both sides
+- **THEN:** the summary turn ends before the 45K request, the 45K request is the new start, the follow-up begins after the turn that wrote the `continued` record, and no request is counted twice
 
 #### Scenario AC-45: Unpaired hand-offs are listed and kept out of the totals
-- **GIVEN:** a day with one paired hand-off, one `written` record with no `continued` record, and one `written` record with no session
+- **GIVEN:** a day with one paired hand-off, one `written` record with no `continued` record, one `written` record with no session, and one `continued` record with no `written` record in the 7 days before it
 - **WHEN:** the day report runs
-- **THEN:** the second is listed as `not continued` with its summary turn's cost, the third as `no session`, and the section's totals hold only the paired hand-off
+- **THEN:** the second is listed as `not continued` with its summary turn's cost, the third as `no session`, the fourth as `no written record`, and the section's totals hold only the paired hand-off
 
 #### Scenario AC-46: The hand-off section holds no hand-off or session ID
 - **GIVEN:** a day with two paired hand-offs
 - **WHEN:** the day report writes its JSON and Markdown files
 - **THEN:** they name the hand-offs `hand-off 1` and `hand-off 2` and hold none of their hand-off IDs or session IDs
+
+#### Scenario AC-47: A day before hand-off records has no hand-off section
+- **GIVEN:** a day whose sessions ran `/faber-handoff` and `/faber-continue` but whose record files hold no hand-off line
+- **WHEN:** the day report runs
+- **THEN:** the report has no hand-off section and lists no hand-off
+
+#### Scenario AC-48: A continued hand-off written on an earlier day
+- **GIVEN:** a hand-off written on 2026-12-20 and continued on 2026-12-21
+- **WHEN:** the day reports for 2026-12-20 and 2026-12-21 run
+- **THEN:** the pair appears in the 2026-12-20 report only, and the 2026-12-21 report does not list it as `no written record`
+
+#### Scenario AC-49: A hand-off that never pays back
+- **GIVEN:** a pair whose switch cost is $0.25 and whose 5 follow-up requests avoid $0.10 in total
+- **WHEN:** the day report runs
+- **THEN:** the pair shows pay-back `not paid back` and a net saving of −$0.15
+
+#### Scenario AC-50: The compact comparison follows the surface
+- **GIVEN:** a desktop pair and a terminal pair with the same old context of 180K, a head of 20K, a project context of 30K and a base prefix of 50K
+- **WHEN:** the day report runs
+- **THEN:** the desktop pair's compact comparison writes the head, the project context and a 50K summary again, and the terminal pair's reads the 50K base prefix and writes only the 50K summary
+
+#### Scenario AC-51: `SC-08` is judged on totals with switch cost
+- **GIVEN:** a run whose hand-off arm costs $0.30 to switch and $0.90 over the follow-up, the stay arm $1.40 and the compact arm $1.10 to switch and $0.40 over the follow-up
+- **WHEN:** the result is written
+- **THEN:** the hand-off arm's total $1.20 is shown below the stay arm's $1.40 and the compact arm's $1.50, and `SC-08` is marked met
+
+#### Scenario AC-52: A terminal hand-off continued in a new session starts at its first request
+- **GIVEN:** a terminal session that wrote a hand-off at 170K, and a new `faber-cache open` session that continued it with a first request at 60K
+- **WHEN:** the day report runs
+- **THEN:** the new session's 60K request is the new start, and no request of the old session after its summary turn is counted in the pair
