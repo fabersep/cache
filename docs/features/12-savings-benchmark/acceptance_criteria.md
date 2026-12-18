@@ -54,6 +54,14 @@ last_updated: 2026-12-18
 | `AC-36` | `FR-02` | Edge Case | `SC-04` is judged per base; a base with fewer than 3 forks is listed, not judged | `Passing` |
 | `AC-37` | `FR-02` | Edge Case | A fork whose first step is a compaction is marked and excluded | `Passing` |
 | `AC-38` | `FR-02` | Edge Case | Worktrees count as one project; an open terminal fork counts | `Passing` |
+| `AC-39` | `FR-08` | Happy Path | Three arms start from the same grown session | `Draft` |
+| `AC-40` | `FR-08` | Happy Path | Per-arm switch cost, total and pay-back against staying | `Draft` |
+| `AC-41` | `FR-08` | Happy Path | The measured hand-off is shown next to the day report's model of it | `Draft` |
+| `AC-42` | `FR-08` | Edge Case | An arm that does not read the grown session is marked `cold start` | `Draft` |
+| `AC-43` | `FR-09` | Happy Path | A hand-off pair is priced from its records and session files | `Draft` |
+| `AC-44` | `FR-09` | Edge Case | A terminal hand-off with one session ID is split at the `continued` record | `Draft` |
+| `AC-45` | `FR-09` | Edge Case | Unpaired hand-offs are listed and kept out of the totals | `Draft` |
+| `AC-46` | `FR-09` | Edge Case | The hand-off section holds no hand-off or session ID | `Draft` |
 
 ---
 
@@ -272,3 +280,45 @@ last_updated: 2026-12-18
 - **GIVEN:** a desktop base started in a git worktree of the project, and a terminal fork of the main checkout that is still open
 - **WHEN:** the report runs for the main checkout or for the worktree
 - **THEN:** both count for the project, the open fork from its live entry, and no session ID of it appears in the output
+
+### Group I: Hand-off check
+
+#### Scenario AC-39: Three arms start from the same grown session
+- **GIVEN:** a scripted run with `--grow 150000` whose grown session reached 151K
+- **WHEN:** the stay, compact and hand-off arms start
+- **THEN:** each arm's first request reads at least 95% of the grown session's context from cache, and the hand-off arm's new fork reads at least 95% of the terminal base
+
+#### Scenario AC-40: Per-arm switch cost, total and pay-back against staying
+- **GIVEN:** a finished run whose hand-off arm's running total falls below the stay arm's after follow-up message 9 and stays below
+- **WHEN:** the result is written
+- **THEN:** the hand-off arm shows its summary turn and new start as its switch cost, its total over 20 follow-up messages, its peak context, and pay-back `9`; an arm that never falls below the stay arm shows `not within 20`
+
+#### Scenario AC-41: The measured hand-off is shown next to the day report's model of it
+- **GIVEN:** a finished run with its hand-off records in the throwaway cache home
+- **WHEN:** the result is written
+- **THEN:** the hand-off arm's measured net saving against the stay arm is shown next to the net saving `FR-09` gives from the same records, both in dollars at Opus 5.5 list prices
+
+#### Scenario AC-42: An arm that does not read the grown session is marked `cold start`
+- **GIVEN:** an arm whose first request reads less than 95% of the grown session's context
+- **WHEN:** the result is written
+- **THEN:** that arm is marked `cold start`, its figures are shown, and no pay-back or comparison is given for it
+
+#### Scenario AC-43: A hand-off pair is priced from its records and session files
+- **GIVEN:** a day with a desktop fork at 181K that wrote a hand-off, and a new fork that continued it, started at 72K and made 67 more requests
+- **WHEN:** the day report runs
+- **THEN:** its hand-off section shows the old context 181K, the summary turn's cost, the new start's cost and base read, 67 follow-up requests, the avoided cost of 109K extra context read on each, the net saving, the pay-back request and the compact comparison, with the avoided cost and the compact comparison labelled as a model
+
+#### Scenario AC-44: A terminal hand-off with one session ID is split at the `continued` record
+- **GIVEN:** a terminal session that wrote a hand-off at 170K, ran `/clear`, then continued it under the same session ID
+- **WHEN:** the day report runs
+- **THEN:** the requests before the `written` record count as the old session, the first request after the `continued` record is the new start, and no request is counted on both sides
+
+#### Scenario AC-45: Unpaired hand-offs are listed and kept out of the totals
+- **GIVEN:** a day with one paired hand-off, one `written` record with no `continued` record, and one `written` record with no session
+- **WHEN:** the day report runs
+- **THEN:** the second is listed as `not continued` with its summary turn's cost, the third as `no session`, and the section's totals hold only the paired hand-off
+
+#### Scenario AC-46: The hand-off section holds no hand-off or session ID
+- **GIVEN:** a day with two paired hand-offs
+- **WHEN:** the day report writes its JSON and Markdown files
+- **THEN:** they name the hand-offs `hand-off 1` and `hand-off 2` and hold none of their hand-off IDs or session IDs

@@ -20,6 +20,7 @@ last_updated: 2026-12-18
 | **Day benchmark**: a real working day's total against the same work as one long session | `v1.0` | `P0` | Maintainer | `Planned` |
 | **Gap check**: forks 10, 55 and 65 minutes after the last read of the base, with and without keep-warm (feature 01 `FR-11`, feature 11 `R-02`) | `v1.0` | `P1` | Maintainer | `Planned` |
 | **Headless task check**: `faber-cache run` against plain `claude -p` sessions that load the project themselves | `v1.0` | `P1` | Maintainer, runner users | `Planned` |
+| **Hand-off check**: the same follow-up task after a hand-off, in the grown session and after a real `/compact`, scripted; and a hand-off section in the day report from hand-off records (feature 08 `FR-07`) | `v1.1` | `P1` | Maintainer, the README's hand-off advice | `Draft`, awaiting approval |
 | **Published report**: `docs/benchmark.md`, raw results, README table and chart from measured numbers | `v1.0` | `P0` | Every reader of the README | `Planned` |
 
 ---
@@ -58,6 +59,7 @@ Start savings in `SC-02` to `SC-04` use the conservative fresh-start price of `F
 | **SC-05** | `P0` | The day costs less | The day's total with base and forks is at least 20% lower than the same work as one session that compacts at 500K (`FR-03.2` a); the 2026-12-12 day gave 18% against compaction at 200K and 35% at 400K |
 | **SC-06** | `P1` | Gaps | A fork 55 minutes after the base's last read reads the base with no ping; a fork 65 minutes after the last read reads it only when keep-warm pinged |
 | **SC-07** | `P1` | Headless tasks | Reported only, no target: the number of tasks at which `faber-cache run` becomes cheaper than plain sessions (`FR-05`) |
+| **SC-08** | `P1` | A hand-off pays | In the hand-off check (`FR-08`), the hand-off arm's total over the follow-up task is below the stay arm's and below the compact arm's |
 
 The README is redrawn only when every `P0` target is met (`FR-07.3`).
 
@@ -133,6 +135,38 @@ The README is redrawn only when every `P0` target is met (`FR-07.3`).
 4. A target that is not met is published with the measured number and the reason, never left out.
 5. The research ledger (`docs/research/README.md`) gets one row per answer (`FR-04`, `FR-06`).
 
+
+### FR-08: Hand-off check (scripted, `v1.1`)
+
+1. A scripted run on the cheapest model (Haiku 5.5) in a throwaway copy of the project whose entry file starts with a random run marker (as `FR-05.4`), with the current release and the plugin's `faber-handoff` and `faber-continue` skills.
+2. **Grown session:** one terminal base built as `open` builds it, and one fork of it driven through a fixed list of messages that read the project's source files and answer about them, one task, until the fork's context reaches the run's hand-off point (`--grow`, default 150,000, the point of `FR-03.4`).
+3. **Three arms**, each a new fork of the grown session started within its cache lifetime, so every arm starts from the same cached context:
+   - **stay:** the follow-up messages;
+   - **compact:** `/compact`, then the follow-up messages;
+   - **hand-off:** `/faber-handoff`; then a new fork of the terminal base with `/faber-continue` as its first message, then the follow-up messages.
+4. **Follow-up:** the same fixed list of 20 messages in every arm, continuing the grown session's task; each needs something the grown session found. A summary that lost a detail shows as extra tool calls and tokens; answers are not scored (`NG-01`).
+5. Per arm the run reports: the switch cost (stay: none; compact: the compaction turn; hand-off: the summary turn, and the new fork's first request with the continue turn), each follow-up request's context, read, write and output, the arm's total, its peak context, and for compact and hand-off the follow-up message after which the arm's running total stays below the stay arm's (its pay-back), or `not within 20`.
+6. Next to the measured hand-off arm it shows what the day report's model (`FR-09.2`) gives for the same hand-off from its records, so the model is checked against a run.
+7. One run; every dollar figure at Opus 5.5 list prices (`NG-05`); requests above 100K flagged as Haiku's higher tier (as `AC-35`); the Claude Code and `faber-cache` versions recorded; one result file under `bench/results/` with neutral labels (`FR-07.1`).
+8. When `/compact` or a plugin skill cannot run in a headless resume (`R-01`), that arm is driven in a pseudo-terminal, as the terminal start check does.
+
+### FR-09: Hand-off section of the day report (`v1.1`)
+
+1. The day report pairs the project's hand-off records (feature 08 `FR-07`): a `written` record of the day with the `continued` record of the same hand-off ID up to 7 days later.
+2. For each pair it reports, from the session files' token counts:
+   - the **old session's context** at the hand-off: its last request before the `written` record;
+   - the **summary turn**: the old session's requests from the `written` record up to the request that ended that turn, and their cost;
+   - the **new start**: the continuing session's first request after the `continued` record (desktop: a new fork's first request; terminal, where `/clear` keeps the session ID: the session's first request after that record), its read from the base, and the summary size from the record;
+   - the **follow-up**: the continuing session's requests after the new start, up to the session's end or its next `written` record, their count, and the peak context with the hand-off;
+   - the **avoided cost**: for each follow-up request, the old context at the hand-off minus the new session's context at its start (never below 0), priced as a cache read, as if the old session had gone on; the peak context without the hand-off;
+   - the **net saving** (avoided cost less the summary turn and the new start) and the **pay-back request** (the follow-up request at which the avoided cost first covers them);
+   - the **compact comparison**: a compaction at the same point priced as in `FR-03.2` (one request that reads the whole context and writes a 5K summary as output, then the head, the project context and a 50K summary written again), its cost and its context against the hand-off's.
+3. The avoided cost and the compact comparison are labelled as a model built from measured request sizes (as `FR-03.5`).
+4. A hand-off with no `continued` record is listed as `not continued` with its summary turn's cost; one whose `written` record has no session is listed as `no session`; a `continued` record whose `written` record is not found is listed as `no written record`. None of these is in the totals.
+5. The section ends with the day's totals: hand-offs paired, their summary turns and new starts, avoided cost and net saving.
+6. A day before hand-off records exist has no hand-off section; hand-offs are not looked for in slash commands of the session files.
+7. Hand-offs are labelled `hand-off 1`, `hand-off 2` in time order; no hand-off ID or session ID is written (`NG-04`).
+
 ---
 
 ## 5. Primary Flow
@@ -165,6 +199,10 @@ flowchart TD
 | **A scripted session above 100K on Haiku 5.5** | Flagged in the report: it enters Haiku's higher price tier, which raises the run's own cost and would distort any figure priced at Haiku rates (the report's figures are at Opus prices, `NG-05`); the scripted runs are sized to stay below 100K |
 | **Fewer forks than `FR-02` asks for** | The report is written and marked incomplete; the README is not redrawn |
 | **The counterfactual has an idle gap over an hour** | The one-long-session variant writes its whole context again at that point (`FR-03.2`) |
+| **Hand-off check: `/compact` or a skill does not run headless** | That arm runs in a pseudo-terminal (`FR-08.8`) |
+| **Hand-off check: an arm's fork does not read the grown session from cache** | The arm is marked `cold start` and its figures are shown but not compared |
+| **Day report: a hand-off written but never continued, or with no session** | Listed as `not continued` or `no session`, left out of the totals (`FR-09.4`) |
+| **Terminal hand-off: the old and the new session share one session ID (`/clear`)** | Split at the `continued` record's time (`FR-09.2`) |
 | **A result would contain a path, project name or session ID** | Replaced by a neutral label before the file is written (`NG-04`) |
 
 ---
@@ -177,7 +215,10 @@ flowchart TD
 | **OQ-02** | Which project for the working day: this repository, or a larger one with a bigger packet (the 2026-12-15 day used another FaberSEP project)? Proposed: the same project as 2026-12-15, so the before/after warm-up comparison holds | Comparability | `Closed` (owner, 2026-12-16): as proposed |
 | **OQ-03** | Opus 5.5 for the working day (real cost, as the developer works) and Haiku for the scripted runs? Proposed: yes; token shares carry over, and every dollar figure is priced at Opus 5.5 list prices, labelled (`NG-05`) | Cost of running the benchmark | `Closed` (owner, 2026-12-16): as proposed |
 | **OQ-04** | Does the day benchmark need one controlled long task done both ways (one long session against hand-offs), or is the counterfactual from real request sizes enough? Proposed: counterfactual only in v1.0 (owner rule: only tests that prove the core value) | `FR-03` cost and credibility | `Closed` (owner, 2026-12-16): as proposed |
+| **OQ-06** | `OQ-04` kept the one-long-session figures a model. Does the hand-off advice need the controlled run of `FR-08`, or is the day report's model (`FR-09`) enough? Proposed: both; the run is small (one Haiku run, three arms of 20 messages, under $1 of its own cost) and checks the model the day report uses every day | `FR-08` cost and credibility | `Open`: owner |
 | **OQ-05** | Should the headless task check (`FR-05`) get a publishing target, or stay reported only? Proposed: reported only (`SC-07`); the README's claim rests on the start and day benchmarks | README claims for runners | `Closed` (owner, 2026-12-16): as proposed |
+| **R-01** | Can a headless resume (`claude -p --resume <id>`) run `/compact` and the plugin's `faber-handoff` and `faber-continue` skills, and record their requests in the session file? | `FR-08.3`, `FR-08.8` | `Open`: checked on the cheapest model before the first run |
+| **D-02** | Hand-off records (feature 08 `FR-07`) | `FR-09` | `Open`: built with `FR-09` |
 | **D-01** | The terminal records must hold each fork's first request (feature 11 `FR-01.8`, built in v0.9.2) | `FR-02.5` | `Met` |
 
 ---

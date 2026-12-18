@@ -22,6 +22,7 @@ last_updated: 2026-12-18
 | **Context-size warning, terminal**: a status line for `faber-cache open` sessions | `v0.6` | `P2` | Developer in the terminal | `Draft`; research gate `R-01` |
 | **Docs**: when to move on, and why `/compact` is or is not enough on each surface | `v0.6` | `P1` | Developer | `Draft` |
 | **Hand-off point per session**: the warning point computed from the cost model for each session (start size, growth per request, model prices) in place of a fixed 150K | `v0.11` | `P1` | Developer on both surfaces | `Draft` |
+| **Hand-off records**: one record line when a hand-off is written and one when it is continued, so the day report (feature 12 `FR-09`) finds hand-off pairs by itself | `v0.13` | `P2` | Maintainer, the benchmark | `Draft`, awaiting approval |
 
 ---
 
@@ -104,6 +105,15 @@ Every request reads the whole session from cache, so a long session gets dearer 
 ### FR-06: Docs
 1. The README says when to move on (new task: always; same task: at the hand-off point the warning computes for the session, on Opus 5.5 about 105K to 115K above its start at 10K growth a request, below 100K on Haiku 5.5), what the summary holds and leaves out, and for each surface what `/compact` does (§2.3), with the cost model linked.
 
+### FR-07: Hand-off records (`v0.13`)
+1. Each `faber-cache handoff --project <p>` that prints a new path (`FR-01.1`) appends one **hand-off record** to the cache home's monthly record file: kind `handoff`, event `written`, the time, the project key (the main checkout, as hand-off files use), the model when the command environment names one (else none), the hand-off ID, the surface the command's next step was worked out for (`desktop` or `terminal`), and the calling session's ID from `CLAUDE_CODE_SESSION_ID` (none when it is unset).
+2. Each `faber-cache handoff --done <id or path> --project <p>` that removes a hand-off (`FR-01.5`, `FR-03.4`) appends one hand-off record with event `continued`: the time, the project key, the hand-off ID, the calling session's ID, and the summary file's size in bytes, taken just before it is removed.
+3. A record holds no summary text, no path and no file names. A session ID that is not letters, digits and dashes is recorded as none.
+4. A refused call (the desktop base of `FR-01.2`, a name that is not a hand-off of the project) and the read-only calls (`--latest`, `--id`) write no record.
+5. A failed append never fails the command: it prints one warning on standard error and goes on, as desktop records do (feature 07 `FR-02.3`).
+6. Every reader of the record files other than the day report (`stats`, `status`, `doctor`, `report`, the desktop usage backfill) skips hand-off records; no total, count or saving changes because of them.
+7. The 7-day clean-up (`FR-01.4`) writes no record: a hand-off with a `written` record and no `continued` record was not continued.
+
 ---
 
 ## 5. Primary User / Execution Flow
@@ -147,6 +157,8 @@ flowchart TD
 | **Hand-off files older than 7 days** | Removed by the next `handoff`, `desktop-base` or `open` call (`FR-01.4`) |
 | **A hand-off is continued** | `faber-continue` removes it after reading it (`FR-03.4`); a hand-off never continued stays until the 7-day clean-up |
 | **`faber-continue` cannot read the file** | The file stays; nothing is removed (`FR-03.4`) |
+| **Hand-off record cannot be appended** | One warning on standard error; the hand-off itself goes on (`FR-07.5`) |
+| **`handoff` run with no session ID in the environment** | The record holds no session; the day report lists the hand-off as unpaired (feature 12 `FR-09.4`) |
 | **`/compact` in a desktop fork** | Not this tool's action; the docs explain it drops the packet files and the warm base |
 
 ---
@@ -169,6 +181,7 @@ flowchart TD
 
 1. `R-02` and `R-03` on the cheapest model, recorded under `docs/research/` and in the findings ledger.
 2. One hand-off per surface (manual check): the summary is under about 4K tokens, names but does not copy the leave-out files, and the new session's first request reads the cached context (desktop: the whole base; terminal: the packet, against a control).
+3. Hand-off records (`FR-07`): tests against the fake engine; the first real use is the day report of feature 12 `FR-09`.
 
 ---
 

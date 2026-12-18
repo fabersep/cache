@@ -3,7 +3,7 @@ id: feature.session-handoff.acceptance_criteria
 type: acceptance_criteria
 feature: session-handoff
 status: approved
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # Session Hand-off — Acceptance Criteria (BDD)
@@ -63,6 +63,12 @@ last_updated: 2026-12-17
 | `AC-45` | `FR-05.9` | Error Handling | A call with no session ID writes no file | `Draft` |
 | `AC-46` | `FR-05.9` | Error Handling | A replaced session file holds the restart | `Draft` |
 | `AC-47` | `FR-05.5`, `FR-05.7` | Edge Case | A desktop fork counts requests from its restart | `Draft` |
+| `AC-48` | `FR-07.1` | Happy Path | A new hand-off writes a `written` record | `Draft` |
+| `AC-49` | `FR-07.2` | Happy Path | A continued hand-off writes a `continued` record with the summary size | `Draft` |
+| `AC-50` | `FR-07.3` | Edge Case | A record holds no text, path or odd session ID | `Draft` |
+| `AC-51` | `FR-07.4`, `FR-07.7` | Edge Case | Refused, read-only and clean-up calls write no record | `Draft` |
+| `AC-52` | `FR-07.5` | Error Handling | A failed append warns and the hand-off goes on | `Draft` |
+| `AC-53` | `FR-07.6` | Edge Case | Other readers skip hand-off records | `Draft` |
 
 ---
 
@@ -318,3 +324,35 @@ last_updated: 2026-12-17
 - **GIVEN:** no `handoffWarnAt` set, a desktop fork on Opus 5.5 that started at 50K, whose 11th request dropped to 30K after `/compact`
 - **WHEN:** its 12th to 14th requests reach 34K, 38K and 42K and the `Stop` hook records it
 - **THEN:** the band shows `context ~42K of ~105K`
+
+### Group E: Hand-off records
+
+#### Scenario AC-48: A new hand-off writes a `written` record
+- **GIVEN:** a terminal session whose `CLAUDE_CODE_SESSION_ID` is `abc-123`, in a project with no hand-off yet
+- **WHEN:** it runs `faber-cache handoff --project .`
+- **THEN:** the month's record file gains one line of kind `handoff`, event `written`, with the printed hand-off ID, surface `terminal`, session `abc-123` and the project key of the main checkout
+
+#### Scenario AC-49: A continued hand-off writes a `continued` record with the summary size
+- **GIVEN:** a hand-off whose summary file holds 9,000 bytes
+- **WHEN:** a session with `CLAUDE_CODE_SESSION_ID` `def-456` runs `faber-cache handoff --done <its id> --project .`
+- **THEN:** the file is removed, and the record file gains one line of kind `handoff`, event `continued`, with that hand-off ID, session `def-456` and size 9,000
+
+#### Scenario AC-50: A record holds no text, path or odd session ID
+- **GIVEN:** a summary file that contains the words "secret plan" and a `CLAUDE_CODE_SESSION_ID` of `a/b c`
+- **WHEN:** the hand-off is written and then continued
+- **THEN:** neither record line holds "secret plan", the hand-off file's path or the cache home's path, and both hold no session
+
+#### Scenario AC-51: Refused, read-only and clean-up calls write no record
+- **GIVEN:** a project with one hand-off 8 days old and one from today
+- **WHEN:** `faber-cache handoff --latest`, `faber-cache handoff --id <today's>` and `faber-cache handoff --done not-a-handoff` run, and the 7-day clean-up removes the old file
+- **THEN:** the record file gains no hand-off line
+
+#### Scenario AC-52: A failed append warns and the hand-off goes on
+- **GIVEN:** a records folder that cannot be written
+- **WHEN:** `faber-cache handoff --project .` runs
+- **THEN:** it prints the path and the leave-out list, exits 0, and prints one warning about the record on standard error
+
+#### Scenario AC-53: Other readers skip hand-off records
+- **GIVEN:** a day with two run records, one desktop base and three hand-off records
+- **WHEN:** `faber-cache stats --today` and `faber-cache status` run
+- **THEN:** their totals, counts and savings are the same as for the day without the hand-off records
