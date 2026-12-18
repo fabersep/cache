@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import { desktopRuntimeVersion, Health } from './health.js';
 import * as path from 'node:path';
 import { Config, gitMainCheckoutRoot, resolveProject } from './config.js';
+import { writeContentFileSync } from './content-file.js';
 import { withLockSync } from './lock.js';
 import { buildPacket, Packet, PacketError, PacketFile, sha256 } from './packet.js';
 import { computeHandoffPoint, type HandoffPoint, parseHandoffWarnAt, priceStepTable, settingsHandoffPoint, startFromRequestSizes } from './handoff-point.js';
@@ -577,18 +578,7 @@ export function renderDesktopPacket(
   for (let i = 0; i < total; i++) {
     const partNum = String(i + 1).padStart(2, '0');
     const file = path.join(dir, `desktop-${dp.hash}-part-${partNum}-of-${String(total).padStart(2, '0')}.md`);
-    const content = rawChunks[i];
-    let needsWrite = true;
-    try {
-      if (fs.readFileSync(file, 'utf8') === content) needsWrite = false;
-    } catch {
-      // Not written yet.
-    }
-    if (needsWrite) {
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, content, 'utf8');
-      fs.renameSync(tmp, file);
-    }
+    writeContentFileSync(file, rawChunks[i]);
     written.push(file);
   }
 
