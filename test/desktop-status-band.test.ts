@@ -388,7 +388,7 @@ test('06 FR-05.4: the observed request is kept under the event\'s session id whe
   assert.match(text, /start: 67\.8K from cache/, 'agentId null is the main conversation');
 });
 
-test('06 AC-68: the band draws red for an expired or broken cache, yellow for advice, dim otherwise', async () => {
+test('06 AC-68: the band draws red for an expired or broken cache, yellow for other signals, dim otherwise', async () => {
   const mod = (await loadMod()) as unknown as {
     statusBand: (o: Record<string, unknown>) => { text: string; tone: string | null };
     bandProps: (tone: string | null) => Record<string, unknown>;
@@ -416,10 +416,9 @@ test('06 AC-68: the band draws red for an expired or broken cache, yellow for ad
   assert.equal(tone(base({ health: health('broken') }), 'base', 'b'), 'alarm', 'a broken base');
   assert.equal(tone({ ...fork(5), health: health('broken') }, 'fork', 'f'), 'alarm', 'a fork of a broken base');
   assert.equal(tone(base({ keepWarm: { enabled: true, state: 'error' } }), 'base', 'b'), 'alarm', 'keep-warm failed');
-  assert.equal(tone(fork(90, 160_000), 'fork', 'f'), 'alarm', 'expired and at the threshold: alarm wins');
-  assert.equal(tone(fork(5, 160_000), 'fork', 'f'), 'warning', 'the hand-off warning');
   assert.equal(tone(base({ health: health('likely-dropped') }), 'base', 'b'), 'warning', 'a likely dropped base');
   assert.equal(tone(fork(5), 'fork', 'f'), null, 'a fresh fork');
+  assert.equal(tone(fork(5, 160_000), 'fork', 'f'), null, 'a fresh fork with a large context: no hand-off warning (08 OQ-04)');
 
   assert.deepEqual(mod.bandProps('alarm'), { color: 'red' });
   assert.deepEqual(mod.bandProps('warning'), { color: 'yellow' });

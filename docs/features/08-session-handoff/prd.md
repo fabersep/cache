@@ -2,7 +2,7 @@
 id: feature.session-handoff.prd
 type: prd
 feature: session-handoff
-status: in_review
+status: approved
 last_updated: 2026-12-18
 ---
 
@@ -173,3 +173,5 @@ flowchart TD
 | 2026-12-17 | discussion | FR-01.5, FR-05.1, FR-05.4 to FR-05.9, FR-06.1, §1, §2.2, §2.3, §4, §6, OQ-03, AC-07, AC-08, AC-16, AC-22 to AC-47; feature 06 §2.2, FR-05.6, §4, §6, AC-57, AC-58, AC-65 | claude-opus-5-5 | gpt-6.3-astra (high) | stalemate | private |
 | 2026-12-17 | waiver | OQ-03, FR-05.6 (`stats` at base price; price step generic per family): the item left with the owner by the 2026-12-17 discussion | — | — | owner: answered OQ-03 (base price; model-specific, general estimate) | private |
 | 2026-12-17 | approval | FR-01.5, FR-05.1, FR-05.4 to FR-05.9, FR-06.1, §1, §2.2, §2.3, §4, §6, OQ-03, AC-07, AC-08, AC-16, AC-22 to AC-47 (`v0.11` build, with feature 06) | — | — | approved by the owner | private |
+| 2026-12-18 | waiver | Purpose, §1, §2.1, §2.2, §2.3, NG-06, FR-05.1 to FR-05.9, FR-06.1, §5, §6, R-03, OQ-01, OQ-04, AC-07, AC-08, AC-16, AC-22 to AC-27, AC-29 to AC-48 (hand-off reframed, point and warning removed) | — | — | owner: waived the discussion for this change | private |
+| 2026-12-18 | approval | Purpose, §1, §2.1, §2.2, §2.3, NG-06, FR-05.1 to FR-05.9, FR-06.1, §5, §6, R-03, OQ-01, OQ-04, AC-07, AC-08, AC-16, AC-22 to AC-27, AC-29 to AC-48 | — | — | approved by the owner | private |

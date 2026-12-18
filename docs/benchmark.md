@@ -18,7 +18,6 @@ Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-
 | Start benchmark, terminal (`FR-02.1`) | Working day run (2026-12-17); scripted check run (2026-12-17) | Working day: every fork read 100% of its base, one after a keep-warm ping; median start saving 88%; the day's base paid back at its 2nd fork |
 | Start benchmark, desktop (`FR-02.2`) | Working day run (2026-12-17) | Every fork read 100% of its base; median start saving 90%; base paid back at fork 2 |
 | Day benchmark (`FR-03`) | Working day run (2026-12-17) | 31% below one session compacting at 500K (terminal 28%, desktop 33%); earlier days 23% to 34% |
-| Hand-off (not in the spec) | Two real hand-offs measured after the fact (2026-12-17) | Each cost about $0.25 and paid back after about 12 requests; net $1.26 and $0.36 saved against staying in one session |
 | Gap check (`FR-04`) | Run (2026-12-17) | Keep-warm off: forks at 10 and 55 minutes read 100% of the base, the 65-minute fork read 22% and wrote the base again (miss). Keep-warm on: every fork read 100%; each ping wrote 0.3K to 1.0K |
 | Headless task check (`FR-05`) | Run (2026-12-17); re-run on the released default route, 0.12.0 (2026-12-18) | Default route (fork, 0.12.0): 62 to 69% saved at 10 tasks that need the project docs, 26 to 36% on tasks that do not; break-even at 2 and 3 to 5 tasks. The 0.9.2 system-prompt route: 7 to 11% and none |
 
@@ -167,27 +166,9 @@ Using the unrounded costs in the [day report data](../bench/results/2026-12-17-d
 
 For the whole day, compare the fresh-session totals with the long-session totals at the 500K threshold. Starting fresh for each task alone costs 26.0% less in the terminal and 27.3% less on desktop in the model. Neither simulated session reached that compaction threshold. This workflow effect accounts for much of the 28% and 33% comparison. The incremental comparison with fresh sessions uses a different denominator (3% and 8%).
 
-## Hand-off, measured after the fact
-
-Two real hand-offs on 2026-12-17 in the desktop app: `/faber-handoff` in a fork at about 181K and 184K, then `/faber-continue` in a new fork of the base. Counted from the session files. The comparison is a model: the same follow-up requests in the old session, each carrying the old context (about 110K more), read from cache.
-
-| | Hand-off 1 | Hand-off 2 |
-| :--- | ---: | ---: |
-| Old session's context at the hand-off | 181K | 184K |
-| New fork's first request (read from the base) | 72K (69K) | 72K (69K) |
-| Hand-off cost: summary turn + new start | $0.22 + $0.04 | $0.20 + $0.04 |
-| Follow-up requests | 67 | 24 |
-| Avoided: the extra context read on each follow-up request | $1.46 | $0.54 |
-| **Net saving** | **$1.26** | **$0.36** |
-| Peak context: with hand-off / in one session | 184K / 293K | 115K / 227K |
-
-- A hand-off pays for itself after about 12 follow-up requests (about $0.02 of extra context per request against about $0.25 once).
-- Against `/compact` at the same point (a model: read the whole context, write a 5K summary, write the head, project context and a 50K summary again), the compaction turn alone is about $1.08, and the context after it is about 46K larger than after a hand-off.
-- Not measured: a controlled run of the same follow-up task after a hand-off, in the grown session and after a real `/compact`. That is planned as its own benchmark.
-
 ## Not measured here
 
 - Answer quality (`NG-01`), and engines other than Claude Code (`NG-02`).
-- A controlled long task done both ways: the one-long-session figures are a model from real request sizes (`OQ-04`). The same holds for the hand-off figures above.
+- A controlled long task done both ways: the one-long-session figures are a model from real request sizes (`OQ-04`).
 - Compaction's loss of detail, and that one session cannot run tasks in parallel: neither is priced.
 - The 2026-11-29 headless A/B in `bench/results/` is **superseded** by the headless check above: its plain arm had the packet glued in front of each task instead of a session that loads the project itself, its tasks used no tools, and the product's routes have changed since.

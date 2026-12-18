@@ -2,7 +2,7 @@
 id: feature.session-handoff.acceptance_criteria
 type: acceptance_criteria
 feature: session-handoff
-status: in_review
+status: approved
 last_updated: 2026-12-18
 ---
 
@@ -122,7 +122,7 @@ last_updated: 2026-12-18
 - **THEN:** it prints nothing
 
 #### Scenario AC-48: A `handoffWarnAt` setting has no effect, and the status line writes no session file
-- **GIVEN:** `handoffWarnAt` set to 100000 in the plugin's settings, and status line input with a session ID and a current usage of 151,500 in total
+- **GIVEN:** `handoffWarnAt` set to 100000 in the plugin's settings, and status line input with a session ID and a current usage of 150,500 in total
 - **WHEN:** `faber-cache statusline` runs with that input
 - **THEN:** it prints `context ~151K` with no hand-off advice, and no file is written under `statusline/`
 

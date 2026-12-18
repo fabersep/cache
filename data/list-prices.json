@@ -1,6 +1,6 @@
 {
   "date": "2026-12-11",
-  "note": "Public list prices per model family, dollars per million fresh input tokens, and each family's price ratios to one fresh input token. A family with inputUsdPerMTok null has known ratios but no dollar figure. Source: docs/research/2026-12-11-cost-model-base-and-forks.md. A family's priceStepAbove is the prompt size above which its list price rises; the hand-off point is capped below it (feature 08 FR-05.6), stats use the base price.",
+  "note": "Public list prices per model family, dollars per million fresh input tokens, and each family's price ratios to one fresh input token. A family with inputUsdPerMTok null has known ratios but no dollar figure. Source: docs/research/2026-12-11-cost-model-base-and-forks.md. A family's priceStepAbove is the prompt size above which its list price rises; stats use the base price.",
   "families": [
     {
       "family": "claude-opus-5-5",

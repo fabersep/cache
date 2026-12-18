@@ -48,7 +48,7 @@ Use the same model and effort as the base: another model has its own cache and w
 
 ### Long tasks (optional)
 
-Every request sends the whole conversation again (read from cache, but on every request), so a fork gets dearer as it grows. When one task keeps going, it is cheaper to write a short summary and continue in a new fork once the fork reaches its **hand-off point**, which the warning computes for each session from its start, its growth per message and its model's prices: on Opus 5.5 at 10K a message about 165K for a 50K base and 215K for a 100K base, below 100K on Haiku 5.5 ([how we calculated it](research/2026-12-12-session-length.md)). `/faber-handoff` writes the summary; `/faber-continue` in a new fork reads it. A new task always goes in a new fork.
+When one task goes on and you want a fresh session, `/faber-handoff` writes a short summary of where it stands and `/faber-continue` reads it in a new fork of the base. The new fork holds the project files whole, which a desktop `/compact` loses. When to move on is your call; a task that depends on many small details should stay in its session. A new task always goes in a new fork.
 
 ## In the terminal
 
@@ -102,7 +102,7 @@ The watcher writes a heartbeat while it waits, so `faber-cache status` can tell 
 
 ### Files
 
-Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `desktop-bases.json` (desktop bases, their forks and keep-warm), `terminal-bases.json` (terminal bases and their watchers), `registry.json` (fork-route bases of `run`), `packets/` (rendered packets), `records/` (one line per run and desktop event), `desktop-usage-cache.json` (token counts per session), `handoffs/`, `health.json`, `statusline/` (terminal hand-off inputs), `locks/`, `errors.jsonl`, `reports/`, and `desktop-plugin.json` (keep-warm span and keep-awake for the desktop app). Nothing is written inside your project. No data leaves your computer unless you choose to open an issue with `faber-cache report`.
+Everything lives in `~/.faber/cache` (or `$FABER_CACHE_HOME`): `config.json`, `desktop-bases.json` (desktop bases, their forks and keep-warm), `terminal-bases.json` (terminal bases and their watchers), `registry.json` (fork-route bases of `run`), `packets/` (rendered packets), `records/` (one line per run and desktop event), `desktop-usage-cache.json` (token counts per session), `handoffs/`, `health.json`, `statusline/` (left by earlier versions, cleaned up after 7 days), `locks/`, `errors.jsonl`, `reports/`, and `desktop-plugin.json` (keep-warm span and keep-awake for the desktop app). Nothing is written inside your project. No data leaves your computer unless you choose to open an issue with `faber-cache report`.
 
 ### Where to read more
 

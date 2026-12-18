@@ -46,7 +46,7 @@ With a one-hour cache, keep-warm pings after 50 quiet minutes. On a five-minute 
 Yes, until the keep-warm end time, so the base survives. `--no-keep-awake` on `faber-cache open`, or `"keepAwake": false` in `~/.faber/cache/desktop-plugin.json`, turns that off.
 
 **A task keeps going and the session gets long. What then?**
-Each session has a hand-off point, computed from where it started, how fast it grows and its model's prices (about 165K on Opus 5.5 for a 50K base). The status band shows it. Run `/faber-handoff`, fork the base again (or `/clear` in the terminal) and start with `/faber-continue`. [How long to keep one session](guide.md#how-long-to-keep-one-session)
+When you want a fresh session for the same task, run `/faber-handoff`, fork the base again (or `/clear` in the terminal) and start with `/faber-continue`. The new session holds the project files whole; a desktop `/compact` loses them. When to move on is your call (the status band shows the context size), and a task that depends on many small details should stay in its session. [How long to keep one session](guide.md#how-long-to-keep-one-session)
 
 **Can I run several tasks at once?**
 In the terminal, `faber-cache run` runs headless tasks as forks of one base, four at a time; a Claude Code session can also hand read-only tasks to it through the MCP server. [Terminal guide](guide.md#2-run-headless-tasks-several-at-once)

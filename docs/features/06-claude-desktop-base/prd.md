@@ -256,3 +256,5 @@ Benchmark input: a `faber-cache-base` base forked K times over a working day, wi
 | 2026-12-18 | waiver | FR-02.9, FR-03.12, AC-73 and AC-74 | — | — | The owner accepted the two-round design discussion as sufficient and waived a separate text review for this scope. | private |
 | 2026-12-18 | approval | FR-02.9, FR-03.12, AC-73 and AC-74 | — | — | The owner approved the scoped requirements and acceptance criteria for implementation. | private |
 | 2026-12-18 | approval | FR-02.3, FR-02.6, FR-03.12, FR-04.1, FR-05.2, AC-33 and AC-74 | — | — | The owner approved correcting the desktop lifetime estimates and replacement state under the reviewed launch scope. | private |
+| 2026-12-18 | waiver | §1 context-size row, §2.2, FR-05.6, FR-05.7, FR-05.8, §4, §6, OQ-03, AC-57 to AC-59, AC-65, AC-66, AC-68, AC-72 (band hand-off warning removed, feature 08 OQ-04) | — | — | owner: waived the discussion for this change | private |
+| 2026-12-18 | approval | §1 context-size row, §2.2, FR-05.6, FR-05.7, FR-05.8, §4, §6, OQ-03, AC-57 to AC-59, AC-65, AC-66, AC-68, AC-72 | — | — | approved by the owner | private |

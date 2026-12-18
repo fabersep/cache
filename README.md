@@ -59,7 +59,7 @@ The base needs at least one shared document beyond the files the app loads. By d
 
 1. Open a new session in your project and run `/faber-cache-base 18:00`.
 2. For every task, use the app's **Fork** action on that base session. Keep forks on the base's model.
-3. When a task gets long, hand it off to a new fork instead of compacting ([below](#long-tasks-hand-off-dont-compact)).
+3. When a long task needs a fresh session, hand it off to a new fork instead of compacting ([below](#long-tasks-hand-off-dont-compact)).
 
 **Terminal**
 
@@ -80,12 +80,12 @@ With a one-hour cache, keep-warm helps the base survive breaks (4 hours by defau
   <img src="docs/assets/handoff-vs-compact.svg" alt="A fork at about 180K tokens. After /compact the session keeps only the app's head and a summary written to cache again; the project files are lost. After /faber-handoff, a new fork of the base and /faber-continue, the session reads the app's head and the project files from cache and writes only about 3K." width="820">
 </p>
 
-A fork grows as its task goes on, and every request reads the whole context again. Claude Code's `/compact` shrinks it, but in a desktop fork it summarizes away the project files the base loaded (the model can no longer quote them) and writes about half a base again: 37K written, only the app's head read (measured). A hand-off keeps the base instead:
+A long task fills its fork, and sooner or later you want a fresh session for it. Claude Code's `/compact` summarizes the whole history, and in a desktop fork that history holds the project files the base loaded: after `/compact` the model can no longer quote your master PRD or architecture (measured). A hand-off keeps them whole:
 
-1. When the status band shows the hand-off warning, run `/faber-handoff`. It writes a short summary of the task.
+1. When you want a fresh session for the same task, run `/faber-handoff`. It writes a short summary of where the task stands (goal, decisions, state, open steps) and leaves the project files out.
 2. Fork the base again (in the terminal: `/clear`) and run `/faber-continue` as the first message.
 
-The new session reads the whole base from cache and adds only the summary. Two real hand-offs (2026-12-17) cost about $0.25 each and paid for themselves after about 12 requests. So hand off each time the warning shows, unless the task is nearly done. In the terminal the project files survive `/compact`, because they sit in the system prompt; a hand-off there still starts from a short summary of the task. [How long to keep one session](docs/guide.md#how-long-to-keep-one-session)
+The new session starts from the base, so it holds the project files whole, and goes on from the summary. When to move on is your call: the status band shows the context size and gives no deadline. A task that depends on many small details (every line of a long document, many files read in full) should stay in its session: no summary, hand-off or `/compact`, knows which detail matters. In the terminal the project files survive `/compact`, because they sit in the system prompt. [How long to keep one session](docs/guide.md#how-long-to-keep-one-session)
 
 ## Load less into every session
 

@@ -77,8 +77,6 @@ With a base, a new task is a cheap new fork, so sessions stay short. On the real
 
 **Modeled from more days** ([benchmark](benchmark.md)): against one session that compacts at 500K, the day with base and forks cost 23 to 34% less on every day with 4 or more forks; against compaction at 200K, 12 to 24%.
 
-**Move on at the session's hand-off point.** When one task keeps going, a short summary and a new fork are cheaper than carrying the context ([session length](research/2026-12-12-session-length.md)). The point is computed for each session from its start, its growth per request and its model's prices: on Opus 5.5 at 10K a request about 165K for a 50K base. On the real day, 8 forks went past 150K; the two longest (268K and 298K) were 36% of the day's cost, and moving on at 150K would have saved about $3.50. Two real hand-offs on 2026-12-17 each paid back after about 12 requests ([benchmark](benchmark.md#hand-off-measured-after-the-fact)). `/faber-handoff` and `/faber-continue` do this in two steps.
-
 ## Headless tasks (terminal)
 
 Measured 2026-12-17 against plain `claude -p` sessions that load the project themselves ([benchmark](benchmark.md#headless-task-check-fr-05)): the system-prompt route (`--route system-prompt`) saved 7 to 11% after 10 tasks that need the project docs and nothing on tasks that do not; the fork route in default-prompt mode saved 64% and 30 to 35%, and is now the default of `faber-cache run` (feature 05 `FR-11`). The earlier figure of 63 to 72% (2026-11-29) gave the plain sessions the whole packet in front of each task and is superseded.
