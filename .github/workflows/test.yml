@@ -23,7 +23,7 @@ jobs:
           # Feature 09 FR-07.1: the desktop app runs on Windows too.
           - { os: windows-latest, node: 22 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
