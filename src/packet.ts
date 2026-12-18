@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Config, DEFAULT_PACKET, expandHome, projectConfig } from './config.js';
+import { writeContentFileSync } from './content-file.js';
 import { HygieneFinding, scanHygiene } from './hygiene.js';
 import { recordPacketRender } from './records.js';
 
@@ -329,18 +330,8 @@ export interface RenderPacketOptions {
 export function renderPacket(home: string, packet: Packet, opts: RenderPacketOptions = {}): string {
   const dir = path.join(home, 'packets');
   const file = path.join(dir, `packet-${packet.hash}.md`);
-  let needsWrite = true;
-  try {
-    if (fs.readFileSync(file, 'utf8') === packet.renderedText) needsWrite = false;
-  } catch {
-    // Not written yet.
-  }
-  if (needsWrite) {
-    fs.mkdirSync(dir, { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, packet.renderedText, 'utf8');
-    renameIntoPlace(tmp, file, packet.renderedText);
-  }
+  fs.mkdirSync(dir, { recursive: true });
+  writeContentFileSync(file, packet.renderedText);
   const project = opts.project ?? packet.project;
   if (project) {
     const fileHashes: Record<string, string> = {};
