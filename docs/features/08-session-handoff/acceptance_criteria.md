@@ -8,7 +8,7 @@ last_updated: 2026-12-18
 
 # Session Hand-off — Acceptance Criteria (BDD)
 
-> **Purpose:** the testable contract for [prd.md](prd.md). Tests run against a fake Claude Code unless a scenario says "manual measurement" (a real run on a named version, cheapest model, recorded under `docs/research/` and in the findings ledger) or "manual check" (a person looks at the session). The desktop band's context size is tested in feature 06 (`AC-57`, `AC-58`, `AC-65`, `AC-66`). The hand-off point scenarios (`AC-22` to `AC-27`, `AC-29` to `AC-47`) were removed with the warning on 2026-12-18 (prd `OQ-04`); their IDs are not reused.
+> **Purpose:** the testable contract for [prd.md](prd.md). Tests run against a fake Claude Code unless a scenario says "manual measurement" (a real run on a named version, cheapest model, recorded under `docs/research/` and in the findings ledger) or "manual check" (a person looks at the session). The desktop band's context size is tested in feature 06 (`AC-57` to `AC-59`, `AC-65`, `AC-66`). The hand-off point scenarios (`AC-22` to `AC-27`, `AC-29` to `AC-47`) were removed with the warning on 2026-12-18 (prd `OQ-04`); their IDs are not reused.
 
 ---
 

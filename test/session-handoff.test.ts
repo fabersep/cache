@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DesktopBaseRegistry, recordKeepWarmSession, saveDesktopPluginSettings, startDesktopBase } from '../src/desktop-base.js';
+import { DesktopBaseRegistry, recordKeepWarmSession, startDesktopBase } from '../src/desktop-base.js';
 import { handoffsRoot, projectHandoffDir } from '../src/handoff.js';
 import { formatContextLine, statuslineDir } from '../src/statusline.js';
 import { Env, setup } from './helpers.js';

@@ -16,7 +16,6 @@ import {
   desktopBaseGuard,
   displayModelName,
   FORK_TITLE_INSTRUCTION,
-  loadDesktopPluginSettings,
   markDesktopBaseStale,
   recordKeepWarmSession,
   recordSessionUsage,

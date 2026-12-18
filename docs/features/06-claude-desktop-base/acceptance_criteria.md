@@ -83,7 +83,7 @@ last_updated: 2026-12-18
 | `AC-65` | `FR-05`, `FR-06` | Edge Case | A base with no packet shows its context size | `Draft` |
 | `AC-66` | `FR-05` | Edge Case | The context size uses the last request, not the session's totals | `Draft` |
 | `AC-67` | `FR-05` | Happy Path | The `Stop` hook keeps the size fields, and older records count as unknown | `Draft` |
-| `AC-68` | `FR-05.7` | Edge Case | The band draws red for an expired or broken cache and yellow for advice | `Draft` (reworded 2026-12-18: no hand-off case; was `Passed`) |
+| `AC-68` | `FR-05.7` | Edge Case | The band draws red for an expired or broken cache and yellow for other signals | `Draft` (reworded 2026-12-18: no hand-off case; was `Passed`) |
 | `AC-69` | `FR-03.1` | Edge Case | Keep-warm turned off stops a running watcher at its next check, with no ping | `Passed` (automated, `test/desktop-keep-warm.test.ts`) |
 | `AC-70` | `FR-03.5` | Edge Case | Keep-warm commands find the base from a shell with no session ID | `Passed` (automated, `test/desktop-keep-warm.test.ts`) |
 | `AC-71` | `FR-05.8` | Happy Path | The band draws one short line and shows the details on request | `Draft` |
@@ -464,7 +464,7 @@ last_updated: 2026-12-18
 - **WHEN:** a turn ends in the new base and in the fork and the plugin's `Stop` hook runs
 - **THEN:** the records keep the transcript path, the first request's cache read, input, write and model, the last request's time and size, and for the base its skill-turn size of 70,000 and that the skill turn was the first; for the older base these fields are shown as unknown until its next turn
 
-#### Scenario AC-68: The band draws red for an expired or broken cache and yellow for advice
+#### Scenario AC-68: The band draws red for an expired or broken cache and yellow for other signals
 - **GIVEN:** the plugin's status band is on
 - **WHEN:** the band draws in each of these sessions
 - **THEN:** a fork past its likely-warm time, a base marked broken, a fork whose base is marked broken, and a base whose keep-warm stopped with an error draw in the alarm color (red); a base marked likely dropped draws in the warning color (yellow); a fresh fork with a large context draws dim
