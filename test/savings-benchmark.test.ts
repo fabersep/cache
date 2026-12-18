@@ -22,6 +22,7 @@ import {
 } from '../src/benchmark.js';
 import { dayMarkdown, dayReport, daySecrets, evaluateTargets, incompleteReasons, parseBenchRequests, SurfaceReport } from '../src/benchmark-day.js';
 import { appendDesktopRecord, appendRecord, RunRecord } from '../src/records.js';
+import { writeLiveFork } from '../src/terminal-live.js';
 
 const w = OPUS_LIST.ratios;
 const MIN = 60_000;
@@ -401,3 +402,48 @@ function desktopFixture(): Fixture {
   );
   return fx;
 }
+
+// ---- One project across worktrees, and forks still running ----
+
+test('a record made in a git worktree counts for the project of its main checkout', () => {
+  const fx = terminalFixture();
+  fs.mkdirSync(path.join(fx.project, '.git', 'worktrees', 'w1'), { recursive: true });
+  const worktree = path.join(fx.project, '.claude', 'worktrees', 'w1');
+  fs.mkdirSync(worktree, { recursive: true });
+  fs.writeFileSync(path.join(worktree, '.git'), `gitdir: ${path.join(fx.project, '.git', 'worktrees', 'w1')}\n`);
+  const t = dayReport({ home: fx.home, date: fx.date, project: worktree, env: fx.env, fresh: { terminal: 'fresh-t' } }).surfaces.find((s) => s.surface === 'terminal');
+  assert.ok(t);
+  assert.equal(t.forks.length, 5);
+  const other = path.join(path.dirname(fx.project), 'other-shop');
+  fs.mkdirSync(path.join(other, '.git'), { recursive: true });
+  assert.equal(dayReport({ home: fx.home, date: fx.date, project: other, env: fx.env }).surfaces.length, 0);
+});
+
+test('a terminal fork still running counts from its live entry, and its session ID stays private', () => {
+  const fx = terminalFixture();
+  const at = new Date(2026, 11, 18, 9, 0).getTime() + 170 * MIN;
+  const first = req(40_000, 1_000, 2, 100, at);
+  fs.writeFileSync(path.join(fx.env.CLAUDE_CONFIG_DIR!, 'projects', 'p', 'fork-session-6.jsonl'), line('fork-session-6', 'm-6-1', at, first) + '\n');
+  writeLiveFork(fx.home, {
+    forkId: 'live-6',
+    pid: 1,
+    pidStart: null,
+    launchAt: new Date(at).toISOString(),
+    project: fx.project,
+    profile: 'interactive',
+    engine: 'claude',
+    model: 'opus',
+    key: 'key-1',
+    baseSession: 'base-session-1',
+    baseBuiltAt: new Date(at - 170 * MIN).toISOString(),
+    sessionId: 'fork-session-6',
+    first: usage(first),
+    lastRequestAt: null,
+    engineVersion: '2.1.400',
+  });
+  const r = dayReport({ home: fx.home, date: fx.date, project: fx.project, env: fx.env, fresh: { terminal: 'fresh-t' } });
+  const t = r.surfaces.find((s) => s.surface === 'terminal')!;
+  assert.equal(t.forks.length, 6);
+  assert.ok(daySecrets({ home: fx.home, project: fx.project, date: fx.date }).includes('fork-session-6'));
+  assert.ok(!JSON.stringify(r).includes('fork-session-6'));
+});

@@ -24,6 +24,8 @@ import { DesktopRecord, readDesktopRecords, readRecords, RunRecord, Usage } from
 import { sessionFolder } from './engines/claude.js';
 import { TERMINAL_ROUTE } from './terminal-base.js';
 import { getPackageVersion } from './version.js';
+import { gitMainCheckoutRoot } from './config.js';
+import { listLiveForks, recoveredOpenRecord } from './terminal-live.js';
 
 /**
  * The day report of the savings benchmark (feature 12 FR-01, FR-02, FR-03, FR-07): reads what
@@ -326,9 +328,42 @@ function surfaceFigures(
 
 const at = (iso: string): number => Date.parse(iso);
 
+/**
+ * One project across its git worktrees: a record made in any worktree of the repository counts for
+ * the project, the same way hand-offs name a project by its main checkout.
+ */
+function projectMatcher(project: string): (p: string | null | undefined) => boolean {
+  const root = gitMainCheckoutRoot(project);
+  const seen = new Map<string, boolean>();
+  return (p) => {
+    if (!p) return false;
+    if (p === project) return true;
+    let hit = seen.get(p);
+    if (hit === undefined) {
+      hit = gitMainCheckoutRoot(p) === root;
+      seen.set(p, hit);
+    }
+    return hit;
+  };
+}
+
+/**
+ * The day's terminal records, plus an `open` record for each fork still running (its record is
+ * written only on exit, FR-01.8), built from its live entry.
+ */
+function terminalRecords(o: Pick<DayOptions, 'home'>): RunRecord[] {
+  const recs = readRecords(o.home);
+  const recorded = new Set(recs.filter((r) => r.kind === 'open' && r.session).map((r) => r.session));
+  const live = listLiveForks(o.home)
+    .filter((e) => !e.sessionId || !recorded.has(e.sessionId))
+    .map((e) => recoveredOpenRecord(o.home, e));
+  return [...recs, ...live];
+}
+
 function terminalSurface(o: DayOptions, reader: SessionReader, w: PriceRatios, win: { from: number; to: number }): SurfaceReport | null {
-  const recs = readRecords(o.home).filter(
-    (r) => r.route === TERMINAL_ROUTE && r.project === o.project && at(r.at) >= win.from && at(r.at) < win.to,
+  const inProject = projectMatcher(o.project);
+  const recs = terminalRecords(o).filter(
+    (r) => r.route === TERMINAL_ROUTE && inProject(r.project) && at(r.at) >= win.from && at(r.at) < win.to,
   );
   const builds = recs.filter((r) => r.kind === 'build' && r.outcome === 'ok' && r.session);
   if (!builds.length && !recs.some((r) => r.kind === 'open')) return null;
@@ -385,7 +420,8 @@ function terminalSurface(o: DayOptions, reader: SessionReader, w: PriceRatios, w
 }
 
 function desktopSurface(o: DayOptions, reader: SessionReader, w: PriceRatios, win: { from: number; to: number }): SurfaceReport | null {
-  const all = readDesktopRecords(o.home).filter((r) => r.project === o.project);
+  const inProject = projectMatcher(o.project);
+  const all = readDesktopRecords(o.home).filter((r) => inProject(r.project));
   const inDay = (r: DesktopRecord) => at(r.at) >= win.from && at(r.at) < win.to;
   const forkRecs = all.filter((r) => r.event === 'fork-first-prompt' && inDay(r));
   const baseIds = new Set([...all.filter((r) => r.event === 'base-recorded' && inDay(r)).map((r) => r.baseId), ...forkRecs.map((r) => r.fromBase ?? r.baseId)]);
@@ -544,8 +580,9 @@ export function dayReport(o: DayOptions): DayReport {
   const surfaces = [terminalSurface(o, reader, w, win), desktopSurface(o, reader, w, win)].filter((s): s is SurfaceReport => s !== null);
   const versions = new Set<string>();
   for (const s of surfaces) if (s.head.engineVersion) versions.add(s.head.engineVersion);
+  const inProject = projectMatcher(o.project);
   for (const r of readRecords(o.home)) {
-    if (r.route === TERMINAL_ROUTE && r.project === o.project && at(r.at) >= win.from && at(r.at) < win.to) versions.add(r.engineVersion);
+    if (r.route === TERMINAL_ROUTE && inProject(r.project) && at(r.at) >= win.from && at(r.at) < win.to) versions.add(r.engineVersion);
   }
   const incomplete = incompleteReasons(surfaces);
   const targets = evaluateTargets(surfaces);
@@ -635,15 +672,8 @@ const ENTRYPOINT: Record<Surface, string> = { terminal: 'cli', desktop: 'claude-
 export function findFreshSession(o: Pick<DayOptions, 'home' | 'project' | 'date'>, surface: Surface): string | null {
   const win = dayWindow(o.date);
   const known = new Set(daySecrets(o));
-  const dir = sessionFolder(o.project);
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl'));
-  } catch {
-    return null;
-  }
   let best: { id: string; at: number } | null = null;
-  for (const n of names) {
+  for (const { dir, n } of projectSessionFiles(o.project)) {
     const id = n.slice(0, -'.jsonl'.length);
     if (known.has(id)) continue;
     let text: string;
@@ -660,11 +690,33 @@ export function findFreshSession(o: Pick<DayOptions, 'home' | 'project' | 'date'
   return best?.id ?? null;
 }
 
+/** Session files of the project's Claude Code folders: the main checkout's and each of its git worktrees'. */
+function projectSessionFiles(project: string): Array<{ dir: string; n: string }> {
+  const main = sessionFolder(gitMainCheckoutRoot(project));
+  const parent = path.dirname(main);
+  const own = path.basename(main);
+  const folders = new Set([sessionFolder(project), main]);
+  try {
+    for (const d of fs.readdirSync(parent)) if (d.startsWith(`${own}--claude-worktrees-`)) folders.add(path.join(parent, d));
+  } catch {
+    // No Claude Code projects folder.
+  }
+  const out: Array<{ dir: string; n: string }> = [];
+  for (const dir of folders) {
+    try {
+      for (const n of fs.readdirSync(dir)) if (n.endsWith('.jsonl')) out.push({ dir, n });
+    } catch {
+      // Folder missing.
+    }
+  }
+  return out;
+}
+
 /** Every private string the report must not contain (AC-24): the project path and name, session IDs. */
 export function daySecrets(o: Pick<DayOptions, 'home' | 'project' | 'date'>): string[] {
   const win = dayWindow(o.date);
   const ids = new Set<string>([o.project, path.basename(o.project), o.home]);
-  for (const r of readRecords(o.home)) if (at(r.at) >= win.from && at(r.at) < win.to) for (const s of [r.session, r.fromSession, r.key]) if (s) ids.add(s);
+  for (const r of terminalRecords(o)) if (at(r.at) >= win.from && at(r.at) < win.to) for (const s of [r.session, r.fromSession, r.key]) if (s) ids.add(s);
   for (const r of readDesktopRecords(o.home)) if (at(r.at) >= win.from && at(r.at) < win.to) for (const s of [r.session, r.baseId]) if (s) ids.add(s);
   return [...ids];
 }
