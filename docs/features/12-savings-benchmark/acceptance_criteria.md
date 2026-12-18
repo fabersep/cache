@@ -51,6 +51,9 @@ last_updated: 2026-12-18
 | `AC-33` | `FR-03` | Happy Path | A compaction in the counterfactual is priced | `Passing` |
 | `AC-34` | `FR-04` | Happy Path | Gap answers are written into the specs they close | `Passing` |
 | `AC-35` | `FR-05` | Edge Case | Scripted session above 100K on Haiku is flagged | `Passing` |
+| `AC-36` | `FR-02` | Edge Case | `SC-04` is judged per base; a base with fewer than 3 forks is listed, not judged | `Passing` |
+| `AC-37` | `FR-02` | Edge Case | A fork whose first step is a compaction is marked and excluded | `Passing` |
+| `AC-38` | `FR-02` | Edge Case | Worktrees count as one project; an open terminal fork counts | `Passing` |
 
 ---
 
@@ -254,3 +257,18 @@ last_updated: 2026-12-18
 - **GIVEN:** a scripted run on Haiku 5.5 where one session's request passes 100K
 - **WHEN:** the report is written
 - **THEN:** that session is flagged as having entered Haiku's higher price tier above 100K, and the report keeps pricing its tokens at Opus list prices
+
+#### Scenario AC-36: Pay-back per base
+- **GIVEN:** a day with one terminal base that had 1 fork before an engine update and a second base with 4 forks that paid for itself at its second fork
+- **WHEN:** the report is written
+- **THEN:** `SC-04` is met from the second base, and the first base is listed as not judged with its number of forks
+
+#### Scenario AC-37: Compacted first
+- **GIVEN:** a fork whose session file shows a compaction before its first request
+- **WHEN:** the benchmark reads that fork
+- **THEN:** the fork is marked `compacted first` and left out of the medians and of `SC-01`
+
+#### Scenario AC-38: One project, open forks
+- **GIVEN:** a desktop base started in a git worktree of the project, and a terminal fork of the main checkout that is still open
+- **WHEN:** the report runs for the main checkout or for the worktree
+- **THEN:** both count for the project, the open fork from its live entry, and no session ID of it appears in the output

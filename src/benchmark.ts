@@ -42,6 +42,8 @@ export interface BenchRequest {
   output: number;
   model?: string | null;
   version?: string | null;
+  /** True when the session was compacted just before this request (a `/compact` as the fork's first step). */
+  afterCompact?: boolean;
 }
 
 /** The request's prompt size: what it sent, read, written and fresh together. */
@@ -86,7 +88,7 @@ export function wholePrefixWrittenCost(first: Pick<BenchRequest, 'input' | 'writ
   return first.input * w.input + (first.write + first.read) * w.write1h;
 }
 
-export type ForkExclusion = 'no first request' | 'model switch' | 'engine update';
+export type ForkExclusion = 'no first request' | 'model switch' | 'engine update' | 'compacted first';
 
 export interface ForkStart {
   label: string;
@@ -160,6 +162,7 @@ export function forkStart(i: ForkStartInput, w: PriceRatios): ForkStart {
   const baseReadShare = raw === null ? null : Math.min(1, raw);
   let excluded: ForkExclusion | null = null;
   if (i.baseModel && f.model && f.model !== i.baseModel) excluded = 'model switch';
+  else if (f.afterCompact) excluded = 'compacted first';
   else if (i.baseVersion && f.version && f.version !== i.baseVersion && (baseReadShare ?? 0) < BASE_READ_BAR) excluded = 'engine update';
   return {
     ...blank,

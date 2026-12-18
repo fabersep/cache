@@ -15,6 +15,7 @@ import {
   StartSummary,
   StreamStep,
   summarizeStarts,
+  paybackFork,
   toUsd,
   freshStartCost,
 } from './benchmark.js';
@@ -24,6 +25,8 @@ import { DesktopRecord, readDesktopRecords, readRecords, RunRecord, Usage } from
 import { sessionFolder } from './engines/claude.js';
 import { TERMINAL_ROUTE } from './terminal-base.js';
 import { getPackageVersion } from './version.js';
+import { gitMainCheckoutRoot } from './config.js';
+import { listLiveForks, recoveredOpenRecord } from './terminal-live.js';
 
 /**
  * The day report of the savings benchmark (feature 12 FR-01, FR-02, FR-03, FR-07): reads what
@@ -39,6 +42,7 @@ export function parseBenchRequests(text: string, sessionId: string): BenchReques
   const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   const byId = new Map<string, BenchRequest>();
   let anon = 0;
+  let compacted = false;
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     let e: Record<string, unknown>;
@@ -47,7 +51,12 @@ export function parseBenchRequests(text: string, sessionId: string): BenchReques
     } catch {
       continue;
     }
-    if (e.sessionId !== sessionId || e.type !== 'assistant') continue;
+    if (e.sessionId !== sessionId) continue;
+    if (e.type === 'system' && e.subtype === 'compact_boundary') {
+      compacted = true;
+      continue;
+    }
+    if (e.type !== 'assistant') continue;
     const msg = e.message as Record<string, unknown> | undefined;
     const u = msg?.usage as Record<string, unknown> | undefined;
     if (!u || typeof u !== 'object') continue;
@@ -66,7 +75,9 @@ export function parseBenchRequests(text: string, sessionId: string): BenchReques
       output: num(u.output_tokens),
       model: typeof msg?.model === 'string' ? msg.model : null,
       version: typeof e.version === 'string' ? e.version : null,
+      ...(prev?.afterCompact || (!prev && compacted) ? { afterCompact: true } : {}),
     });
+    compacted = false;
   }
   return [...byId.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 }
@@ -148,6 +159,9 @@ export interface BaseFigure {
   projectContext: number;
   pings: number;
   costs: BaseCosts;
+  /** Forks started from this base on the day, and the one whose savings first covered its own costs. */
+  forks?: number;
+  paybackFork?: number | null;
 }
 
 export interface DayFigures {
@@ -268,7 +282,7 @@ function surfaceFigures(
     const reqs = reader.ownRequests(f.session, f.parent) ?? [];
     const fileFirst = reqs[0] ?? null;
     const first = f.recordFirst
-      ? { ...f.recordFirst, model: fileFirst?.model ?? null, version: fileFirst?.version ?? null }
+      ? { ...f.recordFirst, model: fileFirst?.model ?? null, version: fileFirst?.version ?? null, ...(fileFirst?.afterCompact ? { afterCompact: true } : {}) }
       : fileFirst;
     const source = f.recordFirst ? 'record' : fileFirst ? 'session file' : null;
     const start = forkStart(
@@ -297,6 +311,12 @@ function surfaceFigures(
     const h = handoffEstimate(f.label, own, f.basePrefix, w);
     if (h) longForks.push(h);
   });
+  // SC-04 per base: each base against the savings of its own forks.
+  for (const b of bases) {
+    const own = forks.filter((f) => f.base === b.label);
+    b.forks = own.length;
+    b.paybackFork = paybackFork(own.map((f) => f.saving), sumCosts(b.costs));
+  }
   const baseCost = bases.reduce((n, b) => n + sumCosts(b.costs), 0);
   const baseOther = bases.reduce((n, b) => n + b.costs.other, 0);
   const pc = bases.length ? Math.round(bases.reduce((n, b) => n + b.projectContext, 0) / bases.length) : 0;
@@ -326,9 +346,42 @@ function surfaceFigures(
 
 const at = (iso: string): number => Date.parse(iso);
 
+/**
+ * One project across its git worktrees: a record made in any worktree of the repository counts for
+ * the project, the same way hand-offs name a project by its main checkout.
+ */
+function projectMatcher(project: string): (p: string | null | undefined) => boolean {
+  const root = gitMainCheckoutRoot(project);
+  const seen = new Map<string, boolean>();
+  return (p) => {
+    if (!p) return false;
+    if (p === project) return true;
+    let hit = seen.get(p);
+    if (hit === undefined) {
+      hit = gitMainCheckoutRoot(p) === root;
+      seen.set(p, hit);
+    }
+    return hit;
+  };
+}
+
+/**
+ * The day's terminal records, plus an `open` record for each fork still running (its record is
+ * written only on exit, FR-01.8), built from its live entry.
+ */
+function terminalRecords(o: Pick<DayOptions, 'home'>): RunRecord[] {
+  const recs = readRecords(o.home);
+  const recorded = new Set(recs.filter((r) => r.kind === 'open' && r.session).map((r) => r.session));
+  const live = listLiveForks(o.home)
+    .filter((e) => !e.sessionId || !recorded.has(e.sessionId))
+    .map((e) => recoveredOpenRecord(o.home, e));
+  return [...recs, ...live];
+}
+
 function terminalSurface(o: DayOptions, reader: SessionReader, w: PriceRatios, win: { from: number; to: number }): SurfaceReport | null {
-  const recs = readRecords(o.home).filter(
-    (r) => r.route === TERMINAL_ROUTE && r.project === o.project && at(r.at) >= win.from && at(r.at) < win.to,
+  const inProject = projectMatcher(o.project);
+  const recs = terminalRecords(o).filter(
+    (r) => r.route === TERMINAL_ROUTE && inProject(r.project) && at(r.at) >= win.from && at(r.at) < win.to,
   );
   const builds = recs.filter((r) => r.kind === 'build' && r.outcome === 'ok' && r.session);
   if (!builds.length && !recs.some((r) => r.kind === 'open')) return null;
@@ -385,7 +438,8 @@ function terminalSurface(o: DayOptions, reader: SessionReader, w: PriceRatios, w
 }
 
 function desktopSurface(o: DayOptions, reader: SessionReader, w: PriceRatios, win: { from: number; to: number }): SurfaceReport | null {
-  const all = readDesktopRecords(o.home).filter((r) => r.project === o.project);
+  const inProject = projectMatcher(o.project);
+  const all = readDesktopRecords(o.home).filter((r) => inProject(r.project));
   const inDay = (r: DesktopRecord) => at(r.at) >= win.from && at(r.at) < win.to;
   const forkRecs = all.filter((r) => r.event === 'fork-first-prompt' && inDay(r));
   const baseIds = new Set([...all.filter((r) => r.event === 'base-recorded' && inDay(r)).map((r) => r.baseId), ...forkRecs.map((r) => r.fromBase ?? r.baseId)]);
@@ -463,6 +517,9 @@ function desktopSurface(o: DayOptions, reader: SessionReader, w: PriceRatios, wi
   return surfaceFigures('desktop', head, [...bases.values()].map((b) => b.fig), forks, reader, w, model);
 }
 
+/** SC-04: a base is judged once it had this many forks. */
+export const SC04_MIN_FORKS = 3;
+
 const pct = (x: number | null): string => (x === null ? 'n/a' : `${Math.round(x * 100)}%`);
 
 /** FR-07.2, AC-25: each success criterion with its target, the measured value and met / not met. */
@@ -497,14 +554,26 @@ export function evaluateTargets(surfaces: SurfaceReport[]): Target[] {
     measured: pct(median(t)),
     met: median(t) === null ? null : median(t)! >= 0.75,
   });
-  const paybacks = surfaces.map((s) => s.summary.paybackFork);
+  // SC-04 is judged per base (owner, 2026-12-18): each base with at least SC04_MIN_FORKS forks must pay
+  // for itself by its third fork. A base with fewer forks (one cut short by an engine update, say) is
+  // listed and not judged.
+  const allBases = surfaces.flatMap((s) => s.bases);
+  const judged = allBases.filter((b) => (b.forks ?? 0) >= SC04_MIN_FORKS);
+  const notJudged = allBases.filter((b) => (b.forks ?? 0) < SC04_MIN_FORKS);
+  const paid = (b: BaseFigure) => (b.paybackFork === null || b.paybackFork === undefined ? 'not paid back' : `fork ${b.paybackFork}`);
+  const measured = [
+    judged.map((b) => `${b.label}: ${paid(b)}`).join('; ') || 'no base with 3 forks',
+    notJudged.length ? `not judged (fewer than ${SC04_MIN_FORKS} forks): ${notJudged.map((b) => `${b.label}, ${b.forks ?? 0} fork(s)`).join('; ')}` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
   out.push({
     id: 'SC-04',
     priority: 'P0',
-    claim: 'The base pays for itself',
-    target: 'by the third fork of the day',
-    measured: surfaces.map((s) => `${s.surface}: ${s.summary.paybackFork === null ? 'not paid back' : `fork ${s.summary.paybackFork}`}`).join('; ') || 'n/a',
-    met: surfaces.length ? paybacks.every((p) => p !== null && p <= 3) : null,
+    claim: 'Each base pays for itself',
+    target: 'by its third fork',
+    measured,
+    met: judged.length ? judged.every((b) => b.paybackFork !== null && b.paybackFork !== undefined && b.paybackFork <= 3) : null,
   });
   const withBase = surfaces.reduce((n, s) => n + s.day.withBase, 0);
   const c500 = surfaces.reduce((n, s) => n + s.day.compact500, 0);
@@ -544,8 +613,9 @@ export function dayReport(o: DayOptions): DayReport {
   const surfaces = [terminalSurface(o, reader, w, win), desktopSurface(o, reader, w, win)].filter((s): s is SurfaceReport => s !== null);
   const versions = new Set<string>();
   for (const s of surfaces) if (s.head.engineVersion) versions.add(s.head.engineVersion);
+  const inProject = projectMatcher(o.project);
   for (const r of readRecords(o.home)) {
-    if (r.route === TERMINAL_ROUTE && r.project === o.project && at(r.at) >= win.from && at(r.at) < win.to) versions.add(r.engineVersion);
+    if (r.route === TERMINAL_ROUTE && inProject(r.project) && at(r.at) >= win.from && at(r.at) < win.to) versions.add(r.engineVersion);
   }
   const incomplete = incompleteReasons(surfaces);
   const targets = evaluateTargets(surfaces);
@@ -587,9 +657,9 @@ export function dayMarkdown(r: DayReport): string {
       `Head: ${k(s.head.tokens)} (${s.head.source}${s.head.previous !== null && s.head.previous !== s.head.tokens ? `; previous reference ${k(s.head.previous)}` : ''}).`,
       '',
     );
-    out.push('| Base | Prefix | Project context | Build | Warm-up | Pings | Stop |', '| :--- | ---: | ---: | ---: | ---: | ---: | ---: |');
+    out.push('| Base | Prefix | Project context | Build | Warm-up | Pings | Stop | Forks | Paid back |', '| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |');
     for (const b of s.bases) {
-      out.push(`| ${b.label} | ${k(b.prefix)} | ${k(b.projectContext)} | ${usd(b.costs.build)} | ${usd(b.costs.warmup)} | ${usd(b.costs.ping)} (${b.pings}) | ${usd(b.costs.stop)} |`);
+      out.push(`| ${b.label} | ${k(b.prefix)} | ${k(b.projectContext)} | ${usd(b.costs.build)} | ${usd(b.costs.warmup)} | ${usd(b.costs.ping)} (${b.pings}) | ${usd(b.costs.stop)} | ${b.forks ?? 0} | ${b.paybackFork ? `fork ${b.paybackFork}` : 'no'} |`);
     }
     out.push('');
     out.push(
@@ -605,7 +675,7 @@ export function dayMarkdown(r: DayReport): string {
     out.push('');
     out.push(
       `Median saving ${pct(s.summary.medianSaving)} (whole prefix written: ${pct(s.summary.medianSavingWhole)}), lowest ${pct(s.summary.lowestSaving)}, over ${s.summary.counted} of ${s.summary.forks} forks. ` +
-        `Base costs ${usd(s.baseCost)}; ${s.summary.paybackFork === null ? 'not paid back on this day' : `paid back at fork ${s.summary.paybackFork}`}.`,
+        `All bases together cost ${usd(s.baseCost)}; ${s.summary.paybackFork === null ? "together not paid back on this day" : `together paid back at fork ${s.summary.paybackFork}`}.`,
       '',
     );
     out.push(`### Day: ${s.surface}`, '', r.counterfactualLabel, '');
@@ -635,15 +705,8 @@ const ENTRYPOINT: Record<Surface, string> = { terminal: 'cli', desktop: 'claude-
 export function findFreshSession(o: Pick<DayOptions, 'home' | 'project' | 'date'>, surface: Surface): string | null {
   const win = dayWindow(o.date);
   const known = new Set(daySecrets(o));
-  const dir = sessionFolder(o.project);
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl'));
-  } catch {
-    return null;
-  }
   let best: { id: string; at: number } | null = null;
-  for (const n of names) {
+  for (const { dir, n } of projectSessionFiles(o.project)) {
     const id = n.slice(0, -'.jsonl'.length);
     if (known.has(id)) continue;
     let text: string;
@@ -660,11 +723,33 @@ export function findFreshSession(o: Pick<DayOptions, 'home' | 'project' | 'date'
   return best?.id ?? null;
 }
 
+/** Session files of the project's Claude Code folders: the main checkout's and each of its git worktrees'. */
+function projectSessionFiles(project: string): Array<{ dir: string; n: string }> {
+  const main = sessionFolder(gitMainCheckoutRoot(project));
+  const parent = path.dirname(main);
+  const own = path.basename(main);
+  const folders = new Set([sessionFolder(project), main]);
+  try {
+    for (const d of fs.readdirSync(parent)) if (d.startsWith(`${own}--claude-worktrees-`)) folders.add(path.join(parent, d));
+  } catch {
+    // No Claude Code projects folder.
+  }
+  const out: Array<{ dir: string; n: string }> = [];
+  for (const dir of folders) {
+    try {
+      for (const n of fs.readdirSync(dir)) if (n.endsWith('.jsonl')) out.push({ dir, n });
+    } catch {
+      // Folder missing.
+    }
+  }
+  return out;
+}
+
 /** Every private string the report must not contain (AC-24): the project path and name, session IDs. */
 export function daySecrets(o: Pick<DayOptions, 'home' | 'project' | 'date'>): string[] {
   const win = dayWindow(o.date);
   const ids = new Set<string>([o.project, path.basename(o.project), o.home]);
-  for (const r of readRecords(o.home)) if (at(r.at) >= win.from && at(r.at) < win.to) for (const s of [r.session, r.fromSession, r.key]) if (s) ids.add(s);
+  for (const r of terminalRecords(o)) if (at(r.at) >= win.from && at(r.at) < win.to) for (const s of [r.session, r.fromSession, r.key]) if (s) ids.add(s);
   for (const r of readDesktopRecords(o.home)) if (at(r.at) >= win.from && at(r.at) < win.to) for (const s of [r.session, r.baseId]) if (s) ids.add(s);
   return [...ids];
 }
