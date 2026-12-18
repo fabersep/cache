@@ -2,6 +2,22 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.11.0](https://github.com/fabersep/cache/compare/v0.10.0...v0.11.0) (2026-12-18)
+
+
+### Features
+
+* **desktop:** stop a second base prompt before any request ([#78](https://github.com/fabersep/cache/issues/78)) ([b62fc59](https://github.com/fabersep/cache/commit/b62fc5917db463b0c1aa003949f6c04bde6b7759))
+* **handoff:** compute the hand-off point for each session from the cost model ([#72](https://github.com/fabersep/cache/issues/72)) ([d001242](https://github.com/fabersep/cache/commit/d001242f4a14228437042d8eef0f6b25b43d3886))
+
+
+### Bug Fixes
+
+* **bench:** day report counts worktrees and open forks, judges SC-04 per base, excludes compacted-first forks ([#79](https://github.com/fabersep/cache/issues/79)) ([c2ec102](https://github.com/fabersep/cache/commit/c2ec102d55d3885e692a5dd77b5b129f5ff0e7bc))
+* **desktop:** do not mark a base broken after a fork's /compact ([#76](https://github.com/fabersep/cache/issues/76)) ([912849a](https://github.com/fabersep/cache/commit/912849afc9c146d72d456241e60002f31b8db894))
+* **packet:** retry the packet rename on Windows EPERM, EBUSY and EACCES ([#68](https://github.com/fabersep/cache/issues/68)) ([cceb139](https://github.com/fabersep/cache/commit/cceb1394ba100c27be8937efa26f4ae59717fa87))
+* **packet:** tolerate a concurrent writer of the same packet file on Windows ([#77](https://github.com/fabersep/cache/issues/77)) ([272907e](https://github.com/fabersep/cache/commit/272907e387e82a481018ea2ff9145ce26e90908d))
+
 ## [0.10.0](https://github.com/fabersep/cache/compare/v0.9.2...v0.10.0) (2026-12-17)
 
 
