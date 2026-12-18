@@ -44,6 +44,8 @@ Usage (--project defaults to the current folder):
   faber-cache warm [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default] [--model m]
   faber-cache run [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
                   [--uses n] [--json] ("<task>" | --task-file f | --tasks f)
+      run and warm fork one shared base (default-prompt mode) unless --route system-prompt is given;
+      without excludeDynamicSystemPromptSections they use the system-prompt route and say so
   faber-cache open [--project <dir>] [--model m] [--effort <level>] [--keep-warm <90m|4h|HH:MM|off>] [--no-keep-awake] [--confirm] [--print] [-- <claude-args...>]
   faber-cache keep-warm [--project <dir>] [--model m] [--keep-warm <90m|4h|HH:MM|off>] [--no-keep-awake]
   faber-cache keep-warm stop [--project <dir>] [--model m] [--all]
@@ -160,6 +162,11 @@ async function main(argv: string[]): Promise<number> {
   const parseInput = dashIdx >= 0 ? rest.slice(0, dashIdx) : rest;
   const extraOpenArgs = dashIdx >= 0 ? rest.slice(dashIdx + 1) : [];
   const { values, positionals } = parseArgs({ args: parseInput, options: OPTIONS, allowPositionals: true });
+  // `<command> --help` prints the usage and starts nothing (an `open` that built a base on --help, 2026-12-17).
+  if (values.help) {
+    console.log(HELP);
+    return 0;
+  }
   const ctx = defaultContext();
   const req: TaskRequest = {
     project: values.project ?? process.cwd(),

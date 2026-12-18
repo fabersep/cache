@@ -24,7 +24,7 @@ last_updated: 2026-12-17
 | **Desktop status line** above the prompt | `v0.5` | `P1` | Developer in the desktop app | Moved to feature 06 (2026-12-10) |
 | **Fork mode** (Claude Code's own fork subagents) shown in `faber-cache context` | `v0.5` | `P1` | Developer | `Draft`; research gate `R-04` |
 | **Fork route** of feature 01 (base session plus forks) | `v0.1` | `P1` | Orchestrating tool | `Built`; kept as an option (`FR-10`) |
-| **Fork route as the default of `run`** (CLI, MCP, library), default-prompt mode | `v0.11` | `P0` | Orchestrating tool | `Draft` (`FR-11`) |
+| **Fork route as the default of `run`** (CLI, MCP, library), default-prompt mode | `v0.11` | `P0` | Orchestrating tool | `Built` (`FR-11`); headless check `AC-75` pending |
 
 ---
 

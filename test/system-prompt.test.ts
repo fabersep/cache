@@ -218,7 +218,7 @@ test('05 AC-09: the developer settings files are unchanged after a run', () => {
   fs.writeFileSync(localSettings, JSON.stringify({ permissions: { allow: ['Read'] } }, null, 2));
 
   const before = [userSettings, projectSettings, localSettings].map((f) => fs.readFileSync(f, 'utf8'));
-  const r = e.cli(['run', '--project', e.project, 'summarize the repo']);
+  const r = e.cli(['run', '--project', e.project, '--route', 'system-prompt', 'summarize the repo']);
   assert.equal(r.code, 0, r.stderr);
   const after = [userSettings, projectSettings, localSettings].map((f) => fs.readFileSync(f, 'utf8'));
   assert.deepEqual(after, before);
@@ -245,10 +245,10 @@ test('05 AC-10: print mode shows the build and fork commands and starts nothing'
 
 test('05 AC-13: the first run after a model change is marked new key with the model', async () => {
   const e = setup();
-  await runTask(e.ctx(), { project: e.project, model: 'sonnet' }, 'task 1');
-  await runTask(e.ctx(), { project: e.project, model: 'haiku' }, 'task 2');
+  await runTask(e.ctx(), { project: e.project, model: 'sonnet', route: 'system-prompt' }, 'task 1');
+  await runTask(e.ctx(), { project: e.project, model: 'haiku', route: 'system-prompt' }, 'task 2');
 
-  const st = status(e.ctx(), { project: e.project, model: 'haiku' });
+  const st = status(e.ctx(), { project: e.project, model: 'haiku', route: 'system-prompt' });
   const haikuKey = st.systemPromptKeys.find((k) => k.model === 'haiku');
   assert.ok(haikuKey);
   assert.equal(haikuKey.runs[0].newKey, true);
@@ -261,10 +261,10 @@ test('05 AC-13: the first run after a model change is marked new key with the mo
 
 test('05 AC-14: a run shows its raw numbers and no hit or miss label', () => {
   const e = setup();
-  const r1 = e.cli(['run', '--project', e.project, 'first task']);
+  const r1 = e.cli(['run', '--project', e.project, '--route', 'system-prompt', 'first task']);
   assert.equal(r1.code, 0, r1.stderr);
 
-  const r2 = e.cli(['run', '--project', e.project, 'second task'], {
+  const r2 = e.cli(['run', '--project', e.project, '--route', 'system-prompt', 'second task'], {
     FAKE_FIRST_READ: '11284',
     FAKE_FIRST_WRITE: '37800',
   });
@@ -287,10 +287,10 @@ test('05 AC-14: a run shows its raw numbers and no hit or miss label', () => {
 test('05 AC-51: no run on this route is labeled hit or miss', async () => {
   const e = setup();
   // System-prompt runs with arbitrary numbers
-  await runTask(e.ctx(), { project: e.project }, 'sp task 1');
+  await runTask(e.ctx(), { project: e.project, route: 'system-prompt' }, 'sp task 1');
   process.env.FAKE_FIRST_READ = '10';
   process.env.FAKE_FIRST_WRITE = '40000';
-  await runTask(e.ctx(), { project: e.project }, 'sp task 2');
+  await runTask(e.ctx(), { project: e.project, route: 'system-prompt' }, 'sp task 2');
   delete process.env.FAKE_FIRST_READ;
   delete process.env.FAKE_FIRST_WRITE;
 
@@ -325,7 +325,7 @@ test('05 AC-56: a CLI run keeps the read-only profile on the new route', () => {
   );
   fs.writeFileSync(path.join(e.project, 'target.txt'), 'original\n');
 
-  const r = e.cli(['run', '--project', e.project, 'EDIT target.txt']);
+  const r = e.cli(['run', '--project', e.project, '--route', 'system-prompt', 'EDIT target.txt']);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(fs.readFileSync(path.join(e.project, 'target.txt'), 'utf8'), 'original\n');
   const call = e.calls().find((c) => c.args[0] === '-p');
@@ -345,8 +345,8 @@ test('05 AC-58: a printed command is not recorded as a run', () => {
 
 test('05 AC-46: status makes no claim about effort before it is measured', async () => {
   const e = setup();
-  await runTask(e.ctx(), { project: e.project }, 'first run');
-  await runTask(e.ctx(), { project: e.project }, 'second run');
+  await runTask(e.ctx(), { project: e.project, route: 'system-prompt' }, 'first run');
+  await runTask(e.ctx(), { project: e.project, route: 'system-prompt' }, 'second run');
 
   const r = e.cli(['status', '--project', e.project]);
   assert.equal(r.code, 0, r.stderr);
@@ -355,7 +355,7 @@ test('05 AC-46: status makes no claim about effort before it is measured', async
 
 test('05 AC-59: status says likely-warm is not scoped to the login', async () => {
   const e = setup();
-  await runTask(e.ctx(), { project: e.project }, 'task');
+  await runTask(e.ctx(), { project: e.project, route: 'system-prompt' }, 'task');
 
   const r = e.cli(['status', '--project', e.project]);
   assert.equal(r.code, 0, r.stderr);
@@ -385,8 +385,8 @@ test('05 AC-47: the fork option runs today fork route', () => {
   assert.equal(runRec?.base, 'with-base');
   assert.ok(new Registry(e.home).get(runRec!.key));
 
-  // --mode without --route fork is refused
-  const bad = e.cli(['run', '--project', e.project, '--mode', 'fixed', 'task']);
+  // FR-11.1: a fork mode with the system-prompt route is still refused
+  const bad = e.cli(['run', '--project', e.project, '--route', 'system-prompt', '--mode', 'fixed', 'task']);
   assert.notEqual(bad.code, 0);
   assert.match(bad.stderr, /--route fork/);
 });
@@ -397,7 +397,7 @@ test('05 AC-48: MCP runs keep the read-only profile on the new route', async () 
   fs.writeFileSync(path.join(e.project, 'target.txt'), 'original\n');
 
   const server = new McpServer(e.ctx());
-  const res = await server.callTool('cache_run', { project: e.project, tasks: ['EDIT target.txt'] });
+  const res = await server.callTool('cache_run', { project: e.project, route: 'system-prompt', tasks: ['EDIT target.txt'] });
   assert.notEqual(res.isError, true);
   const body = JSON.parse(res.content[0].text);
   assert.equal(body.results[0].record.route, 'system-prompt');
