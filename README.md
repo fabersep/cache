@@ -22,17 +22,16 @@ FaberSEP Cache loads those documents before the tasks diverge. Each fork starts 
   <img src="docs/assets/savings-one-developer.svg" alt="One developer's day of session starts with a base, against fresh sessions: 2 sessions -16%, 3 sessions 15%, 5 sessions 54%, 10 sessions 77%, 20 sessions 83%, 30 sessions 85%; limit 89%." width="820">
 </p>
 
-On 17 December 2026, we opened six terminal forks and five desktop forks on one project. The first terminal fork sent no request, leaving five measured starts per interface. All ten read nearly the entire base from cache. The bases held roughly 40K to 68K tokens with a one-hour cache. We priced the recorded usage at Claude Opus 5.5 list prices and modeled fresh sessions with the same context.
+On 17 December 2026, we forked one project's base five times in the terminal and five times in the desktop app. Every fork read nearly the entire base from cache. The bases held roughly 40K to 68K tokens with a one-hour cache. We priced the recorded usage at Claude Opus 5.5 list prices and modeled fresh sessions with the same context.
 
-| Cost compared with fresh sessions | Terminal | Desktop |
+| Per session start (median) | Terminal | Desktop |
 | :--- | ---: | ---: |
-| Median first-request input saving, before setup | **88%** | **90%** |
-| All starts including builds, warm-ups and pings | 17% | 64% |
-| Whole day including the work itself | **3%** | **8%** |
+| Fresh session → fork of the base, setup excluded | $0.38 → **$0.04** | $0.35 → **$0.04** |
+| Base pays for itself | 2nd fork | 2nd fork |
 
-The main base on each interface paid for itself by its second fork. Recovering the cost of all three terminal bases took until the sixth terminal launch, the fifth measured start. The chart above models a single desktop base across eight hours. With only two starts, keep-warm can cost more than it saves.
+Only the start gets cheaper; the work inside a session costs the same either way. The chart above models a single desktop base across eight hours. With only two starts, keep-warm can cost more than it saves.
 
-Against one long session with a 500K compaction threshold, the modeled day cost 28% less in the terminal and 33% less on desktop. Starting a fresh session per task already accounts for much of that difference. [Method and comparisons](docs/benchmark.md#working-day-2026-12-17) · [Team projections](docs/savings.md#team-projections)
+[Method and comparisons](docs/benchmark.md#working-day-2026-12-17) · [Team projections](docs/savings.md#team-projections)
 
 [Every benchmark and how it was run](docs/benchmark.md) · [Where the saving comes from](docs/savings.md)
 
