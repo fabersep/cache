@@ -16,7 +16,9 @@ Run every command from your project's folder (or point at it with `--project <di
 
 The 50-minute keep-warm schedule targets a **one-hour** cache. After the first response, check [`/usage` → Session → Prompt cache (main)](https://code.claude.com/docs/en/costs#prompt-cache-statistics) in Claude Code. [Claude Code’s lifetime rules](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets) depend on billing and request type. Included subscription usage normally gets an hour for the main conversation. API keys, cloud providers and usage credits default to five minutes.
 
-If you see `5m`, use `faber-cache open --keep-warm off` or `/faber-cache-base no`. A ping after 50 minutes could write the entire base again. It cannot infer every provider or billing change. When the lifetime is unknown, it assumes one hour. It never changes your provider settings.
+Cache leaves keep-warm off when the Claude Code environment or settings explicitly select five minutes. The terminal also checks whether the base build reports only five-minute writes. You can still open a fork. Cache never changes your provider settings.
+
+Cache assumes one hour when it cannot determine the lifetime. It cannot see every billing change. If `/usage` shows `5m`, use `faber-cache open --keep-warm off` or `/faber-cache-base no`. A ping after 50 minutes could write the entire base again.
 
 ## Claude desktop app (Code tab)
 
@@ -294,7 +296,9 @@ Details: [architecture](architecture.md), [spec](features/01-shared-base-session
 
 ## Choose what goes into the packet
 
-The packet is a snapshot of shared files. By default Cache looks for the FaberSEP Memory index, `AGENTS.md`, `CLAUDE.md`, their project imports, `docs/master-prd.md` and `docs/architecture.md`. Use `faber-cache status` to review the selected files. Check the full list of documents, including imports, before starting a base.
+The packet is a snapshot of shared files. By default Cache looks for the FaberSEP Memory index, `AGENTS.md`, `CLAUDE.md`, their project imports, `docs/master-prd.md` and `docs/architecture.md`. Run `faber-cache status` to review the selected and skipped files before starting a base.
+
+Project files and their imports must resolve to regular files inside the project. This includes links and nested imports. To share a document outside the folder, name the file directly in your local `packet` list, for example `~/shared/domain.md`. The default memory index and explicitly selected documents still go through the same exclusions and scan.
 
 **Example for a project with only CLAUDE.md and a shared domain guide**
 

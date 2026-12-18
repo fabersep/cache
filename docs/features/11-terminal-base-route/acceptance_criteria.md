@@ -2,8 +2,8 @@
 id: feature.terminal-base-route.acceptance_criteria
 type: acceptance_criteria
 feature: terminal-base-route
-status: verified
-last_updated: 2026-12-16
+status: in_review
+last_updated: 2026-12-18
 ---
 
 # Terminal Base Route and Keep-Warm — Acceptance Criteria (BDD)
@@ -105,6 +105,9 @@ last_updated: 2026-12-16
 | `AC-87` | `FR-07.2` | Edge Case | After a cold first request (zero cache read), the status band shows `cold` with written tokens | `Passed` (automated, `test/terminal-fork-ux.test.ts`) |
 | `AC-88` | `FR-01.3` | Happy Path | A new base gets one warm-up resume before any fork; a failed warm-up keeps the base | `Passed` (automated, `test/terminal-base.test.ts`) |
 | `AC-89` | `FR-01.8` | Edge Case | A fork that died without writing its open record gets one recovered open record from its live entry on the next `open` or `stats`, counted in `stats` | `Passed` (automated, `test/terminal-live-recover.test.ts`, `test/terminal-fork-ux.test.ts`) |
+| `AC-90` | `FR-02.5` | Edge Case | An expired short-lived base is not warm | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-91` | `FR-04.6` | Edge Case | A short lifetime prevents scheduled rewrites | `Passed` (automated, `test/terminal-base.test.ts`) |
+| `AC-92` | `FR-04.6` | Edge Case | No standalone build for a known short setting | `Passed` (automated, `test/terminal-base.test.ts`) |
 
 ---
 
@@ -581,3 +584,20 @@ last_updated: 2026-12-16
 - **GIVEN:** a live fork entry whose `open` process is dead (or its PID reused) and no open record for its fork identifier, one with a first request reported and one that never sent a request, and a live fork that is still running
 - **WHEN:** the next `open` or `stats` sweeps dead live entries, twice
 - **THEN:** each dead fork gets exactly one open record, dated at its launch, marked as recovered, with its base session, its session and first-request usage when known (none otherwise) and no session total, before its live entry is removed; a dead fork that already has a record gets no second one; the running fork keeps its entry; and `stats` counts the recovered forks as closed opens
+
+### Launch checks
+
+#### Scenario AC-90: An expired short-lived base is not warm
+- **GIVEN:** a five-minute terminal base last read ten minutes ago
+- **WHEN:** the developer previews another open
+- **THEN:** the old base is shown as expired
+
+#### Scenario AC-91: A short lifetime prevents scheduled rewrites
+- **GIVEN:** a terminal build reporting only five-minute writes
+- **WHEN:** the developer opens an interactive session
+- **THEN:** the fork launches with a notice that automatic keep-warm is off
+
+#### Scenario AC-92: No standalone build for a known short setting
+- **GIVEN:** an explicit five-minute setting and no base
+- **WHEN:** the developer requests terminal keep-warm alone
+- **THEN:** no model request is made

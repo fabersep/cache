@@ -33,6 +33,8 @@ Run one command in the project folder, passing the model ID you are running on (
 faber-cache desktop-base --project . --model <your-model-id>
 ```
 
+If this command fails, show its guidance and stop before planning keep-warm.
+
 `faber-cache` reads `CLAUDE_CODE_SESSION_ID` and `CLAUDE_CODE_HOST_SESSION_ID` from the command environment and records the base. A base is known by this session: running the skill again here refreshes this session's base, and bases of other sessions are never replaced. Standard output is **only** the list of rendered packet file paths, one per line. Notes come as separate lines that do not start with `/`:
 - `sub-base of base <id> (started HH:MM): ...` — this session is a fork of a base, so the packet is already in its context. No file is listed: **read no file** and go on to Step 4.
 - `warning: a base of this project on <model> was already active (...)` — keep the line for the reply in Step 6. The base is recorded anyway.
@@ -44,7 +46,7 @@ Call `Read` on **every** file path printed by `faber-cache desktop-base` (each l
 
 The first file's header lists:
 - `Packet files:` — the files loaded from the desktop packet
-- `Loaded by the app (not duplicated here):` — the entry files (`CLAUDE.md`, `AGENTS.md`, imports, memory index) that the desktop app already loaded automatically
+- `Loaded by the app (assumed, check your instruction settings):` — the entry files (`CLAUDE.md`, `AGENTS.md`, imports, memory index) that the packet assumes the app loaded
 
 ## Step 4: Turn keep-warm on (on by default)
 
@@ -57,7 +59,7 @@ Keep-warm is **on by default**. The end time comes from the skill's argument (th
 The keep-warm commands find this session's base by themselves (through `CLAUDE_CODE_SESSION_ID`), so no base ID is needed, and the watcher uses the end time the plan recorded.
 
 1. Run `faber-cache desktop-keep-warm-plan --until <default|HH:MM|no>`.
-2. If the answer is `no`, start no watcher and go to Step 5.
+2. If the answer is `no` or the plan reports `keep-warm off`, relay any reason in the final reply, start no watcher and go to Step 5.
 3. If the command refuses the time (it has already passed or is not a time), tell the developer, start no watcher, and say they can run the skill again with a future time.
 4. Otherwise start the watcher as a background command (`run_in_background: true`):
    ```bash
@@ -75,8 +77,8 @@ Set this session's title to the `title:` line from Step 2 (for example `Base · 
 ## Step 6: Report once
 
 Reply concisely in **one** message, and ask nothing:
-1. Which files were loaded by the app and which files came from the desktop packet (taken from the first file's header). For a sub-base, say instead that it is a sub-base of the named base and that no file was read.
+1. Which files the app is assumed to load and which files came from the desktop packet. If both entry files are listed, explain that loading `AGENTS.md` alongside `CLAUDE.md` depends on instruction settings or an `@AGENTS.md` import. For a sub-base, say instead that it is a sub-base of the named base and that no file was read.
 2. If Step 2 printed a `warning:` line: say that a base of this project and model was already active (its start time), that this session is a base anyway, and that forking that base gives the same start.
 3. Keep-warm: the end time, the estimated cost of one ping and of a fully idle span until the end time next to the cost of writing the base again (marked as estimated), and the keep-awake note from the plan (on macOS by default the computer stays awake until the end time; `keepAwake: false` in `~/.faber/cache/desktop-plugin.json` turns it off). Add: to stop or change it, run `faber-cache desktop-keep-warm-plan --until no` (or a new time) here. If keep-warm is off, say so in one line.
-4. This exact one-line usage note:
+4. For a five-minute cache, say that a fork after five idle minutes can write the context again. Otherwise give this exact one-line usage note for the assumed one-hour cache:
    `Fork this base for each task (keep forks on this base's model and effort); a new fork inside the hour keeps it warm; a new session without Fork does not use it.`

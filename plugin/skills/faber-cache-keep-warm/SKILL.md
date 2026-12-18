@@ -40,7 +40,7 @@ If it fails with `unknown command`, the installed `faber-cache` is too old: prin
 The end time comes from the skill's argument (`$ARGUMENTS`): none means `default` (the `keepWarmHours` setting in `~/.faber/cache/desktop-plugin.json`, 4 hours unless changed), a time such as `18:00` means that time (local, 24-hour), and `no` (or `off`) turns keep-warm off.
 
 1. Run `faber-cache desktop-keep-warm-plan --until <default|HH:MM|no>`.
-2. If the answer is `no`, start no watcher and go to Step 4.
+2. If the answer is `no` or the plan reports `keep-warm off`, relay any reason in the final reply, start no watcher and go to Step 4.
 3. If the command refuses the time (it has already passed or is not a time), tell the developer, start no watcher, and say they can run the skill again with a future time.
 4. If a watcher started by this skill or by `faber-cache-base` is already running in this session, do not start a second one: it picks up the new end time by itself. Otherwise start the watcher as a background command (`run_in_background: true`):
    ```bash

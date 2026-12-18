@@ -2,7 +2,7 @@
 id: feature.terminal-base-route.prd
 type: prd
 feature: terminal-base-route
-status: verified
+status: in_review
 last_updated: 2026-12-18
 ---
 
@@ -75,6 +75,7 @@ The same measurement showed a cheaper path: an interactive fork of a base sessio
 2. A base is rebuilt, never forked, when: it has expired (`FR-02.1`); the current packet hash differs from the base's; or any other key part changed (the key differs, so it is simply a new key).
 3. Later prompts inside a fork do not count as reads of the base: they read the fork's own, longer cache entry (measured for the desktop app, feature 06 `FR-03.6`). Only a fork's **first** request refreshes the base.
 4. Old base sessions are not deleted; they stay under Claude Code's own clean-up (feature 01 `FR-08.6`).
+5. A known five-minute lifetime limits the terminal base warm estimate to five minutes, including when the configured safety margin is as long as that lifetime. The one-hour estimate is an assumption when the lifetime is unknown.
 
 ### FR-03: Rebuild notice and optional confirmation
 1. Before it starts Claude Code, every `open` prints exactly one status line with its case and an estimated cost: `warm: forking base` (with the base's start time), `cold: building base` (no base for this key yet), `expired: rebuilding base` (with when it was last read), or `packet changed: rebuilding base` (with the changed files). When the key has recorded token counts, costs come from them with the model's list prices (feature 07 `FR-04`), marked as estimated. With no recorded counts for the key, the line shows the packet's token count to be written and says the cost is unknown until the first build is recorded; with counts, a `cold` or rebuild line covers the build and the first fork's write together.
@@ -89,6 +90,7 @@ The same measurement showed a cheaper path: an interactive fork of a base sessio
 3. The watcher is a detached `faber-cache` process that outlives the terminal that started it and waits without sending any request. It holds a heartbeat in its state; a watcher whose heartbeat is stale counts as not running (crash, kill, sleep, restart) and may be replaced. The key's state names one owning watcher: a watcher that wakes and finds another owner exits at once, without a ping, a state write or a sleep hold, so there is never more than one ping or sleep hold per key.
 4. `faber-cache keep-warm [--project <dir>] [--model <m>] [--keep-warm <value>]` starts or updates the watcher of the key `open` would use, without opening a session; it builds the base first when the key has none (with the `FR-03.1` line), except with `--keep-warm off`, which builds nothing and sends no request to the engine. `faber-cache keep-warm stop [--project <dir>] [--model <m>]` stops that key's watcher, and `--all` stops every terminal watcher; with none running it says so and exits with status 0. Neither command ever stops or changes a desktop watcher (`NG-02`).
 5. When `open` or `keep-warm` starts or updates a watcher it prints one line: the end time, the estimated cost of one ping and of a fully idle span against one rebuild, whether the computer is kept awake, and how to stop it.
+6. The 50-minute schedule applies to one-hour caches. When Claude Code explicitly selects five minutes in its environment or settings, or the base build reports only five-minute writes, leave the watcher off and explain why. An interactive fork can still start. A known short setting prevents a keep-warm-only request from building a base. Never change provider settings.
 
 ### FR-05: Pings, lapse and stop
 1. The watcher counts idle time from the base's last read (`FR-02.1`): the base's build, its last ping, or the first request of a fork of that base session. It sends a ping when that read is 50 minutes old (the lifetime less 10 minutes, as feature 06), so a watcher started or restarted late pings at once when the read is already 50 minutes old or more and less than one lifetime old.
@@ -216,3 +218,5 @@ Measured from real use, through records and `stats`, not as a release gate (owne
 | 2026-12-16 | approval | FR-01.3 (warm-up resume after the build), AC-88 | — | — | approved by the owner | private |
 | 2026-12-16 | waiver | FR-01.8 (recover missing open record from dead live entry), §6, AC-89 | — | — | owner: approved the fix directly, no discussion round | private |
 | 2026-12-16 | approval | FR-01.8 (recover missing open record from dead live entry), §6, AC-89 | — | — | approved by the owner | private |
+| 2026-12-18 | waiver | FR-02.5, FR-04.6, AC-90 to AC-92 | — | — | The owner accepted the two-round design discussion as sufficient and waived a separate text review for this scope. | private |
+| 2026-12-18 | approval | FR-02.5, FR-04.6, AC-90 to AC-92 | — | — | The owner approved the scoped requirements and acceptance criteria for implementation. | private |

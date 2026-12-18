@@ -3,7 +3,7 @@ id: feature.claude-usage.acceptance_criteria
 type: acceptance_criteria
 feature: claude-usage
 status: in_review
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # Claude Code Usage and Integration — Acceptance Criteria (BDD)
@@ -101,6 +101,9 @@ last_updated: 2026-12-17
 | `AC-83` | `FR-11.4` | Edge Case | One expected use with three tasks still builds and runs every task | `Verified` (`test/run-fork-default.test.ts`) |
 | `AC-84` | `FR-11.4` | Edge Case | A one-task list builds as a single task does | `Verified` (`test/run-fork-default.test.ts`) |
 | `AC-85` | `FR-11.4` | Edge Case | A one-task list with one expected use builds no base | `Verified` (`test/run-fork-default.test.ts`) |
+| `AC-86` | `FR-01.5` | Edge Case | Outside imports stay out of the packet | `Passed` (automated, `test/system-prompt.test.ts`) |
+| `AC-87` | `FR-01.5` | Edge Case | Links cannot expand the selected folder | `Passed` (automated, `test/system-prompt.test.ts`) |
+| `AC-88` | `FR-01.5` | Edge Case | The local list can select a shared document | `Passed` (automated, `test/system-prompt.test.ts`) |
 
 ---
 
@@ -530,3 +533,20 @@ Unless a scenario says otherwise, `excludeDynamicSystemPromptSections` is on in 
 - **GIVEN:** no fork-route base for the project's default-prompt key
 - **WHEN:** the developer runs `faber-cache run --uses 1 --tasks` with a list of one task and no route
 - **THEN:** the task is recorded as a no-base run with the packet in front, and no build is recorded
+
+### Launch checks
+
+#### Scenario AC-86: Outside imports stay out of the packet
+- **GIVEN:** a project entry imports an internal document that imports a file outside the project
+- **WHEN:** the packet is built
+- **THEN:** the outside content is omitted and the omission is reported locally
+
+#### Scenario AC-87: Links cannot expand the selected folder
+- **GIVEN:** a listed project file or imported file points outside the project through a link
+- **WHEN:** a base is prepared
+- **THEN:** the linked outside content is absent from the packet
+
+#### Scenario AC-88: The local list can select a shared document
+- **GIVEN:** a developer explicitly adds an external document to the local list
+- **WHEN:** the packet is built
+- **THEN:** the selected document is included once and remains subject to the scan

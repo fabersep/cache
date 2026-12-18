@@ -2,8 +2,8 @@
 id: feature.usage-stats-card.prd
 type: prd
 feature: usage-stats-card
-status: verified
-last_updated: 2026-12-14
+status: in_review
+last_updated: 2026-12-18
 ---
 
 # Usage Stats and Share Card — Product Requirements Document (PRD)
@@ -66,6 +66,7 @@ last_updated: 2026-12-14
 4. With no activity in the period, the command says so in one line and exits with status 0.
 5. `--json` prints the same summary as one JSON object (period, totals, per-project rows including an active-opens count, unknown counts).
 6. `faber-cache stats` with no period flag keeps its current behavior, adds the desktop route to each project's block, and includes currently active terminal `open` forks alongside completed records.
+7. If the period includes interactive opens, count them separately and say their savings are not calculated, even with missing usage. When other routes contribute savings, identify that scope. Never report no starts solely because the interactive savings are unknown.
 
 ### FR-02: Desktop activity history
 1. These desktop events each append one line to the host-local records (the same monthly files as feature 01 `FR-09.1`): a base recorded (`faber-cache desktop-base`), a ping attempt, a fork's first prompt, a keep-warm stop (end time, fork stop, error), a base replaced, and a base turn end (written by the `Stop` hook at the end of each turn of a base, so a ping's wake has an end).
@@ -111,6 +112,7 @@ last_updated: 2026-12-14
 3. The card holds no project name, path, session or base ID, host or user name, e-mail address, exact time or calendar date.
 4. Before printing, the card text is scanned with the same secret and machine-path rules as the packet hygiene scan; a finding blocks the card and names the field.
 5. The card ends with one line saying nothing was sent and that the user may copy the card and share it anywhere they choose.
+6. The human-readable card distinguishes completed interactive opens from headless runs and identifies the same savings limitation as the summary. Keep format 2 JSON unchanged.
 
 ### FR-07: Share card in the README
 1. The README, or the user guide it links to, explains how to see the stats (`faber-cache stats --today`, `--week`) and how to make a card (`faber-cache stats --card`), and that the card is shared only by the user copying it, wherever they choose.
@@ -187,3 +189,5 @@ flowchart TD
 | 2026-12-12 | approval | `FR-04.7` to `FR-04.10`, `FR-01.2`, `FR-06.2`, `NG-05`, `OQ-03`, `AC-36` to `AC-39` (start saving against fresh sessions; card format 2) | — | — | approved by the owner after the first working-day measurement | private |
 | 2026-12-14 | discussion | FR-01.2, FR-01.3, FR-01.5, FR-01.6, FR-06.1, FR-06.2, §1, §6, §7 (OQ-05, OQ-06), AC-40 to AC-43 | gemini-4-neon-medium | claude-opus (medium) | done | private |
 | 2026-12-14 | approval | FR-01.2, FR-01.3, FR-01.5, FR-01.6, FR-06.1, FR-06.2, §1, §6, §7 (OQ-05, OQ-06), AC-40 to AC-43 | — | — | approved by the owner with all proposed defaults | private |
+| 2026-12-18 | waiver | FR-01.7, FR-06.6, AC-44 to AC-46 | — | — | The owner accepted the two-round design discussion as sufficient and waived a separate text review for this scope. | private |
+| 2026-12-18 | approval | FR-01.7, FR-06.6, AC-44 to AC-46 | — | — | The owner approved the scoped requirements and acceptance criteria for implementation. | private |

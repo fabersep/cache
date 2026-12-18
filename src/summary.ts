@@ -371,7 +371,9 @@ export function formatTotals(s: Summary): string {
     );
   }
   // "Not paid back yet" applies to the floor only when the start saving is not above zero either (FR-04.9).
-  if (t.notPaidBack && !(hasStarts && !st.notPaidBack)) {
+  if (t.terminal.opens && t.savedShare === null && !t.notPaidBack) {
+    lines.push('  saved:    not measured for interactive opens');
+  } else if (t.notPaidBack && !(hasStarts && !st.notPaidBack)) {
     lines.push(`  saved:    not paid back yet${est}`);
   } else if (t.notPaidBack) {
     lines.push(`  saved:    at least 0 input-token equivalents counting only the packet read from cache (a floor)${est}`);
@@ -383,6 +385,9 @@ export function formatTotals(s: Summary): string {
       `  saved:    at least ${short(t.savedEquivalents)} input-token equivalents${savedUsd} (${pct(t.savedShare)} of what the period would have cost without faber-cache)${est}` +
         (hasStarts ? '; a floor: the desktop route counts only the packet read from cache' : ''),
     );
+  }
+  if (t.terminal.opens && (t.savedShare !== null || t.notPaidBack)) {
+    lines.push('  Savings exclude interactive opens (unmeasured).');
   }
   if (t.unpricedEquivalents > 0) lines.push(`  ${short(t.unpricedEquivalents)} input-token equivalents are on models with no list price: no dollars for them`);
   if (s.unknown.total) {
@@ -530,23 +535,25 @@ export function buildCard(s: Summary, versions: { faberCache: string; claudeCode
 export const CARD_SENT_NOTE = 'Nothing was sent. Copy this card and share it anywhere you choose, if you want to.';
 
 /** The card text: a few plain lines, one JSON line, then the note that nothing was sent (FR-06.1, FR-06.5). */
-export function formatCard(c: Card): string {
+export function formatCard(c: Card, completedOpens = 0): string {
   const packet = c.packetKTokens
     ? c.packetKTokens.min === c.packetKTokens.max
       ? `; packet ~${c.packetKTokens.min}K tokens`
       : `; packet ~${c.packetKTokens.min}K-${c.packetKTokens.max}K tokens`
     : '';
-  const saved =
-    c.savedShare === null ? 'nothing saved yet' : `saved ~${c.savedKEquivalents}K (${Math.round(c.savedShare * 100)}%)`;
-  const dollars = c.listPriceUsd
-    ? `; $${c.listPriceUsd.paid.toFixed(2)} paid, $${c.listPriceUsd.saved.toFixed(2)} saved at list price (${c.listPriceUsd.date})`
-    : '';
+  const opens = completedOpens ? `, ${plural(completedOpens, 'completed interactive open')} (savings not measured)` : '';
+  const saved = c.savedShare !== null
+    ? `, saved ~${c.savedKEquivalents}K (${Math.round(c.savedShare * 100)}%)`
+    : completedOpens ? '' : ', nothing saved yet';
+  const price = c.listPriceUsd;
+  const savedPrice = price && (c.savedShare !== null || !completedOpens) ? `, $${price.saved.toFixed(2)} saved` : '';
+  const dollars = price ? `; $${price.paid.toFixed(2)} paid${savedPrice} at list price (${price.date})` : '';
   const lines = [
     `faber-cache ${c.faberCache} usage card (${plural(c.periodDays, 'day')}, ${c.activeDays} with activity, ${plural(c.projects, 'project')})`,
     `  models: ${c.models.join(', ') || 'none'}; Claude Code ${c.claudeCode ?? 'unknown'}`,
     `  desktop: ${plural(c.desktopBases, 'base')}, ${plural(c.forks, 'fork')} (${c.forksKnown} known, mean ${pct(c.meanForkReadShare)} read from cache), ${plural(c.pings, 'ping')}${packet}`,
-    `  terminal and runners: ${plural(c.terminalRuns, 'run')}`,
-    `  paid ~${c.paidKEquivalents}K input-token equivalents, ${saved}${dollars}`,
+    `  terminal and runners: ${plural(c.terminalRuns, 'run')}${opens}`,
+    `  paid ~${c.paidKEquivalents}K input-token equivalents${saved}${dollars}`,
   ];
   if (c.startWithBaseKEquivalents || c.startFreshKEquivalents) {
     const p = c.listPriceUsd;

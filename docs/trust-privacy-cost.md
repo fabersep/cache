@@ -23,7 +23,7 @@ Read this before you install FaberSEP Cache or use it on a private repository. I
 Only the provider of the engine FaberSEP Cache starts, under your login. On Claude Code that is the same provider and account your sessions use without FaberSEP Cache; the packet files are read into a session exactly like a file you open yourself. FaberSEP Cache never calls a model API itself, needs no API key, and sends no usage data anywhere.
 
 - **The packet** is the set of files a base loads. `faber-cache init` lists the memory index, `AGENTS.md`, `CLAUDE.md`, `docs/master-prd.md` and `docs/architecture.md` when present, in the project's `packet` list in `~/.faber/cache/config.json`; you can add paths there. Files Claude Code already loads by itself (`CLAUDE.md`, its imports, the memory index) are left out of the base or of automatic loading, so they are not sent twice; in practice the base adds the PRD and architecture. `faber-cache status` lists the packet.
-- **File selection.** Review the default memory index and any shared documents with `faber-cache status`. Cache assembles the packet before starting Claude Code, so do not rely on a later import prompt to filter it.
+- **File selection.** Cache checks where project files, links and imports resolve before reading them into the packet. It skips destinations outside the project. The default memory index and individual external documents you select directly in the [local packet list](guide.md#choose-what-goes-into-the-packet) can still be included. Review the list with `faber-cache status`. Claude Code handles its own automatic loading separately.
 - **Secret scan.** Before any engine starts, packet files are scanned for known secret patterns and home-folder paths; a finding stops the build. A pattern scan can miss values: keep secrets out of packet files.
 - **The terminal telemetry receiver.** For each `faber-cache open` session, FaberSEP Cache sets Claude Code's OpenTelemetry export to a receiver on `127.0.0.1` that keeps only token counts and the session ID and drops every other attribute, including your account e-mail. Nothing leaves your machine. If you already export Claude Code telemetry yourself, it does not override your endpoint.
 - **Antigravity.** `faber-cache run --engine agy` sends the packet and task to Antigravity's provider instead; it saves nothing there (see [Antigravity and Codex](other-engines.md)).
@@ -55,7 +55,7 @@ Apart from `context` with `--scope project` or `local`, nothing is written insid
 
 ## 3. What does keep-warm send, and what does it cost?
 
-A base only saves money while Claude's prompt cache still holds it, one hour in the setup described here. [Check the actual lifetime](guide.md#cache-lifetime). API billing and usage credits can use five minutes. Disable keep-warm in that case to avoid rewriting expired context. Keep-warm reads it again before then.
+A base only saves money while Claude's prompt cache still holds it, one hour in the setup described here. [Check the actual lifetime](guide.md#cache-lifetime). API billing and usage credits can use five minutes. Cache leaves keep-warm off for explicit five-minute settings and, in the terminal, for builds reporting only five-minute writes. If the lifetime is unknown, Cache assumes one hour. Turn keep-warm off if you see five minutes in `/usage`.
 
 **What it sends.** Nothing new from your project. After **50 minutes** with no new fork:
 

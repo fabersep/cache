@@ -3,6 +3,7 @@ import { binCommand } from '../bin.js';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { claudeSettings } from '../claude-settings.js';
 import { Profile } from '../config.js';
 import { sha256 } from '../packet.js';
 import { Usage } from '../records.js';
@@ -245,25 +246,9 @@ export function keyBits(mode: Mode): { settingSources: string; excludeDynamic: b
 
 /** Fingerprint of Claude Code settings that shape the system prompt across all settings layers (FR-09.1). */
 export function systemPromptSettingsFingerprint(projectDir: string): string {
-  const files = [
-    path.join(claudeConfigDir(), 'settings.json'),
-    path.join(projectDir, '.claude', 'settings.json'),
-    path.join(projectDir, '.claude', 'settings.local.json'),
-  ];
-  if (process.env.FABER_CACHE_CLAUDE_MANAGED) {
-    files.push(process.env.FABER_CACHE_CLAUDE_MANAGED);
-  }
   const relevantKeys = ['excludeDynamicSystemPromptSections', 'outputStyle', 'claudeMdExcludes', 'language'] as const;
   const layers: Array<Record<string, unknown>> = [];
-  for (const file of files) {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-      continue;
-    }
-    if (typeof raw !== 'object' || raw === null) continue;
-    const obj = raw as Record<string, unknown>;
+  for (const obj of claudeSettings(projectDir)) {
     const picked: Record<string, unknown> = {};
     for (const k of relevantKeys) {
       if (obj[k] !== undefined) picked[k] = obj[k];
@@ -327,19 +312,8 @@ export const HANDOFF_STATUS_LINE = { type: 'command', command: 'faber-cache stat
 
 /** Whether any Claude Code settings layer of the developer sets a status line (feature 08 FR-05.4, AC-10). */
 export function developerHasStatusLine(projectDir: string): boolean {
-  const files = [
-    path.join(claudeConfigDir(), 'settings.json'),
-    path.join(projectDir, '.claude', 'settings.json'),
-    path.join(projectDir, '.claude', 'settings.local.json'),
-  ];
-  if (process.env.FABER_CACHE_CLAUDE_MANAGED) files.push(process.env.FABER_CACHE_CLAUDE_MANAGED);
-  for (const file of files) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> | null;
-      if (raw && typeof raw === 'object' && raw.statusLine !== undefined && raw.statusLine !== null) return true;
-    } catch {
-      // Missing or unreadable layer: no status line from it.
-    }
+  for (const { statusLine } of claudeSettings(projectDir)) {
+    if (statusLine !== undefined && statusLine !== null) return true;
   }
   return false;
 }

@@ -2,7 +2,8 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { Config, DEFAULT_PACKET, expandHome, projectConfig } from './config.js';
+import { claudeSettings } from './claude-settings.js';
+import { Config, DEFAULT_MEMORY_INDEX, DEFAULT_PACKET, expandHome, projectConfig } from './config.js';
 import { writeContentFileSync } from './content-file.js';
 import { HygieneFinding, scanHygiene } from './hygiene.js';
 import { recordPacketRender } from './records.js';
@@ -29,7 +30,7 @@ export interface Packet {
   /** Resolved project folder this packet was assembled for. */
   project: string;
   files: PacketFile[];
-  /** Files looked for that did not exist on disk. */
+  /** Files unavailable or outside the project boundary. */
   skipped: string[];
   /** Files left out because the developer's own settings exclude them from automatic loading. */
   excluded: string[];
@@ -59,32 +60,11 @@ export function sha256(text: string): string {
   return crypto.createHash('sha256').update(text).digest('hex');
 }
 
-function claudeSettingsFiles(projectDir: string): string[] {
-  const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-  const files = [
-    path.join(configDir, 'settings.json'),
-    path.join(projectDir, '.claude', 'settings.json'),
-    path.join(projectDir, '.claude', 'settings.local.json'),
-  ];
-  if (process.env.FABER_CACHE_CLAUDE_MANAGED) {
-    files.push(process.env.FABER_CACHE_CLAUDE_MANAGED);
-  }
-  return files;
-}
-
 /** Read the developer's own `claudeMdExcludes` patterns across all Claude Code settings layers. */
 export function readDeveloperExcludes(projectDir: string): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const file of claudeSettingsFiles(projectDir)) {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-      continue;
-    }
-    if (typeof raw !== 'object' || raw === null) continue;
-    const excludes = (raw as Record<string, unknown>).claudeMdExcludes;
+  for (const { claudeMdExcludes: excludes } of claudeSettings(projectDir)) {
     if (!Array.isArray(excludes)) continue;
     for (const item of excludes) {
       if (typeof item === 'string' && item.trim() && !seen.has(item)) {
@@ -200,13 +180,13 @@ function isEntryLabel(label: string): boolean {
   return ENTRY_BASENAMES.has(path.basename(label));
 }
 
-function safeIsFile(filePath: string): boolean {
-  try {
-    return fs.statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
+function inside(root: string, file: string): boolean {
+  const rel = path.relative(root, file);
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
+
+export const PACKET_HINT =
+  'Run faber-cache init in the project, then add an existing document (such as docs/domain.md) to its packet list in config.json.';
 
 /**
  * The project's packet: its files in order (FR-01.1), refused when empty, over the size limit,
@@ -216,6 +196,12 @@ function safeIsFile(filePath: string): boolean {
 export function buildPacket(config: Config, projectDir: string, opts: BuildPacketOptions = {}): Packet {
   const configured = projectConfig(config, projectDir).packet;
   const names = configured ?? DEFAULT_PACKET;
+  let root: string;
+  try {
+    root = fs.realpathSync(projectDir);
+  } catch {
+    throw new PacketError('cannot resolve the project folder');
+  }
   const devExcludes = opts.devExcludes ?? readDeveloperExcludes(projectDir);
 
   const files: PacketFile[] = [];
@@ -226,10 +212,34 @@ export function buildPacket(config: Config, projectDir: string, opts: BuildPacke
 
   const addFile = (label: string, resolvedPath: string, autoLoaded: boolean, followImports: boolean, depth: number): void => {
     const norm = path.normalize(resolvedPath);
-    if (visited.has(norm)) return;
+    // Only a direct local selection or the default memory index can name an external file.
+    // An in-project link is still a project selection, even if listed in the local config.
+    const local = inside(projectDir, norm) || inside(root, norm);
+    const external = !local && depth === 0 && (configured !== undefined || label === DEFAULT_MEMORY_INDEX);
+    if (!local && !external) {
+      skipped.push(`${label} (outside project)`);
+      return;
+    }
 
-    if (isExcludedByDeveloper(norm, devExcludes, projectDir)) {
-      visited.add(norm);
+    let real: string;
+    try {
+      real = fs.realpathSync(norm);
+      if (!external && !inside(root, real)) {
+        skipped.push(`${label} (outside project)`);
+        return;
+      }
+      if (visited.has(real)) return;
+      if (!fs.statSync(real).isFile()) {
+        skipped.push(`${label} (not a regular file)`);
+        return;
+      }
+    } catch {
+      // A markdown @mention need not name a file.
+      if (depth === 0) skipped.push(label);
+      return;
+    }
+
+    if (isExcludedByDeveloper(norm, devExcludes, projectDir) || isExcludedByDeveloper(real, devExcludes, root)) {
       if (!excludedSet.has(label)) {
         excludedSet.add(label);
         excluded.push(label);
@@ -239,13 +249,13 @@ export function buildPacket(config: Config, projectDir: string, opts: BuildPacke
 
     let content: string;
     try {
-      content = fs.readFileSync(norm, 'utf8');
+      content = fs.readFileSync(real, 'utf8');
     } catch {
       skipped.push(label);
       return;
     }
 
-    visited.add(norm);
+    visited.add(real);
     files.push({
       label,
       resolvedPath: norm,
@@ -261,13 +271,6 @@ export function buildPacket(config: Config, projectDir: string, opts: BuildPacke
         const target = ref.startsWith('~/')
           ? path.normalize(expandHome(ref))
           : path.normalize(path.resolve(baseDir, ref));
-        // Confine relative imports to projectDir (SEC-06).
-        if (!ref.startsWith('~/')) {
-          const relToProject = path.relative(projectDir, target);
-          if (relToProject.startsWith('..') || path.isAbsolute(relToProject)) continue;
-        }
-        if (visited.has(target)) continue;
-        if (!safeIsFile(target)) continue;
         const childLabel = labelForPath(target, projectDir);
         addFile(childLabel, target, true, true, depth + 1);
       }
@@ -281,10 +284,10 @@ export function buildPacket(config: Config, projectDir: string, opts: BuildPacke
 
   if (files.length === 0) {
     const lookedFor = [
-      ...skipped.map((s) => `missing: ${s}`),
+      ...skipped.map((s) => `skipped: ${s}`),
       ...excluded.map((e) => `excluded: ${e}`),
     ];
-    throw new PacketError('the packet is empty: no packet file was found', lookedFor);
+    throw new PacketError('the packet is empty: no packet file was found', [...lookedFor, PACKET_HINT]);
   }
 
   const bytes = files.reduce((n, f) => n + f.bytes, 0);

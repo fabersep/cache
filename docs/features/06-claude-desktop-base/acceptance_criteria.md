@@ -88,6 +88,8 @@ last_updated: 2026-12-18
 | `AC-70` | `FR-03.5` | Edge Case | Keep-warm commands find the base from a shell with no session ID | `Passed` (automated, `test/desktop-keep-warm.test.ts`) |
 | `AC-71` | `FR-05.8` | Happy Path | The band draws one short line and shows the details on request | `Draft` |
 | `AC-72` | `FR-05.8` | Edge Case | The short line keeps every warning and the band's color | `Draft` |
+| `AC-73` | `FR-02.9` | Edge Case | Desktop setup explains the missing document | `Passed` (automated, `test/desktop-base.test.ts`) |
+| `AC-74` | `FR-03.12` | Edge Case | A five-minute setting disables desktop pings | `Passed` (automated, `test/desktop-base.test.ts`) |
 
 ---
 
@@ -476,3 +478,15 @@ last_updated: 2026-12-18
 - **GIVEN:** a current desktop base of a project and a shell with no `CLAUDE_CODE_SESSION_ID` (the app's `!` prompt)
 - **WHEN:** the developer runs `faber-cache desktop-keep-warm-plan --until no` with no `--base`
 - **THEN:** the base is found by the host session ID, else as the project's only current base from the project folder or a folder inside it, and keep-warm is turned off; from another folder, or with two current bases of the project, the command asks for `--base <id>` and names the bases; from a known fork's shell it names the base and asks for `--base`
+
+### Launch checks
+
+#### Scenario AC-73: Desktop setup explains the missing document
+- **GIVEN:** a project with only CLAUDE.md and README.md
+- **WHEN:** the developer starts a desktop base
+- **THEN:** the command stops with directions for adding a document to the local packet list
+
+#### Scenario AC-74: A five-minute setting disables desktop pings
+- **GIVEN:** a session explicitly configured for five-minute caching
+- **WHEN:** the developer requests keep-warm
+- **THEN:** the plan reports that keep-warm is off because the cache would expire before the ping

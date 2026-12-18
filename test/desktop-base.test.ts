@@ -304,3 +304,33 @@ test('06 AC-34: bases on two models are listed apart', () => {
   assert.match(stCli.stdout, new RegExp(`${sonnet.base.id}.*claude-sonnet-5-5`));
   assert.doesNotMatch(stCli.stdout, /replaced/);
 });
+
+test('06 AC-73: an instruction-only project gets directions before any base is recorded', () => {
+  const e = setup();
+  e.writeConfig({});
+  fs.renameSync(path.join(e.project, 'AGENTS.md'), path.join(e.project, 'CLAUDE.md'));
+  fs.renameSync(path.join(e.project, 'docs', 'master-prd.md'), path.join(e.project, 'README.md'));
+  const result = e.cli(['desktop-base', '--project', e.project, '--model', 'opus']);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /faber-cache init.*docs\/domain\.md.*packet.*config\.json/);
+  assert.deepEqual(new DesktopBaseRegistry(e.home).forProject(e.project), []);
+});
+
+test('06 AC-74: desktop plans respect the explicit lifetime and leave settings unchanged', () => {
+  const e = setup();
+  const { base } = startDesktopBase(e.home, e.ctx().config, { project: e.project, model: 'opus' });
+  const settings = path.join(e.project, '.claude', 'settings.local.json');
+  fs.mkdirSync(path.dirname(settings));
+  const original = JSON.stringify({ promptCacheTtl: '5m' });
+  fs.writeFileSync(settings, original);
+  const args = ['desktop-keep-warm-plan', '--base', base.id, '--until', 'default'];
+  const r = e.cli(args);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /keep-warm off.*five-minute.*50-minute/);
+  const env = { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' };
+  assert.equal(JSON.parse(e.cli([...args, '--json'], env).stdout).enabled, true);
+  const forced = e.cli([...args, '--json'], { ...env, FORCE_PROMPT_CACHING_5M: '1' });
+  assert.equal(JSON.parse(forced.stdout).enabled, false);
+  assert.equal(new DesktopBaseRegistry(e.home).get(base.id)?.keepWarm?.enabled, false);
+  assert.equal(fs.readFileSync(settings, 'utf8'), original);
+});

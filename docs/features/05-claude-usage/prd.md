@@ -3,7 +3,7 @@ id: feature.claude-usage.prd
 type: prd
 feature: claude-usage
 status: in_review
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # Claude Code Usage and Integration — Product Requirements Document (PRD)
@@ -62,6 +62,7 @@ Measured on 2026-12-09 (findings ledger): every fresh Claude Code session writes
 2. The packet is rendered into one file in the cache home whose name contains the packet's content hash. It starts with a fixed note: it is a copy of the listed files (names and content hash), and the current content of a file is what the file says when read. The note holds no time stamp.
 3. The size limit and the secret and machine-path scan of feature 01 `FR-01.5` apply before anything is started.
 4. The same file contents always give the same bytes; a change of a file's time alone changes nothing. Rendered packets are not deleted (feature 01 `FR-08.6`).
+5. Before reading a packet file, resolve its destination and the project folder. Only regular files inside the project may be selected by repository entries or their imports, including nested imports and links. Skip outside targets and report the omission locally. The default memory index and individual external files named directly in the local packet list remain eligible, subject to exclusions and the scan. Selecting a project path does not authorize a link to an outside file. These rules apply across CLI, library and MCP routes.
 
 ### FR-02: System-prompt route
 1. `faber-cache run` and `faber-cache open` start Claude Code with the rendered packet added to the system prompt, in the project folder, with the developer's own settings, MCP servers, plugins and skills. `run` applies the tool profile's tools and permission mode on top (feature 01 `FR-01.2`, read-only by default); `open` is the developer's own interactive session with their own permissions.
@@ -237,3 +238,5 @@ Benchmark input:
 | 2026-12-14 | discussion | FR-10 `faber-cache open` row (replaced by feature 11) | claude-opus-5-5 | gpt-6.2-astra (high) | done | private |
 | 2026-12-17 | discussion | FR-11, FR-10 notes, FR-03 note, §2.2, §6 rows, OQ-05 to OQ-07, AC-16, AC-48, AC-60, AC-64, AC-66 to AC-85 | claude-opus-5-5 | gpt-6.3-astra (high) | done | private |
 | 2026-12-17 | approval | FR-11, FR-10 notes, FR-03 note, §2.2, §6 rows, OQ-05 to OQ-07, AC-16, AC-48, AC-60, AC-64, AC-66 to AC-85 | — | — | approved by the owner | private |
+| 2026-12-18 | waiver | FR-01.5, AC-86 to AC-88 | — | — | The owner accepted the two-round design discussion as sufficient and waived a separate text review for this scope. | private |
+| 2026-12-18 | approval | FR-01.5, AC-86 to AC-88 | — | — | The owner approved the scoped requirements and acceptance criteria for implementation. | private |

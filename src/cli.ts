@@ -4,7 +4,8 @@ import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_PACKET, MODEL_NAME, projectConfig, expandHome, loadConfig, resolveProject, saveConfig, cacheHome } from './config.js';
 import { CacheError, defaultContext, runTask, runTasks, status, TaskRequest, TaskResult, warm } from './core.js';
-import { parseKeepWarm, prepareTerminal, stopTerminalWatchers, TerminalError, TerminalStore, applyKeepWarm, buildTerminalBase, decideOpen, openLine } from './terminal-base.js';
+import { FIVE_MINUTES_MS, SHORT_CACHE_REASON } from './claude-settings.js';
+import { lifetimeMs, parseKeepWarm, prepareTerminal, stopTerminalWatchers, TerminalError, TerminalStore, applyKeepWarm, buildTerminalBase, decideOpen, openLine } from './terminal-base.js';
 import { defaultOpenDeps, openCommands, openTerminal, refuseOpenRoute } from './terminal-open.js';
 import { TerminalKeepWarmWatcher, terminalLockFile } from './terminal-watcher.js';
 import { renderTerminalBand } from './terminal-status.js';
@@ -424,7 +425,7 @@ async function main(argv: string[]): Promise<number> {
       if (values.json) {
         console.log(JSON.stringify(plan, null, 2));
       } else if (!plan.enabled) {
-        console.log(`keep-warm off for base ${plan.baseId}`);
+        console.log(`keep-warm off for base ${plan.baseId}${plan.offReason ? ` because ${plan.offReason}` : ''}`);
       } else if (plan.cost) {
         console.log(`keep-warm until ${plan.until ? localHHMM(plan.until) : '?'} local (${plan.until}) (estimated):`);
         console.log(
@@ -628,10 +629,12 @@ async function main(argv: string[]): Promise<number> {
       const choice = parseKeepWarm(values['keep-warm'], ctx.now());
       const t = prepareTerminal(ctx.config, { project: req.project, model: req.model, profile: req.profile });
       const store = new TerminalStore(ctx.home);
-      if (choice.kind === 'off') {
-        // AC-68: off builds nothing and sends no request.
+      const current = store.load().bases.find((b) => b.key === t.key && b.status === 'current');
+      const short = lifetimeMs(ctx.config, current ?? { project: t.projectDir }) <= FIVE_MINUTES_MS;
+      if (choice.kind === 'off' || short) {
+        // An off or unsupported schedule must not build a base just to turn the watcher off.
         const n = stopTerminalWatchers(ctx.home, { key: t.key, nowMs: ctx.now() });
-        console.log(n ? 'keep-warm: stopped for this base' : 'no terminal keep-warm watcher was running');
+        console.log(short ? `keep-warm off because ${SHORT_CACHE_REASON}` : n ? 'keep-warm: stopped for this base' : 'no terminal keep-warm watcher was running');
         return 0;
       }
       const lockFile = terminalLockFile(ctx.home, t.key);
@@ -717,7 +720,8 @@ async function main(argv: string[]): Promise<number> {
           return 0;
         }
         try {
-          console.log(formatCard(buildCard(summary, { faberCache: getPackageVersion(), claudeCode: claudeVersion() })));
+          const card = buildCard(summary, { faberCache: getPackageVersion(), claudeCode: claudeVersion() });
+          console.log(formatCard(card, summary.totals.terminal.opens));
         } catch (e) {
           if (!(e instanceof CardRefusedError)) throw e;
           console.error(`faber-cache: ${e.message}`);

@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { Config, gitMainCheckoutRoot, resolveProject } from './config.js';
 import { writeContentFileSync } from './content-file.js';
 import { withLockSync } from './lock.js';
-import { buildPacket, Packet, PacketError, PacketFile, sha256 } from './packet.js';
+import { buildPacket, PACKET_HINT, Packet, PacketError, PacketFile, sha256 } from './packet.js';
 import { computeHandoffPoint, type HandoffPoint, parseHandoffWarnAt, priceStepTable, settingsHandoffPoint, startFromRequestSizes } from './handoff-point.js';
 import { modelRatios } from './prices.js';
 import { appendDesktopRecord, recordPacketRender } from './records.js';
@@ -526,8 +526,8 @@ export function buildDesktopPacket(config: Config, projectDir: string): DesktopP
   const files = fullPacket.files.filter((f) => !f.autoLoaded);
   if (files.length === 0) {
     throw new PacketError(
-      'the desktop packet has no files beyond what the desktop app already loads',
-      appLoadedFiles.map((f) => `loaded by app: ${f.label}`),
+      'the desktop packet has no files beyond what the desktop app is assumed to load',
+      [...appLoadedFiles.map((f) => `assumed loaded by app: ${f.label}`), PACKET_HINT],
     );
   }
   const text = files.map((f) => `===== ${f.label} =====\n${f.content.trimEnd()}\n`).join('\n');
@@ -610,7 +610,7 @@ export function renderDesktopPacket(
   const headerPrefix = [
     `[FaberSEP Cache desktop packet — hash: ${dp.hash}]`,
     `Packet files: ${packetList}`,
-    `Loaded by the app (not duplicated here): ${appList}`,
+    `Loaded by the app (assumed, check your instruction settings): ${appList}`,
     'This is a snapshot copy of the listed packet files. The current content of any file is what reading the file returns.',
     '',
   ].join('\n');

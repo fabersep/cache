@@ -2,8 +2,8 @@
 id: feature.usage-stats-card.acceptance_criteria
 type: acceptance_criteria
 feature: usage-stats-card
-status: verified
-last_updated: 2026-12-14
+status: in_review
+last_updated: 2026-12-18
 ---
 
 # Usage Stats and Share Card — Acceptance Criteria (BDD)
@@ -59,6 +59,9 @@ last_updated: 2026-12-14
 | `AC-41` | `FR-01.2` | Edge Case | A fork with both a live entry and a final record is counted once, and dead or PID-reused live entries with no record are dropped (drop clause depends on `OQ-06`) | `Passing` |
 | `AC-42` | `FR-01.2`, `FR-06.2` | Edge Case | Legacy `system-prompt` `open` records count in opens and first-request totals, and are excluded from paid cost | `Passing` |
 | `AC-43` | `FR-06.1` | Edge Case | `stats --card` excludes still-running `open` sessions (depends on `OQ-05`) | `Passing` |
+| `AC-44` | `FR-01.7` | Edge Case | Interactive opens without measured savings | `Passing` |
+| `AC-45` | `FR-01.7` | Edge Case | Mixed activity identifies its scope | `Passing` |
+| `AC-46` | `FR-06.6` | Edge Case | The share card labels completed opens | `Passing` |
 
 ---
 
@@ -300,3 +303,20 @@ last_updated: 2026-12-14
 - **GIVEN:** one completed terminal `open` fork and one still-running terminal `open` fork in the last seven days
 - **WHEN:** the developer runs `faber-cache stats --card`
 - **THEN:** the share card counts only the completed session and excludes the still-running fork
+
+### Launch checks
+
+#### Scenario AC-44: Interactive opens without measured savings
+- **GIVEN:** two interactive opens, one with missing usage, and no other work
+- **WHEN:** the developer requests the daily summary
+- **THEN:** the total reports two opens with savings unavailable for those opens
+
+#### Scenario AC-45: Mixed activity identifies its scope
+- **GIVEN:** both an interactive open and a measured headless saving
+- **WHEN:** the daily summary is printed
+- **THEN:** the summary makes clear that the saving excludes interactive opens
+
+#### Scenario AC-46: The share card labels completed opens
+- **GIVEN:** two completed terminal opens and no headless runs
+- **WHEN:** the developer prints the card
+- **THEN:** the text counts two opens and identifies their savings as unmeasured while the exported format remains version 2

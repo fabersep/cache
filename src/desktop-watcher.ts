@@ -1,4 +1,5 @@
 import { ChildProcess, spawn } from 'node:child_process';
+import { FIVE_MINUTES_MS, fiveMinuteCache, SHORT_CACHE_REASON } from './claude-settings.js';
 import { appendDesktopRecord } from './records.js';
 import {
   defaultKeepWarm,
@@ -68,6 +69,7 @@ export interface KeepWarmPlanResult {
   cost: DesktopCostEstimate | null;
   keepAwakeSetting: boolean;
   keepAwakeNote: string;
+  offReason?: string;
 }
 
 /**
@@ -96,7 +98,8 @@ export function planDesktopKeepWarm(
   const settings = loadDesktopPluginSettings(home);
   const raw = opts.until.trim().toLowerCase();
 
-  if (raw === 'no' || raw === 'off' || raw === 'none') {
+  const short = fiveMinuteCache(base.project);
+  if (short || raw === 'no' || raw === 'off' || raw === 'none') {
     reg.update(base.id, (b) => {
       b.keepWarm = {
         ...(b.keepWarm ?? defaultKeepWarm(settings.keepAwake)),
@@ -115,6 +118,7 @@ export function planDesktopKeepWarm(
       cost: null,
       keepAwakeSetting: settings.keepAwake,
       keepAwakeNote: 'keep-warm is off',
+      ...(short ? { offReason: SHORT_CACHE_REASON } : {}),
     };
   }
 
@@ -353,8 +357,10 @@ export class DesktopKeepWarmWatcher {
       return { action: 'exit', code: WATCHER_EXIT_STOP, reason: 'fork-stop' };
     }
 
+    if (this.turnedOff) return { action: 'idle', reason: 'off' };
+    const short = fiveMinuteCache(base.project);
     const firstStep = !this.initialized;
-    this.initOnce(base, nowMs);
+    if (!short) this.initOnce(base, nowMs);
 
     // FR-02.3 / AC-33: replaced base -> record "replaced", release sleep hold, stay idle without exiting.
     if (base.status === 'replaced') {
@@ -375,19 +381,19 @@ export class DesktopKeepWarmWatcher {
     // Only an off recorded after the watcher started counts: its own start records keep-warm as on.
     // A replaced base (above) stays idle first (AC-33). Once off, the watcher only idles and writes nothing,
     // so a keep-warm turned on again later is never overwritten by it.
-    if (this.turnedOff) return { action: 'idle', reason: 'off' };
-    if (!firstStep && base.keepWarm?.enabled === false) {
+    if (short || (!firstStep && base.keepWarm?.enabled === false)) {
       this.turnedOff = true;
       this.releaseHold();
       const offPromptMs = Math.max(tsOrZero(base.lastBasePromptAt), tsOrZero(base.lastForkStartAt));
       const offActivityMs = Math.max(this.watcherStartMs, offPromptMs, tsOrZero(base.keepWarm?.lastPingAt));
       // A lapsed cache (FR-03.7): exiting would wake the base and write it again, so stay idle instead.
-      const silent = this.lapsed || nowMs - offActivityMs >= this.lifetimeMs;
+      const silent = this.lapsed || nowMs - offActivityMs >= (short ? FIVE_MINUTES_MS : this.lifetimeMs);
       this.reg.update(base.id, (b) => {
         const prev = b.keepWarm ?? defaultKeepWarm(this.keepAwakeSetting);
-        if (prev.enabled !== false) return; // turned on again meanwhile: leave the new plan alone
+        if (!short && prev.enabled !== false) return; // turned on again meanwhile: leave the new plan alone
         b.keepWarm = {
           ...prev,
+          enabled: false,
           until: null,
           state: 'off',
           // stoppedAt marks a stop wake (status counts it as activity and as a paid wake): only on exit.

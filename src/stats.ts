@@ -193,8 +193,9 @@ export function formatStatsRow(r: StatsRow): string {
     const lines = [
       `${r.project}  (${r.engine}, terminal base route, ${r.profile} profile)`,
       `  opens:  ${r.opens ?? 0} forks${active} of ${plural(r.builds, 'base build')}; ${plural(r.pings ?? 0, 'keep-warm ping')} wrote ${r.pingCacheWrite ?? 0} tokens`,
-      `  cost:   paid ${paid} for builds and pings`,
+      `  cost:   paid ${paid} for builds, warm-ups and pings`,
     ];
+    if (r.opens) lines.push('  Savings for interactive opens are not measured.');
     if (r.churnWarning) lines.push(`  warning: ${r.churnWarning.message}`);
     return lines.join('\n');
   }
@@ -207,6 +208,7 @@ export function formatStatsRow(r: StatsRow): string {
       `  cache:  first-request totals ${r.rawCacheRead ?? 0} read, ${r.rawCacheWrite ?? 0} written`,
       `  cost:   paid ${paid}`,
     ];
+    if (r.opens) lines.push('  Savings for interactive opens are not measured.');
     if (r.churnWarning) lines.push(`  warning: ${r.churnWarning.message}`);
     return lines.join('\n');
   }

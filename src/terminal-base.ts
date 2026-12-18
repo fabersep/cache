@@ -7,6 +7,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FIVE_MINUTES_MS, fiveMinuteCache, SHORT_CACHE_REASON } from './claude-settings.js';
 import { Config, projectConfig, resolveProfile, resolveProject, Profile } from './config.js';
 import {
   claudeLoginId,
@@ -77,6 +78,8 @@ export interface TerminalBase {
   /** The last ping's first-request write, for the cost line (`R-03`). */
   lastPingWrite?: number | null;
   build: Usage | null;
+  /** An explicit five-minute setting when this base was written. */
+  shortCache?: boolean;
   /** The first request of the warm-up resume after the build, when it succeeded (FR-01.3). */
   warmup?: Usage | null;
   /** When the first fork's first request was reported (it writes the interactive part, FR-01.3). */
@@ -396,14 +399,26 @@ export function effortMaySplitCache(model: string, env: NodeJS.ProcessEnv = proc
   return true;
 }
 
-export function lifetimeMs(config: Config): number {
-  return config.lifetimeMin * 60_000;
+type LifetimeSource = Pick<TerminalBase, 'project' | 'shortCache'> & { build?: Usage | null };
+
+export function lifetimeMs(config: Config, base?: LifetimeSource): number {
+  const configured = config.lifetimeMin * 60_000;
+  // Missing split counts give no evidence about the TTL. A reported zero only counts with a write.
+  const build = base?.build;
+  const shortWrite = build && build.cacheWrite > 0 && build.cacheWrite1h === 0;
+  return base && (shortWrite || base.shortCache || fiveMinuteCache(base.project))
+    ? Math.min(configured, FIVE_MINUTES_MS)
+    : configured;
 }
 
 /** Current while the last read is younger than the lifetime less the margin (FR-02.1). */
 export function isCurrent(config: Config, base: TerminalBase, nowMs: number): boolean {
   if (base.status !== 'current') return false;
-  return nowMs - Date.parse(base.lastReadAt) <= (config.lifetimeMin - config.marginMin) * 60_000;
+  const ttl = lifetimeMs(config, base);
+  const margin = config.marginMin * 60_000;
+  // A full five-minute margin would make a short base expire as soon as it was created.
+  const effectiveMargin = ttl <= FIVE_MINUTES_MS && margin >= ttl ? ttl / 10 : margin;
+  return nowMs - Date.parse(base.lastReadAt) <= ttl - effectiveMargin;
 }
 
 export type OpenCase = 'warm' | 'cold' | 'expired' | 'packet changed';
@@ -665,6 +680,7 @@ export async function buildTerminalBase(
         forks: 0,
         pings: 0,
         build: run.first,
+        ...(fiveMinuteCache(t.projectDir) ? { shortCache: true } : {}),
         warmup,
         firstForkAt: null,
         firstForkWrite: null,
@@ -787,20 +803,11 @@ export function applyKeepWarm(
   const store = new TerminalStore(home);
   const existing = store.watcher(base.key);
   const alive = isWatcherAlive(existing, opts.nowMs);
-  if (choice.kind === 'off') {
-    if (alive) {
-      store.update((d) => {
-        const w = d.watchers[base.key];
-        if (w) {
-          w.state = 'stopped';
-          w.keepAwakeActive = false;
-          w.owner = `stopped-${w.owner}`;
-        }
-      });
-      stopWatcherProcess(existing);
-      return { line: 'keep-warm: stopped for this base', started: false, stopped: true };
-    }
-    return { line: null, started: false, stopped: false };
+  const short = lifetimeMs(config, base) <= FIVE_MINUTES_MS;
+  if (choice.kind === 'off' || short) {
+    const stopped = alive && stopTerminalWatchers(home, { key: base.key, nowMs: opts.nowMs }) > 0;
+    const line = short ? `keep-warm off because ${SHORT_CACHE_REASON}` : stopped ? 'keep-warm: stopped for this base' : null;
+    return { line, started: false, stopped };
   }
   const settings = terminalSettings(config, base.project);
   const untilMs = choice.kind === 'until' ? choice.untilMs : opts.nowMs + settings.keepWarmHours * 3_600_000;
