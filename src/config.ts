@@ -34,6 +34,8 @@ export interface Config {
   lifetimeMin: number;
   marginMin: number;
   bar: number;
+  /** Daily update check and notices (feature 13 FR-06.2); true by default. */
+  updateCheck?: boolean;
   limits: Limits;
   projects: Record<string, ProjectConfig>;
 }

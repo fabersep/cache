@@ -36,7 +36,15 @@ import { computeStats, formatStatsRow } from './stats.js';
 import { buildCard, CardRefusedError, computeSummary, formatCard, formatDesktopRoute, formatTotals, PeriodConflictError, resolvePeriod } from './summary.js';
 import { getPackageVersion } from './version.js';
 import { desktopRuntimeVersion, healthLabel, healthWarningLine, logError, REPORT_LINE, unexpectedErrorLine } from './health.js';
-import { buildReport, loadReportFile, sendReport } from './report.js';
+import { buildReport, desktopPluginVersion, loadReportFile, sendReport } from './report.js';
+import {
+  desktopUpdateLine,
+  maybePrintTerminalNotice,
+  maybeStartDailyCheck,
+  runBackgroundUpdateCheck,
+  runUpdateCommand,
+  statusLineUpdateSegment,
+} from './update.js';
 
 const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a warm prompt cache
 
@@ -65,6 +73,7 @@ Usage (--project defaults to the current folder):
                       [--project <dir>] [--timeout <seconds>] [--live-tools]
                       [--list | --json | --measure [<tool>]]
   faber-cache model [<name>] [--project <dir>] [--unset]
+  faber-cache update [--check] [--json]
   faber-cache mcp
 
 Files live in ${'$'}FABER_CACHE_HOME (default ~/.faber/cache).`;
@@ -93,6 +102,7 @@ const OPTIONS = {
   print: { type: 'boolean' },
   send: { type: 'string' },
   unset: { type: 'boolean' },
+  check: { type: 'boolean' },
   json: { type: 'boolean' },
   list: { type: 'boolean' },
   measure: { type: 'boolean' },
@@ -159,6 +169,10 @@ async function main(argv: string[]): Promise<number> {
     serveStdio();
     return -1;
   }
+  if (cmd === '_update-check-bg') {
+    await runBackgroundUpdateCheck(cacheHome());
+    return 0;
+  }
   // Split at the first `--` for `open` so per-fork Claude Code args stay separate from `faber-cache` options (FR-01.4).
   const dashIdx = cmd === 'open' ? rest.indexOf('--') : -1;
   const parseInput = dashIdx >= 0 ? rest.slice(0, dashIdx) : rest;
@@ -181,6 +195,27 @@ async function main(argv: string[]): Promise<number> {
   };
   if (req.uses !== undefined && (!Number.isInteger(req.uses) || req.uses < 1)) throw new CacheError('--uses must be a whole number of at least 1');
 
+  if (cmd === 'open') {
+    // Start the daily check before interactive open blocks for the session (FR-04.3).
+    maybeStartDailyCheck(ctx.home, ctx.config, { cmd, json: values.json });
+  }
+
+  const exitCode = await dispatchCommand(cmd, positionals, extraOpenArgs, values, ctx, req);
+  maybePrintTerminalNotice(ctx.home, ctx.config, { cmd, json: values.json });
+  if (cmd !== 'open') {
+    maybeStartDailyCheck(ctx.home, ctx.config, { cmd, json: values.json });
+  }
+  return exitCode;
+}
+
+async function dispatchCommand(
+  cmd: string,
+  positionals: string[],
+  extraOpenArgs: string[],
+  values: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>['values'],
+  ctx: ReturnType<typeof defaultContext>,
+  req: TaskRequest,
+): Promise<number> {
   switch (cmd) {
     case 'init': {
       const config = loadConfig();
@@ -370,6 +405,8 @@ async function main(argv: string[]): Promise<number> {
       } else {
         line = ctxLine;
       }
+      const updateSeg = statusLineUpdateSegment(ctx.home, ctx.config);
+      if (updateSeg) line = [line, updateSeg].filter(Boolean).join(' · ');
       if (line) console.log(line);
       return 0;
     }
@@ -396,6 +433,8 @@ async function main(argv: string[]): Promise<number> {
           );
         }
         console.error(`title: ${res.title}`);
+        const updateNote = desktopUpdateLine(ctx.home, ctx.config, { pluginVersion: desktopPluginVersion() });
+        if (updateNote) console.error(`update: ${updateNote}`);
       }
       return 0;
     }
@@ -813,6 +852,8 @@ async function main(argv: string[]): Promise<number> {
       if (d.desktopUsage.message) console.log(`desktop usage: ${d.desktopUsage.message}`);
       return 0;
     }
+    case 'update':
+      return runUpdateCommand({ check: values.check, json: values.json }, { home: ctx.home });
     default:
       console.error(`unknown command "${cmd}"\n\n${HELP}`);
       return 2;

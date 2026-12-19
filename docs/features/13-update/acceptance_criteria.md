@@ -2,8 +2,8 @@
 id: feature.update.acceptance_criteria
 type: acceptance_criteria
 feature: update
-status: draft
-last_updated: 2026-12-18
+status: verified
+last_updated: 2026-12-19
 ---
 
 # Update Command and Update Notice — Acceptance Criteria (BDD)
@@ -18,69 +18,69 @@ Unless a scenario says otherwise: the running `faber-cache` is 0.12.0, installed
 
 | Scenario ID | Requirement | Group | Summary | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `AC-01` | `FR-01.1` | Happy Path | Newer version installed, `0.12.0 → 0.13.0` | `Pending` |
-| `AC-02` | `FR-01.2` | Happy Path | Already newest: nothing installed | `Pending` |
-| `AC-03` | `FR-01.2` | Edge Case | Running newer than registry: nothing installed | `Pending` |
-| `AC-04` | `FR-01.3` | Edge Case | pnpm install: pnpm command printed, exit 1 | `Pending` |
-| `AC-05` | `FR-01.3` | Edge Case | `npx` run: says nothing to install | `Pending` |
-| `AC-06` | `FR-01.3` | Edge Case | Global folder not writable: npm command, no `sudo` | `Pending` |
-| `AC-07` | `FR-01.4` | Error Handling | Install fails: error, npm command, exit 1 | `Pending` |
-| `AC-08` | `FR-01.4` | Error Handling | Install fails: no plugin command runs | `Pending` |
-| `AC-09` | `FR-01.5` | Error Handling | Registry unreachable: one line, exit 2, nothing run | `Pending` |
-| `AC-10` | `FR-02.1` | Happy Path | Older plugin updated, `plugin 0.12.0 → 0.13.0` | `Pending` |
-| `AC-11` | `FR-02.5` | Happy Path | Plugin updated: new-session line printed | `Pending` |
-| `AC-12` | `FR-02.2`, `FR-02.5` | Edge Case | Plugin already newest: no plugin command, no new-session line | `Pending` |
-| `AC-13` | `FR-02.3` | Edge Case | Plugin not installed: skipped, exit 0 | `Pending` |
-| `AC-14` | `FR-02.3` | Edge Case | `claude` not found: skipped, exit 0 | `Pending` |
-| `AC-15` | `FR-02.4` | Error Handling | Plugin step fails: error and plugin commands, exit 1 | `Pending` |
-| `AC-16` | `FR-02.4` | Error Handling | Plugin step fails: new package stays installed | `Pending` |
-| `AC-17` | `FR-03.1`, `FR-03.2` | Happy Path | `--check`, package older: versions shown, exit 1, nothing installed | `Pending` |
-| `AC-18` | `FR-03.2` | Happy Path | `--check`, all newest: exit 0 | `Pending` |
-| `AC-19` | `FR-03.2` | Edge Case | `--check`, only plugin older: exit 1 | `Pending` |
-| `AC-20` | `FR-03.3` | Error Handling | `--check`, registry unreachable: exit 2 | `Pending` |
-| `AC-21` | `FR-03.4` | Happy Path | `--check --json`: one object with the named fields | `Pending` |
-| `AC-22` | `FR-03.4` | Edge Case | `--check --json`, plugin not found: `plugin` is null | `Pending` |
-| `AC-23` | `FR-03.4` | Error Handling | `--check --json`, registry unreachable: one object with `error`, exit 2 | `Pending` |
-| `AC-24` | `FR-04.1` | Happy Path | One check in 24 hours | `Pending` |
-| `AC-25` | `FR-04.1` | Edge Case | Failed check not retried within 24 hours | `Pending` |
-| `AC-26` | `FR-04.2` | Edge Case | Slow registry: command does not wait | `Pending` |
-| `AC-27` | `FR-04.2` | Edge Case | Check error: command output and status unchanged | `Pending` |
-| `AC-28` | `FR-04.3` | Happy Path | `desktop-base` starts the check | `Pending` |
-| `AC-29` | `FR-04.3` | Edge Case | MCP server: no check | `Pending` |
-| `AC-30` | `FR-04.3` | Edge Case | Plugin hook: no check | `Pending` |
-| `AC-31` | `FR-04.3` | Edge Case | Status line: no check | `Pending` |
-| `AC-32` | `FR-04.3` | Edge Case | Keep-warm watcher: no check | `Pending` |
-| `AC-33` | `FR-04.3` | Edge Case | Started by FaberSEP Cache: no check | `Pending` |
-| `AC-34` | `FR-04.3` | Edge Case | `CI` set: no check | `Pending` |
-| `AC-63` | `FR-04.3` | Edge Case | `--json` run: no check | `Pending` |
-| `AC-35` | `FR-04.4` | Error Handling | Broken result file: treated as never checked, replaced | `Pending` |
-| `AC-36` | `FR-05.2` | Happy Path | Notice line on standard error, standard output unchanged | `Pending` |
-| `AC-37` | `FR-05.1` | Edge Case | `open`: no notice | `Pending` |
-| `AC-38` | `FR-05.1` | Edge Case | MCP server: output only protocol messages | `Pending` |
-| `AC-39` | `FR-05.1` | Edge Case | `desktop-base`: no terminal notice line | `Pending` |
-| `AC-40` | `FR-05.1` | Edge Case | `--version`: no notice | `Pending` |
-| `AC-41` | `FR-05.1` | Edge Case | `update` and `update --check`: no extra notice | `Pending` |
-| `AC-42` | `FR-05.3` | Edge Case | At most once a day | `Pending` |
-| `AC-43` | `FR-05.3` | Edge Case | Standard error not a terminal: no notice | `Pending` |
-| `AC-44` | `FR-05.3` | Edge Case | `--json`: no notice | `Pending` |
-| `AC-45` | `FR-05.3` | Edge Case | `CI` set: no notice | `Pending` |
-| `AC-46` | `FR-05.2` | Edge Case | Running newer than stored newest: no notice | `Pending` |
-| `AC-47` | `FR-06.1` | Happy Path | Environment opt-out: no check | `Pending` |
-| `AC-48` | `FR-06.1` | Happy Path | Environment opt-out: no notice | `Pending` |
-| `AC-49` | `FR-06.2` | Happy Path | Config opt-out: no check | `Pending` |
-| `AC-50` | `FR-06.3` | Happy Path | Opt-out: `update --check` still reads the registry | `Pending` |
-| `AC-51` | `FR-06.3` | Happy Path | Opt-out: `update` still reads the registry | `Pending` |
-| `AC-52` | `FR-07.1` | Happy Path | `desktop-base` writes the `update:` note to standard error | `Pending` |
-| `AC-53` | `FR-07.1` | Happy Path | Base skill report repeats the update text | `Pending` |
-| `AC-54` | `FR-07.2`, `FR-07.3` | Happy Path | Band shows the package update line | `Pending` |
-| `AC-55` | `FR-07.2` | Edge Case | Band makes no network request | `Pending` |
-| `AC-56` | `FR-07.3` | Happy Path | Plugin older than command: band shows plugin line | `Pending` |
-| `AC-57` | `FR-07.3` | Edge Case | Both apply: only the package update line | `Pending` |
-| `AC-58` | `FR-07.3` | Happy Path | Plugin older: `desktop-base` note names the plugin | `Pending` |
-| `AC-59` | `FR-07.4` | Happy Path | Status line shows `update 0.13.0` | `Pending` |
-| `AC-60` | `FR-07.5` | Edge Case | Opt-out hides the band line | `Pending` |
-| `AC-61` | `FR-07.5` | Edge Case | Opt-out: no `update:` note from `desktop-base` | `Pending` |
-| `AC-62` | `FR-07.5` | Edge Case | Opt-out hides the status line segment | `Pending` |
+| `AC-01` | `FR-01.1` | Happy Path | Newer version installed, `0.12.0 → 0.13.0` | `Verified` |
+| `AC-02` | `FR-01.2` | Happy Path | Already newest: nothing installed | `Verified` |
+| `AC-03` | `FR-01.2` | Edge Case | Running newer than registry: nothing installed | `Verified` |
+| `AC-04` | `FR-01.3` | Edge Case | pnpm install: pnpm command printed, exit 1 | `Verified` |
+| `AC-05` | `FR-01.3` | Edge Case | `npx` run: says nothing to install | `Verified` |
+| `AC-06` | `FR-01.3` | Edge Case | Global folder not writable: npm command, no `sudo` | `Verified` |
+| `AC-07` | `FR-01.4` | Error Handling | Install fails: error, npm command, exit 1 | `Verified` |
+| `AC-08` | `FR-01.4` | Error Handling | Install fails: no plugin command runs | `Verified` |
+| `AC-09` | `FR-01.5` | Error Handling | Registry unreachable: one line, exit 2, nothing run | `Verified` |
+| `AC-10` | `FR-02.1` | Happy Path | Older plugin updated, `plugin 0.12.0 → 0.13.0` | `Verified` |
+| `AC-11` | `FR-02.5` | Happy Path | Plugin updated: new-session line printed | `Verified` |
+| `AC-12` | `FR-02.2`, `FR-02.5` | Edge Case | Plugin already newest: no plugin command, no new-session line | `Verified` |
+| `AC-13` | `FR-02.3` | Edge Case | Plugin not installed: skipped, exit 0 | `Verified` |
+| `AC-14` | `FR-02.3` | Edge Case | `claude` not found: skipped, exit 0 | `Verified` |
+| `AC-15` | `FR-02.4` | Error Handling | Plugin step fails: error and plugin commands, exit 1 | `Verified` |
+| `AC-16` | `FR-02.4` | Error Handling | Plugin step fails: new package stays installed | `Verified` |
+| `AC-17` | `FR-03.1`, `FR-03.2` | Happy Path | `--check`, package older: versions shown, exit 1, nothing installed | `Verified` |
+| `AC-18` | `FR-03.2` | Happy Path | `--check`, all newest: exit 0 | `Verified` |
+| `AC-19` | `FR-03.2` | Edge Case | `--check`, only plugin older: exit 1 | `Verified` |
+| `AC-20` | `FR-03.3` | Error Handling | `--check`, registry unreachable: exit 2 | `Verified` |
+| `AC-21` | `FR-03.4` | Happy Path | `--check --json`: one object with the named fields | `Verified` |
+| `AC-22` | `FR-03.4` | Edge Case | `--check --json`, plugin not found: `plugin` is null | `Verified` |
+| `AC-23` | `FR-03.4` | Error Handling | `--check --json`, registry unreachable: one object with `error`, exit 2 | `Verified` |
+| `AC-24` | `FR-04.1` | Happy Path | One check in 24 hours | `Verified` |
+| `AC-25` | `FR-04.1` | Edge Case | Failed check not retried within 24 hours | `Verified` |
+| `AC-26` | `FR-04.2` | Edge Case | Slow registry: command does not wait | `Verified` |
+| `AC-27` | `FR-04.2` | Edge Case | Check error: command output and status unchanged | `Verified` |
+| `AC-28` | `FR-04.3` | Happy Path | `desktop-base` starts the check | `Verified` |
+| `AC-29` | `FR-04.3` | Edge Case | MCP server: no check | `Verified` |
+| `AC-30` | `FR-04.3` | Edge Case | Plugin hook: no check | `Verified` |
+| `AC-31` | `FR-04.3` | Edge Case | Status line: no check | `Verified` |
+| `AC-32` | `FR-04.3` | Edge Case | Keep-warm watcher: no check | `Verified` |
+| `AC-33` | `FR-04.3` | Edge Case | Started by FaberSEP Cache: no check | `Verified` |
+| `AC-34` | `FR-04.3` | Edge Case | `CI` set: no check | `Verified` |
+| `AC-63` | `FR-04.3` | Edge Case | `--json` run: no check | `Verified` |
+| `AC-35` | `FR-04.4` | Error Handling | Broken result file: treated as never checked, replaced | `Verified` |
+| `AC-36` | `FR-05.2` | Happy Path | Notice line on standard error, standard output unchanged | `Verified` |
+| `AC-37` | `FR-05.1` | Edge Case | `open`: no notice | `Verified` |
+| `AC-38` | `FR-05.1` | Edge Case | MCP server: output only protocol messages | `Verified` |
+| `AC-39` | `FR-05.1` | Edge Case | `desktop-base`: no terminal notice line | `Verified` |
+| `AC-40` | `FR-05.1` | Edge Case | `--version`: no notice | `Verified` |
+| `AC-41` | `FR-05.1` | Edge Case | `update` and `update --check`: no extra notice | `Verified` |
+| `AC-42` | `FR-05.3` | Edge Case | At most once a day | `Verified` |
+| `AC-43` | `FR-05.3` | Edge Case | Standard error not a terminal: no notice | `Verified` |
+| `AC-44` | `FR-05.3` | Edge Case | `--json`: no notice | `Verified` |
+| `AC-45` | `FR-05.3` | Edge Case | `CI` set: no notice | `Verified` |
+| `AC-46` | `FR-05.2` | Edge Case | Running newer than stored newest: no notice | `Verified` |
+| `AC-47` | `FR-06.1` | Happy Path | Environment opt-out: no check | `Verified` |
+| `AC-48` | `FR-06.1` | Happy Path | Environment opt-out: no notice | `Verified` |
+| `AC-49` | `FR-06.2` | Happy Path | Config opt-out: no check | `Verified` |
+| `AC-50` | `FR-06.3` | Happy Path | Opt-out: `update --check` still reads the registry | `Verified` |
+| `AC-51` | `FR-06.3` | Happy Path | Opt-out: `update` still reads the registry | `Verified` |
+| `AC-52` | `FR-07.1` | Happy Path | `desktop-base` writes the `update:` note to standard error | `Verified` |
+| `AC-53` | `FR-07.1` | Happy Path | Base skill report repeats the update text | `Verified` |
+| `AC-54` | `FR-07.2`, `FR-07.3` | Happy Path | Band shows the package update line | `Verified` |
+| `AC-55` | `FR-07.2` | Edge Case | Band makes no network request | `Verified` |
+| `AC-56` | `FR-07.3` | Happy Path | Plugin older than command: band shows plugin line | `Verified` |
+| `AC-57` | `FR-07.3` | Edge Case | Both apply: only the package update line | `Verified` |
+| `AC-58` | `FR-07.3` | Happy Path | Plugin older: `desktop-base` note names the plugin | `Verified` |
+| `AC-59` | `FR-07.4` | Happy Path | Status line shows `update 0.13.0` | `Verified` |
+| `AC-60` | `FR-07.5` | Edge Case | Opt-out hides the band line | `Verified` |
+| `AC-61` | `FR-07.5` | Edge Case | Opt-out: no `update:` note from `desktop-base` | `Verified` |
+| `AC-62` | `FR-07.5` | Edge Case | Opt-out hides the status line segment | `Verified` |
 
 ---
 

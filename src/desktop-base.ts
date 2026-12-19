@@ -9,6 +9,7 @@ import { withLockSync } from './lock.js';
 import { buildPacket, PACKET_HINT, Packet, PacketError, PacketFile, sha256 } from './packet.js';
 import { modelRatios } from './prices.js';
 import { appendDesktopRecord, recordPacketRender } from './records.js';
+import { getPackageVersion } from './version.js';
 
 /** Maximum bytes per desktop packet chunk file so every file fits one Read call (feature 06 FR-02.1, R-01). */
 export const MAX_DESKTOP_CHUNK_BYTES = 24_000;
@@ -245,6 +246,7 @@ export interface StartDesktopBaseResult {
 }
 
 interface DesktopBasesFile {
+  cliVersion?: string;
   bases: DesktopBaseRecord[];
 }
 
@@ -832,7 +834,7 @@ export class DesktopBaseRegistry {
 
   private mutate(fn: (data: DesktopBasesFile) => void): void {
     withLockSync(this.lockFile, () => {
-      const data: DesktopBasesFile = { bases: this.load() };
+      const data: DesktopBasesFile = { cliVersion: getPackageVersion(), bases: this.load() };
       fn(data);
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const tmp = `${this.file}.${process.pid}.tmp`;

@@ -2,8 +2,8 @@
 id: feature.update.prd
 type: prd
 feature: update
-status: draft
-last_updated: 2026-12-18
+status: verified
+last_updated: 2026-12-19
 ---
 
 # Update Command and Update Notice — Product Requirements Document (PRD)
@@ -16,10 +16,10 @@ last_updated: 2026-12-18
 
 | Capability | Target Release | Priority | Primary User / Caller | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **`faber-cache update`: the npm package and the desktop plugin in one command** | `v0.13` | `P0 (Must Have)` | Developer (terminal) | `Planned` |
-| **`faber-cache update --check`: report only** | `v0.13` | `P0 (Must Have)` | Developer, script, agent in a session | `Planned` |
-| **Daily version check and terminal notice** | `v0.13` | `P0 (Must Have)` | Developer (terminal) | `Planned` |
-| **Update notice in the desktop app (status band, base report) and the terminal status line** | `v0.13` | `P1 (Should Have)` | Developer (desktop app, Claude Code terminal) | `Planned` |
+| **`faber-cache update`: the npm package and the desktop plugin in one command** | `v0.13` | `P0 (Must Have)` | Developer (terminal) | `Implemented` |
+| **`faber-cache update --check`: report only** | `v0.13` | `P0 (Must Have)` | Developer, script, agent in a session | `Implemented` |
+| **Daily version check and terminal notice** | `v0.13` | `P0 (Must Have)` | Developer (terminal) | `Implemented` |
+| **Update notice in the desktop app (status band, base report) and the terminal status line** | `v0.13` | `P1 (Should Have)` | Developer (desktop app, Claude Code terminal) | `Implemented` |
 
 ---
 
@@ -149,7 +149,7 @@ flowchart TD
 | ID | Question / Dependency | Impact | Status |
 | :--- | :--- | :--- | :--- |
 | **OQ-01** | Should the terminal status line also show the notice? | UX | `Answered` (author, 2026-12-18): yes, a short segment from the stored result only (FR-07.4) |
-| **OQ-02** | How `faber-cache` finds the installed plugin's version: from `claude plugin list` output or from the plugin's manifest in the Claude plugins folder. `UNKNOWN: the list output format has not been checked.` | Compatibility | `Open` (build-time check; the behavior does not change) |
+| **OQ-02** | How `faber-cache` finds the installed plugin's version: from `claude plugin list` output or from the plugin's manifest in the Claude plugins folder. | Compatibility | `Answered` (2026-12-19): `claude plugin list --json` for `update` and `update --check`; the Claude plugin cache folder for `desktop-base`; `plugin/.claude-plugin/plugin.json` for the status band |
 | **OQ-03** | Default of the check: on (as proposed, with the opt-out of FR-06) or off until the developer turns it on. | Privacy | `Answered` (owner, 2026-12-18): on by default, with the opt-outs of FR-06 |
 | **OQ-04** | `--check` exit status when the package is newest but the plugin is older | Scripts | `Answered` (author, 2026-12-18): status 1, since `update` would change something (FR-03.2) |
 | **DEP-01** | The master PRD's privacy constraint ("local only, no telemetry") names this registry read and its opt-out. | Docs | `Done` (draft line added to the master PRD §6) |

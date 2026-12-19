@@ -15,6 +15,76 @@ export const DEFAULT_RECORDS_PATH = '~/.faber/cache/desktop-bases.json';
 /** At most this many sessions keep their observed usage in memory (FR-05.4); the oldest is dropped first. */
 export const MAX_LIVE_SESSIONS = 32;
 
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+
+function parseSemver(value) {
+  if (typeof value !== 'string') return null;
+  const m = SEMVER_RE.exec(value.trim());
+  if (!m) return null;
+  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), pre: m[4] ? m[4].split('.') : [] };
+}
+
+function isNewerVersion(candidate, current) {
+  const a = parseSemver(candidate);
+  const b = parseSemver(current);
+  if (!a || !b) return false;
+  if (a.major !== b.major) return a.major > b.major;
+  if (a.minor !== b.minor) return a.minor > b.minor;
+  if (a.patch !== b.patch) return a.patch > b.patch;
+  if (a.pre.length === 0 && b.pre.length === 0) return false;
+  if (a.pre.length === 0) return true;
+  if (b.pre.length === 0) return false;
+  const len = Math.max(a.pre.length, b.pre.length);
+  for (let i = 0; i < len; i++) {
+    const ai = a.pre[i];
+    const bi = b.pre[i];
+    if (ai === undefined) return false;
+    if (bi === undefined) return true;
+    if (ai === bi) continue;
+    const aNum = /^\d+$/.test(ai);
+    const bNum = /^\d+$/.test(bi);
+    if (aNum && bNum) return Number(ai) > Number(bi);
+    if (aNum) return false;
+    if (bNum) return true;
+    return ai > bi;
+  }
+  return false;
+}
+
+/**
+ * Feature 13 FR-07.2 / FR-07.3 / FR-07.5: optional update line for the status band.
+ * Reads only stored data; makes no network request. Package update wins when both apply.
+ */
+export function updateBandLine({ updateCheck = null, cliVersion = null, pluginVersion = null, disabled = false } = {}) {
+  if (disabled) return null;
+  const latest = updateCheck && typeof updateCheck.latest === 'string' ? updateCheck.latest.trim() : null;
+  const cli = typeof cliVersion === 'string' ? cliVersion.trim() : null;
+  const plugin = typeof pluginVersion === 'string' ? pluginVersion.trim() : null;
+  if (latest && cli && isNewerVersion(latest, cli)) {
+    return `faber-cache ${latest} available: run faber-cache update`;
+  }
+  if (cli && plugin && isNewerVersion(cli, plugin)) {
+    return `plugin ${plugin} is older than faber-cache ${cli}: run faber-cache update`;
+  }
+  return null;
+}
+
+function parentDir(filePath) {
+  const idx = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+  return idx > 0 ? filePath.slice(0, idx) : '.';
+}
+
+function pluginManifestPath() {
+  try {
+    const u = new URL('../.claude-plugin/plugin.json', import.meta.url);
+    let p = decodeURIComponent(u.pathname);
+    if (/^\/[A-Za-z]:\//.test(p)) p = p.slice(1);
+    return p;
+  } catch {
+    return null;
+  }
+}
+
 function tsOrZero(iso) {
   if (!iso || typeof iso !== 'string') return 0;
   const t = Date.parse(iso);
@@ -197,6 +267,7 @@ export function statusBand({
   live = null,
   nowMs = Date.now(),
   lifetimeMs,
+  updateLine = null,
 }) {
   if (recordsUnreadable || !base) return { text: '', tone: null };
   const usage = mergeLiveUsage((sessionId && base.sessionUsage && base.sessionUsage[sessionId]) || null, live);
@@ -268,7 +339,8 @@ export function statusBand({
     if (ctxPart) parts.push(ctxPart);
   }
   if (needsReport) parts.push(REPORT_LINE);
-  const text = `${expired || needsReport ? `${WARN_MARK} ` : ''}faber-cache ${parts.join(' \u00b7 ')}`;
+  const baseLine = `${expired || needsReport ? `${WARN_MARK} ` : ''}faber-cache ${parts.join(' \u00b7 ')}`;
+  const text = updateLine ? `${baseLine}\n${updateLine}` : baseLine;
   const broken = Boolean(base.health && base.health.state === 'broken');
   const tone = expired || broken || keepWarmFailed ? 'alarm' : needsReport ? 'warning' : null;
   return { text, tone };
@@ -331,17 +403,64 @@ export async function renderStatusBandView($, e, options = {}) {
   const liveBySession = options.live || null;
 
   let bases = null;
+  let parsedBases = null;
   let recordsUnreadable = false;
   try {
     const raw = await $.fs.read(recordsPath);
-    const parsed = JSON.parse(typeof raw === 'string' ? raw : String(raw ?? ''));
-    bases = Array.isArray(parsed?.bases) ? parsed.bases : [];
+    parsedBases = JSON.parse(typeof raw === 'string' ? raw : String(raw ?? ''));
+    bases = Array.isArray(parsedBases?.bases) ? parsedBases.bases : [];
   } catch {
     recordsUnreadable = true;
   }
 
   const ctx = await sessionContext($, e);
   const match = recordsUnreadable ? null : findMatchingBase(bases, ctx);
+
+  let updateLine = null;
+  if (match) {
+    const cacheDir = parentDir(recordsPath);
+    let updateDisabled = false;
+    try {
+      const rawCfg = await $.fs.read(`${cacheDir}/config.json`);
+      const cfg = JSON.parse(typeof rawCfg === 'string' ? rawCfg : String(rawCfg ?? ''));
+      if (cfg && typeof cfg === 'object' && cfg.updateCheck === false) updateDisabled = true;
+    } catch {
+      // Missing or unreadable config keeps default (updateCheck enabled).
+    }
+
+    if (!updateDisabled) {
+      let updateCheck = null;
+      try {
+        const rawCheck = await $.fs.read(`${cacheDir}/update-check.json`);
+        const parsed = JSON.parse(typeof rawCheck === 'string' ? rawCheck : String(rawCheck ?? ''));
+        if (parsed && typeof parsed === 'object') updateCheck = parsed;
+      } catch {
+        updateCheck = null;
+      }
+
+      let pluginVersion = typeof options.pluginVersion === 'string' ? options.pluginVersion : null;
+      if (!pluginVersion) {
+        const manifest = pluginManifestPath();
+        if (manifest) {
+          try {
+            const rawManifest = await $.fs.read(manifest);
+            const parsed = JSON.parse(typeof rawManifest === 'string' ? rawManifest : String(rawManifest ?? ''));
+            if (parsed && typeof parsed.version === 'string') pluginVersion = parsed.version;
+          } catch {
+            pluginVersion = null;
+          }
+        }
+      }
+
+      const cliVersion =
+        (typeof options.cliVersion === 'string' && options.cliVersion) ||
+        (typeof parsedBases?.cliVersion === 'string' && parsedBases.cliVersion) ||
+        (typeof updateCheck?.cliVersion === 'string' && updateCheck.cliVersion) ||
+        null;
+
+      updateLine = updateBandLine({ updateCheck, cliVersion, pluginVersion, disabled: false });
+    }
+  }
 
   return statusBand({
     base: match?.base ?? null,
@@ -353,6 +472,7 @@ export async function renderStatusBandView($, e, options = {}) {
     live: (liveBySession && ctx.sessionId && liveBySession[ctx.sessionId]) || null,
     nowMs,
     lifetimeMs: options.lifetimeMs,
+    updateLine,
   });
 }
 

@@ -39,6 +39,7 @@ If this command fails, show its guidance and stop before planning keep-warm.
 - `sub-base of base <id> (started HH:MM): ...` — this session is a fork of a base, so the packet is already in its context. No file is listed: **read no file** and go on to Step 4.
 - `warning: a base of this project on <model> was already active (...)` — keep the line for the reply in Step 6. The base is recorded anyway.
 - `title: <title>` — the title for Step 5.
+- `update: <text>` — an available update note (optional); repeat `<text>` once in the reply in Step 6.
 
 ## Step 3: Read every listed packet file
 
@@ -82,3 +83,4 @@ Reply concisely in **one** message, and ask nothing:
 3. Keep-warm: the end time, the estimated cost of one ping and of a fully idle span until the end time next to the cost of writing the base again (marked as estimated), and the keep-awake note from the plan (on macOS by default the computer stays awake until the end time; `keepAwake: false` in `~/.faber/cache/desktop-plugin.json` turns it off). Add: to stop or change it, run `faber-cache desktop-keep-warm-plan --until no` (or a new time) here. If keep-warm is off, say so in one line.
 4. For a five-minute cache, say that a fork after five idle minutes can write the context again. Otherwise give this exact one-line usage note for the assumed one-hour cache:
    `Fork this base for each task (keep forks on this base's model and effort); a new fork inside the hour keeps it warm; a new session without Fork does not use it.`
+5. If Step 2 printed an `update: <text>` line, include `<text>` once in the reply.
