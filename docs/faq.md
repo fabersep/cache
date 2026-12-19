@@ -51,6 +51,9 @@ When you want a fresh session for the same task, run `/faber-handoff`, fork the 
 **Can I run several tasks at once?**
 In the terminal, `faber-cache run` runs headless tasks as forks of one base, four at a time; a Claude Code session can also hand read-only tasks to it through the MCP server. [Terminal guide](guide.md#2-run-headless-tasks-several-at-once)
 
+**A fork shows a new message "just now" about a background command. Did something run?**
+No. While keep-warm is on, the base's watcher runs as a background command, so every fork copies a record of it starting but never of it ending. Claude Code adds a note about it to the fork when you fork ("This conversation is a copy") and again after the app restarts ("stopped", "No completion record was found"). The note makes the fork look newly active, but nothing ran: no model request, no usage, and the fork's cache is not warmed. The status band shows the fork's real cache state. The note comes from Claude Code, not from Cache, and you can ignore it.
+
 **How do I know it works?**
 The desktop status band shows whether the base is likely warm, its pings and forks, and what each fork read from cache. `faber-cache stats --today` shows the day's cost and saving; `faber-cache doctor` explains a fork that read less than expected.
 
