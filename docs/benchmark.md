@@ -2,12 +2,12 @@
 id: project.faber-cache.benchmark
 type: research
 status: draft
-last_updated: 2026-12-18
+last_updated: 2026-12-19
 ---
 
 # Savings benchmark
 
-> **What this page is:** the measured answer to the two claims FaberSEP Cache makes to a Claude Code user: (1) a new session starts much cheaper as a fork of a warm base than as a fresh session, and (2) a working day costs less in total, because cheap starts let you move to a new session at about 150K to 200K of context instead of letting one session grow. Spec: [feature 12](features/12-savings-benchmark/prd.md). Scripts and raw results: [`bench/`](../bench/README.md).
+> **What this page is:** the measured answer to the two claims FaberSEP Cache makes to a Claude Code user: (1) a new session starts much cheaper as a fork of a warm base than as a fresh session, and (2) a working day costs less in total, because cheap starts let you start each task in a fresh fork instead of letting one session grow. Spec: [feature 12](features/12-savings-benchmark/prd.md). Scripts and raw results: [`bench/`](../bench/README.md).
 
 Every dollar figure is priced at **Claude Opus 5.5 list prices** (input $4, one-hour cache write $8, cache read $0.20, output $20 per million tokens) from each request's own token counts, whatever model ran it. Scripted runs use Haiku 5.5 for their own cost; their token counts carry over to other models, their dollar figures here are Opus-priced and labelled.
 
@@ -42,8 +42,6 @@ For every fork, its **first request** is compared with the same start as a fresh
 The day's total is every request of every base and fork, each request once, in the session that sent it (a fork's file can hold its parent's requests under the fork's own ID; those are dropped by message ID).
 
 The comparison is **a model built from the day's measured request sizes, not a second run**: the forks' own requests in time order as one session that started fresh once with the project context, each request reading the session's context so far and writing its own new part. Two variants: it compacts when it reaches 500K, or 200K. A compaction is one request that reads the whole context and writes a 5K summary as output; the next context is the head, the project context and a 50K summary, written again. An idle gap of over an hour between two requests makes the next one write the whole context again. A third baseline is every fork as a fresh session.
-
-Forks that went past 200K are listed with their cost above 150K and the estimated cost had they been handed off at 150K (a 5K summary, then a new fork of the base).
 
 ## Gap check (`FR-04`)
 

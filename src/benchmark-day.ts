@@ -6,8 +6,6 @@ import {
   forkStart,
   ForkStart,
   forkSteps,
-  handoffEstimate,
-  HandoffEstimate,
   OPUS_LIST,
   requestCost,
   requestSize,
@@ -175,7 +173,6 @@ export interface DayFigures {
   compactions200: number;
   idleRewrites: number;
   peak500: number;
-  longForks: HandoffEstimate[];
 }
 
 export interface SurfaceReport {
@@ -276,7 +273,6 @@ function surfaceFigures(
   const steps: StreamStep[] = [];
   let forksTotal = 0;
   let allFresh = 0;
-  const longForks: HandoffEstimate[] = [];
   forkInputs.forEach((f, i) => {
     f.label = `${surface} fork ${i + 1}`;
     const reqs = reader.ownRequests(f.session, f.parent) ?? [];
@@ -308,8 +304,6 @@ function surfaceFigures(
       own[0].output * w.output +
       own.slice(1).reduce((n, r) => n + requestCost(r, w), 0);
     steps.push(...forkSteps(own, f.basePrefix));
-    const h = handoffEstimate(f.label, own, f.basePrefix, w);
-    if (h) longForks.push(h);
   });
   // SC-04 per base: each base against the savings of its own forks.
   for (const b of bases) {
@@ -339,7 +333,6 @@ function surfaceFigures(
       compactions200: c200.compactions,
       idleRewrites: c500.idleRewrites,
       peak500: c500.peak,
-      longForks,
     },
   };
 }
@@ -686,11 +679,6 @@ export function dayMarkdown(r: DayReport): string {
     out.push(`| Every fork as a fresh session | ${usd(s.day.allFresh)} | ${saved(s.day.withBase, s.day.allFresh)} |`);
     out.push('');
     if (s.day.idleRewrites) out.push(`The one-session model wrote its whole context again after ${s.day.idleRewrites} idle gap(s) over an hour.`, '');
-    if (s.day.longForks.length) {
-      out.push('| Fork past 200K | Peak | Cost above 150K | Had it been handed off at 150K |', '| :--- | ---: | ---: | ---: |');
-      for (const h of s.day.longForks) out.push(`| ${h.label} | ${k(h.peak)} | ${usd(h.costAbove)} | ${usd(h.estimatedAbove)} |`);
-      out.push('');
-    }
   }
   return out.join('\n');
 }

@@ -19,10 +19,6 @@ export const COMPACTION_OUTPUT = 5_000;
 export const COMPACTION_KEEP = 50_000;
 /** FR-03.2: an idle gap longer than this makes the next request write the whole context again. */
 export const IDLE_REWRITE_MS = 60 * 60_000;
-/** FR-03.4: the hand-off point and summary size of the hand-off estimate. */
-export const HANDOFF_AT = 150_000;
-export const HANDOFF_SUMMARY = 5_000;
-export const LONG_FORK = 200_000;
 /** SC-01: the base read share a fork's first request must reach. */
 export const BASE_READ_BAR = 0.95;
 /** AC-35: Haiku's higher price tier starts above this request size. */
@@ -305,35 +301,6 @@ export function simulateLongSession(steps: StreamStep[], o: LongSessionOptions, 
     }
   }
   return { cost, compactions, idleRewrites, peak };
-}
-
-export interface HandoffEstimate {
-  label: string;
-  peak: number;
-  /** What the fork's requests above 150K cost (FR-03.4). */
-  costAbove: number;
-  /** The same work had the fork been handed off at 150K: a summary, then a new fork of the base. */
-  estimatedAbove: number;
-}
-
-/**
- * FR-03.4, AC-12: for a fork that went past 200K, what its requests from the first one at or above
- * 150K cost, against the same steps in a new fork that starts from the base's prefix and a 5K summary
- * (the summary request reads the context and writes 5K as output).
- */
-export function handoffEstimate(label: string, requests: BenchRequest[], basePrefix: number, w: PriceRatios): HandoffEstimate | null {
-  const sizes = requests.map(requestSize);
-  const peak = sizes.length ? Math.max(...sizes) : 0;
-  if (peak <= LONG_FORK) return null;
-  const at = sizes.findIndex((s) => s >= HANDOFF_AT);
-  const above = requests.slice(at);
-  const costAbove = above.reduce((n, r) => n + requestCost(r, w), 0);
-  const ctxAtHandoff = at > 0 ? sizes[at - 1] : basePrefix;
-  const summary = ctxAtHandoff * w.read + HANDOFF_SUMMARY * w.output;
-  const steps = forkSteps(above, ctxAtHandoff);
-  const rest = simulateLongSession(steps, { head: basePrefix, projectContext: 0, compactAt: null, carried: HANDOFF_SUMMARY, priceStart: false }, w);
-  const start = basePrefix * w.read + HANDOFF_SUMMARY * w.write1h;
-  return { label, peak, costAbove, estimatedAbove: summary + start + rest.cost };
 }
 
 export function toUsd(equivalents: number, usdPerMTokInput: number = OPUS_LIST.usdPerMTokInput): number {
