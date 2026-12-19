@@ -10,7 +10,6 @@ import {
   forkStart,
   forkSteps,
   freshStartCost,
-  handoffEstimate,
   inputSideCost,
   OPUS_LIST,
   paybackFork,
@@ -197,15 +196,9 @@ test('AC-33: reaching the limit adds a compaction that reads the whole context a
   assert.equal(r.cost, start + step + compaction);
 });
 
-test('AC-12: a fork past 200K is listed with its peak, its cost above 150K and the hand-off estimate', () => {
-  const reqs: BenchRequest[] = [];
-  // Each request reads the previous one's prefix and writes its own 2K growth.
-  for (let size = 60_000; size <= 260_000; size += 2_000) reqs.push(req(size - 2_000, 1_998, 2, 500));
-  const h = handoffEstimate('desktop fork 2', reqs, 60_000, w)!;
-  assert.equal(h.peak, 260_000);
-  assert.ok(h.estimatedAbove < h.costAbove, 'handing off at 150K is cheaper');
-  assert.equal(handoffEstimate('short', reqs.slice(0, 3), 60_000, w), null);
-  const steps = forkSteps(reqs.slice(0, 2), 60_000);
+test('FR-03.2: forkSteps measures each request growth from the base prefix', () => {
+  const reqs: BenchRequest[] = [req(58_000, 1_998, 2, 500), req(60_000, 1_998, 2, 500)];
+  const steps = forkSteps(reqs, 60_000);
   assert.deepEqual(steps.map((s) => s.delta), [0, 2_000]);
 });
 
@@ -290,7 +283,7 @@ function fakeSurface(surface: 'terminal' | 'desktop', forks: ReturnType<typeof f
     forks: forks.map((f) => ({ ...f, base: `${surface} base 1` })),
     summary: summarizeStarts(forks, 0),
     baseCost: 0,
-    day: { withBase: 1, compact500: 2, compact200: 2, allFresh: 2, compactions500: 0, compactions200: 0, idleRewrites: 0, peak500: 0, longForks: [] },
+    day: { withBase: 1, compact500: 2, compact200: 2, allFresh: 2, compactions500: 0, compactions200: 0, idleRewrites: 0, peak500: 0 },
   };
 }
 

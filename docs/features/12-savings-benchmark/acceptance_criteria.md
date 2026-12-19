@@ -3,7 +3,7 @@ id: feature.savings-benchmark.acceptance_criteria
 type: acceptance_criteria
 feature: savings-benchmark
 status: in_review
-last_updated: 2026-12-18
+last_updated: 2026-12-19
 ---
 
 # Savings Benchmark (Claude Code, terminal and desktop) — Acceptance Criteria (BDD)
@@ -27,7 +27,7 @@ last_updated: 2026-12-18
 | `AC-09` | `FR-03` | Happy Path | Day total counts each session's own requests once | `Passing` |
 | `AC-10` | `FR-03` | Happy Path | Two one-long-session counterfactuals and the saving against each | `Passing` |
 | `AC-11` | `FR-03` | Edge Case | Idle gap over an hour makes the counterfactual rewrite its context | `Passing` |
-| `AC-12` | `FR-03` | Happy Path | Forks past 200K are listed with the hand-off estimate at 150K | `Passing` |
+| `AC-12` | `FR-03` | Happy Path | ~~Forks past 200K are listed with the hand-off estimate at 150K~~ | `Removed` (2026-12-19, feature 08 `OQ-04`) |
 | `AC-13` | `FR-03` | Happy Path | Counterfactual figures are labelled as a model | `Passing` |
 | `AC-14` | `FR-04` | Happy Path | Gap series without keep-warm: each fork's read share, misses marked | `Passing` |
 | `AC-15` | `FR-04` | Happy Path | Gap series with keep-warm: 65-minute fork's read and the pings between | `Passing` |
@@ -128,10 +128,8 @@ last_updated: 2026-12-18
 - **WHEN:** the one-long-session counterfactual reaches the first request after that gap
 - **THEN:** its next request writes the whole context of that session again at the one-hour write price
 
-#### Scenario AC-12: Forks past 200K and the hand-off estimate
-- **GIVEN:** a day where two forks went past 200K of context
-- **WHEN:** the report is written
-- **THEN:** it lists both forks with their peak context, what they cost above 150K, and the estimated cost had each been handed off at 150K with a 5K summary and a new fork
+#### Scenario AC-12: ~~Forks past 200K and the hand-off estimate~~ (`Removed`)
+Removed on 2026-12-19 with `FR-03.4` (feature 08 `OQ-04`, feature 08 `NG-06`); the ID is not reused.
 
 #### Scenario AC-13: Counterfactuals labelled as a model
 - **GIVEN:** any day report

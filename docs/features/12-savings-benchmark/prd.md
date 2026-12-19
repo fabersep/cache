@@ -3,12 +3,12 @@ id: feature.savings-benchmark.prd
 type: prd
 feature: savings-benchmark
 status: in_review
-last_updated: 2026-12-18
+last_updated: 2026-12-19
 ---
 
 # Savings Benchmark (Claude Code, terminal and desktop) — Product Requirements Document (PRD)
 
-> **Purpose:** A repeatable benchmark that proves, with measured token counts, the two claims FaberSEP Cache makes to a Claude Code user: **(1) a new session starts much cheaper** as a fork of a warm base than as a fresh session, and **(2) a working day costs less in total**, because cheap starts let the developer move to a new session at about 150K to 200K of context instead of letting one session grow to 400K to 500K. It replaces the headless A/B of 2026-11-29 (`bench/ab.mjs`), whose plain arm, tasks and engine version no longer match the product, and it turns the cost-model figures in the README into measured ones. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [research ledger](../../research/README.md), [desktop working day](../../research/2026-12-12-desktop-working-day.md), [session length](../../research/2026-12-12-session-length.md), [cost model](../../research/2026-12-11-cost-model-base-and-forks.md), [terminal base first resume](../../research/2026-12-16-terminal-base-first-resume.md). Builds on the start saving of [feature 07](../07-usage-stats-card/prd.md) `FR-04.7`, the hand-off of [feature 08](../08-session-handoff/prd.md) and the terminal base of [feature 11](../11-terminal-base-route/prd.md); closes the measurement part of [feature 01](../01-shared-base-sessions/prd.md) `FR-11` for Claude Code.
+> **Purpose:** A repeatable benchmark that proves, with measured token counts, the two claims FaberSEP Cache makes to a Claude Code user: **(1) a new session starts much cheaper** as a fork of a warm base than as a fresh session, and **(2) a working day costs less in total**, because cheap starts let the developer start each task in a fresh fork instead of letting one session grow to 400K to 500K. It replaces the headless A/B of 2026-11-29 (`bench/ab.mjs`), whose plain arm, tasks and engine version no longer match the product, and it turns the cost-model figures in the README into measured ones. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`). Facts: [research ledger](../../research/README.md), [desktop working day](../../research/2026-12-12-desktop-working-day.md), [session length](../../research/2026-12-12-session-length.md), [cost model](../../research/2026-12-11-cost-model-base-and-forks.md), [terminal base first resume](../../research/2026-12-16-terminal-base-first-resume.md). Builds on the start saving of [feature 07](../07-usage-stats-card/prd.md) `FR-04.7` and the terminal base of [feature 11](../11-terminal-base-route/prd.md); closes the measurement part of [feature 01](../01-shared-base-sessions/prd.md) `FR-11` for Claude Code.
 
 ---
 
@@ -38,7 +38,7 @@ last_updated: 2026-12-18
 A maintainer runs the benchmark, the developer does one normal working day with the tool, and the result is a dated report with every number traced to token counts:
 
 1. **Start:** for terminal and desktop, how much of a fork's first request came from cache and how much cheaper that request was than the same start as a fresh session.
-2. **Day:** the day's total with base and forks (hand-off at about 150K to 200K) against the same work as one session that grows to 500K or compacts, plus the base's own costs (build, warm-up, pings).
+2. **Day:** the day's total with base and forks against the same work as one session that grows to 500K or compacts, plus the base's own costs (build, warm-up, pings).
 3. **Gaps:** whether a fork still reads the base 10, 55 and 65 minutes after the last read, with and without keep-warm.
 
 The README's table and chart are then redrawn from these numbers.
@@ -101,7 +101,7 @@ The README is redrawn only when every `P0` target is met (`FR-07.3`).
 1. On the day of `FR-02`, the benchmark sums every request of the base and of every fork (only each session's own requests; a fork's copied history is not counted twice).
 2. It builds the counterfactual: the forks' own requests (base build, warm-up, pings and stop are left out), in time order across all forks, as **one session** that started fresh once with the project context (`FR-01.3`), its context growing by each request's own new part, under two variants: (a) it compacts each time it reaches 500K; (b) it compacts each time it reaches 200K. A compaction is priced as one request that reads the whole context and writes a 5K summary as output, after which the context is the head, the project context and a 50K summary written again (the 2026-12-12 day's assumption). An idle gap of more than one hour between two consecutive requests of this merged stream makes the next request write the whole context again.
 3. It reports the day's total with base and forks, each counterfactual total and the saving against each, and a third baseline: the same forks as fresh sessions (each fork's first request at the fresh-start price of `FR-01.2`, its later requests as measured).
-4. It reports separately the forks that went past 200K, what they cost above 150K, and the estimated cost had they been handed off at 150K (summary of about 5K, then a new fork), so the effect of the hand-off rule is visible.
+4. ~~Forks past 200K hand-off estimate~~ `Removed` (owner, 2026-12-19, feature 08 `OQ-04`, feature 08 `NG-06`): the hand-off makes no cost-saving claim.
 5. The counterfactual is labelled as a model built from measured request sizes, never as a second run.
 
 ### FR-04: Gap check (cache lifetime)
@@ -192,3 +192,5 @@ flowchart TD
 | 2026-12-16 | approval | whole spec | — | — | approved by the owner, `OQ-01` to `OQ-05` as proposed | private |
 | 2026-12-17 | waiver | `FR-07.3`, `AC-26`: README redrawn before the complete working day | — | — | owner: the scripted terminal check (real interactive forks, measured head) proves the terminal start, and the earlier real days cover the desktop starts and the day; the README is revised from these numbers now, the working day stays the full check | private |
 | 2026-12-18 | approval | `SC-04` (judged per base), `FR-02.4`, `FR-02.6`, `FR-02.7`, `AC-36` to `AC-38` | — | — | approved by the owner after the first working-day report; no separate discussion | private |
+| 2026-12-19 | waiver | Purpose, §2.2, `FR-03.4`, `AC-12` (hand-off saving estimate removed, feature 08 `OQ-04`, feature 08 `NG-06`) | — | — | owner: the hand-off makes no cost-saving claim (feature 08 `NG-06`), so the estimate is removed without a separate discussion | private |
+| 2026-12-19 | approval | Purpose, §2.2, `FR-03.4`, `AC-12` | — | — | approved by the owner | private |
