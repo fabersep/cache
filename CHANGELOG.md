@@ -2,6 +2,14 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.13.0](https://github.com/fabersep/cache/compare/v0.12.0...v0.13.0) (2026-12-19)
+
+
+### Features
+
+* add faber-cache update command and daily update notice ([#99](https://github.com/fabersep/cache/issues/99)) ([aedd1ba](https://github.com/fabersep/cache/commit/aedd1ba2db94b2eb597db92f8ee5613cc7e5264a))
+* reframe the hand-off around keeping project files, drop the point and warning ([#95](https://github.com/fabersep/cache/issues/95)) ([777cf84](https://github.com/fabersep/cache/commit/777cf84406c61b189a6cdc9e9ecabfb5dcab0a0d))
+
 ## [0.12.0](https://github.com/fabersep/cache/compare/v0.11.0...v0.12.0) (2026-12-18)
 
 
