@@ -101,7 +101,7 @@ The README is redrawn only when every `P0` target is met (`FR-07.3`).
 1. On the day of `FR-02`, the benchmark sums every request of the base and of every fork (only each session's own requests; a fork's copied history is not counted twice).
 2. It builds the counterfactual: the forks' own requests (base build, warm-up, pings and stop are left out), in time order across all forks, as **one session** that started fresh once with the project context (`FR-01.3`), its context growing by each request's own new part, under two variants: (a) it compacts each time it reaches 500K; (b) it compacts each time it reaches 200K. A compaction is priced as one request that reads the whole context and writes a 5K summary as output, after which the context is the head, the project context and a 50K summary written again (the 2026-12-12 day's assumption). An idle gap of more than one hour between two consecutive requests of this merged stream makes the next request write the whole context again.
 3. It reports the day's total with base and forks, each counterfactual total and the saving against each, and a third baseline: the same forks as fresh sessions (each fork's first request at the fresh-start price of `FR-01.2`, its later requests as measured).
-4. ~~Forks past 200K hand-off estimate~~ `Removed` (owner, 2026-12-19, feature 08 `OQ-04`, `NG-06`): the hand-off makes no cost-saving claim.
+4. ~~Forks past 200K hand-off estimate~~ `Removed` (owner, 2026-12-19, feature 08 `OQ-04`, feature 08 `NG-06`): the hand-off makes no cost-saving claim.
 5. The counterfactual is labelled as a model built from measured request sizes, never as a second run.
 
 ### FR-04: Gap check (cache lifetime)
@@ -192,5 +192,5 @@ flowchart TD
 | 2026-12-16 | approval | whole spec | — | — | approved by the owner, `OQ-01` to `OQ-05` as proposed | private |
 | 2026-12-17 | waiver | `FR-07.3`, `AC-26`: README redrawn before the complete working day | — | — | owner: the scripted terminal check (real interactive forks, measured head) proves the terminal start, and the earlier real days cover the desktop starts and the day; the README is revised from these numbers now, the working day stays the full check | private |
 | 2026-12-18 | approval | `SC-04` (judged per base), `FR-02.4`, `FR-02.6`, `FR-02.7`, `AC-36` to `AC-38` | — | — | approved by the owner after the first working-day report; no separate discussion | private |
-| 2026-12-19 | waiver | Purpose, §2.2, `FR-03.4`, `AC-12` (hand-off saving estimate removed, feature 08 `OQ-04`, `NG-06`) | — | — | owner: waived the discussion for this removal | private |
+| 2026-12-19 | waiver | Purpose, §2.2, `FR-03.4`, `AC-12` (hand-off saving estimate removed, feature 08 `OQ-04`, feature 08 `NG-06`) | — | — | owner: the hand-off makes no cost-saving claim (feature 08 `NG-06`), so the estimate is removed without a separate discussion | private |
 | 2026-12-19 | approval | Purpose, §2.2, `FR-03.4`, `AC-12` | — | — | approved by the owner | private |

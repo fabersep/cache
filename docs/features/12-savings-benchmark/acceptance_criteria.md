@@ -129,7 +129,7 @@ last_updated: 2026-12-19
 - **THEN:** its next request writes the whole context of that session again at the one-hour write price
 
 #### Scenario AC-12: ~~Forks past 200K and the hand-off estimate~~ (`Removed`)
-Removed on 2026-12-19 with `FR-03.4` (feature 08 `OQ-04`, `NG-06`); the ID is not reused.
+Removed on 2026-12-19 with `FR-03.4` (feature 08 `OQ-04`, feature 08 `NG-06`); the ID is not reused.
 
 #### Scenario AC-13: Counterfactuals labelled as a model
 - **GIVEN:** any day report

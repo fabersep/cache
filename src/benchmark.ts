@@ -256,10 +256,6 @@ export interface LongSessionOptions {
   projectContext: number;
   /** Compact on reaching this context; null for never. */
   compactAt: number | null;
-  /** Context at the session's start beyond the head and the project context (a hand-off summary). */
-  carried?: number;
-  /** False when the session's start is not priced (a hand-off continues a session already paid for). */
-  priceStart?: boolean;
 }
 
 export interface LongSessionResult {
@@ -278,8 +274,8 @@ export interface LongSessionResult {
  */
 export function simulateLongSession(steps: StreamStep[], o: LongSessionOptions, w: PriceRatios): LongSessionResult {
   const base = o.head + o.projectContext;
-  let ctx = base + (o.carried ?? 0);
-  let cost = o.priceStart === false ? 0 : o.head * w.read + (o.projectContext + (o.carried ?? 0)) * w.write1h;
+  let ctx = base;
+  let cost = o.head * w.read + o.projectContext * w.write1h;
   let compactions = 0;
   let idleRewrites = 0;
   let peak = ctx;
