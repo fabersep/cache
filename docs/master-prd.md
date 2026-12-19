@@ -110,6 +110,7 @@ flowchart LR
 | **Usage stats and share card** | `In review` (v0.6, built) | [07-usage-stats-card](features/07-usage-stats-card/prd.md) | Desktop activity history and fork usage, daily and weekly summaries (`stats --today`, `--week`), conservative saving with list-price dollars, and an anonymous share card (`stats --card`) a user may copy and send anywhere; nothing is sent |
 | **Session hand-off** | `Draft` (v0.6; reframed and built 2026-12-18) | [08-session-handoff](features/08-session-handoff/prd.md) | `faber-handoff` / `faber-continue` skills that move one task to a new session with the project's files whole: the summary leaves the cached files out and the new session holds them from the base, where the desktop `/compact` loses them; the context size is shown, and when to move on is the developer's call (no hand-off point, no saving claimed); terminal and desktop app |
 | **Cache health and failure reporting** | `Draft` (v0.6) | [09-cache-health-and-reporting](features/09-cache-health-and-reporting/prd.md) | Notices a cache believed warm that has dropped or broken, warns on the terminal and in the desktop band, and sends details to the maintainers only with one command and the developer's consent; Windows in the automated tests |
+| **Update command and notice** | `Approved` (v0.13, not built) | [13-update](features/13-update/prd.md) | `faber-cache update` updates the npm package and the desktop plugin in one command (`--check` only reports); a once-a-day read of the npm registry shows a one-line notice on the terminal and in the desktop band, with an opt-out |
 
 ---
 
@@ -117,7 +118,7 @@ flowchart LR
 
 - **Runtime:** Node (same line as the other FaberSEP packages), macOS and Linux. Drives the engine CLIs as child processes; needs no engine SDK. The desktop plugin (feature 06) follows the Claude desktop app, which runs on macOS and Windows: macOS first, Windows open.
 - **Accounts and money:** uses the developer's existing CLI logins and plans; needs no API key and starts no paid service. A cache write costs more than a normal input token (2x for a 1-hour Claude entry), so a base is built only when the expected uses reach the mode's break-even count.
-- **Privacy:** local only, no telemetry. Base sessions are normal engine sessions on the developer's machine. The packet must hold no secrets; the hygiene scan of `@fabersep/memory` is reused on packet files.
+- **Privacy:** local only, no telemetry. The one network request of its own is the update check (feature 13): at most once a day an anonymous read of the package's public npm registry entry, sending no project, user or usage data, turned off with `FABER_CACHE_NO_UPDATE_CHECK=1` or `updateCheck: false`. Base sessions are normal engine sessions on the developer's machine. The packet must hold no secrets; the hygiene scan of `@fabersep/memory` is reused on packet files.
 - **Per host, per account:** the engines' caches are per account, but sessions to fork live on the host that made them; the registry is host-local.
 - **Packaging:** npm package `@fabersep/cache`, CLI `faber-cache`, stdio MCP server `faber-cache mcp`; GitHub `fabersep/cache`.
 

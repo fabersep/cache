@@ -2,7 +2,7 @@
 id: architecture
 type: architecture
 status: draft
-last_updated: 2026-12-18
+last_updated: 2026-12-19
 ---
 
 # FaberSEP Cache — Architecture
@@ -47,12 +47,13 @@ It drives the engines' own CLIs under the developer's existing logins; it never 
 | `src/desktop-usage.ts` | Backfill of listed bases, token counts read from Claude Code session files (own session ID only, a request once, cached by session and file size), head and packet size per base, fork saving, ping cost, desktop route per project | feature 07 `FR-02.4`, `FR-03`, `FR-04` |
 | `src/summary.ts` | `stats --today`, `--week`, `--since`: period, total block, per-project blocks, list-price dollars; the anonymous share card and its hygiene check | feature 07 `FR-01`, `FR-05`, `FR-06` |
 | `src/mcp.ts` | Four tools over stdio; depth marker, read-only profile, task, turn and time limits, children stopped on timeout or disconnect | `FR-08` |
-| `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `keep-warm`, `terminal-watch`, `desktop-base` (and the desktop plugin's `desktop-*` commands and hooks), `handoff`, `statusline`, `stats`, `doctor`, `report`, `mcp`; an unexpected error prints one line and goes to the error log, and a hook never fails the prompt | `FR-12`; feature 09 `FR-05.4` |
+| `src/cli.ts` | `init`, `status`, `warm`, `run`, `open`, `keep-warm`, `terminal-watch`, `desktop-base` (and the desktop plugin's `desktop-*` commands and hooks), `handoff`, `statusline`, `stats`, `doctor`, `report`, `update`, `mcp`; an unexpected error prints one line and goes to the error log, and a hook never fails the prompt | `FR-12`; feature 09 `FR-05.4`; feature 13 `FR-01`–`FR-07` |
 | `src/handoff.ts`, `src/statusline.ts` | Hand-off files under `handoffs/<project>/` (a git worktree counts as its main checkout, so a desktop fork in another worktree finds the hand-off): new path and leave-out list, newest or named, remove, 7-day clean-up inside `handoff`, `desktop-base` and `open` (also of `statusline/` session files left by earlier versions); the terminal status line's context size | feature 08 `FR-01`, `FR-05` |
 | `src/health.ts` | Health states (`ok`, `likely dropped`, `broken`, `unknown`) of terminal keys and fork-route bases in `health.json`, the terminal packet-read check against the key's reference read, the warning and report lines, the error log | feature 09 `FR-01`, `FR-02`, `FR-05` |
 | `src/report.ts` | `faber-cache report`: versions, platform, states, allowlisted error fields and the last day's records; redaction (project paths and names to a short hash, home to `~`, e-mail, user and machine names, the secret scan); a `gh` issue or a prefilled link only after a yes | feature 09 `FR-06` |
 | `src/bin.ts` | Starts an engine binary; a `.js` path runs through Node, so the same settings work on Windows | feature 09 `FR-07` |
 | `src/terminal-base.ts`, `src/terminal-open.ts`, `src/terminal-watcher.ts`, `src/terminal-status.ts` | Terminal base route of `open` (feature 11): the key (system-prompt key parts plus a stem without the packet hash), `terminal-bases.json`, the four open cases and their one line, the optional confirmation, the headless build (retried once), the interactive fork under the key's lock, the missing-base recovery, the fork's first request from telemetry (last read and health), one detached watcher per key (heartbeat, single owner, 50-minute headless resume ping, lapse, end time, packet and login checks, `caffeinate -i` on macOS), and the `status` section and status band | feature 11 `FR-01` to `FR-07` |
+| `src/update.ts` | `faber-cache update` and `update --check` (`--json`): anonymous npm registry read, installer and global-folder writability detection, npm global install, `claude plugin list --json` and marketplace/plugin update, detached 2 s daily background check (`_update-check-bg`), atomic `update-check.json`, 24-hour throttled terminal stderr notice, `desktop-base` update note, `statusline` segment, and `FABER_CACHE_NO_UPDATE_CHECK=1` / `config.updateCheck` opt-outs | feature 13 `FR-01` to `FR-07` |
 | `plugin/` | Separate Claude desktop plugin (`faber-cache-base`, `faber-cache-keep-warm` and `faber-cache-report` skills, hooks, status band mod); calls `faber-cache` commands and keeps no packet logic of its own. The hooks keep each desktop base's health on its record (fork's first request, app version, packet change), so the band shows it without reading anything else; the `UserPromptSubmit` hook stops a second `faber-cache-base` prompt while a base of the project is active (feature 06 `FR-02.6`) | feature 06 `FR-01`, `FR-02`, `FR-06`; feature 09 `FR-04` |
 
 ## 3. Data on disk
@@ -73,6 +74,7 @@ Everything lives under the cache home, outside every checkout (`FR-10.3`):
   errors.jsonl           unexpected errors with their stack (feature 09 FR-05.4); stays local
   terminal-bases.json    terminal bases of `open` and their keep-warm watchers (feature 11)
   locks/terminal-<key>.lock  build, fork-start and ping lock per terminal key (feature 11 FR-01.5, FR-05.7)
+  update-check.json      daily npm registry check result, timestamp and last terminal notice time (feature 13 FR-04.1)
   reports/               reports written by `faber-cache report` (feature 09 FR-06.3)
 ```
 
