@@ -9,7 +9,7 @@ You can. Open a session, read your project files into it, and fork it for every 
 | You pick and read the files every morning. Read one the app already loads and it is sent twice; paste them through a command and the app keeps only a short preview | One command checks the packet for secrets and size, then reads the extra documents. It assumes the app loads both instruction files. Check your [instruction settings and imports](guide.md#choose-what-goes-into-the-packet) |
 | With a [one-hour cache](guide.md#cache-lifetime), after an hour with no new fork (lunch, a meeting) the next fork writes the whole base again at 2x. Working on in an open fork does not keep the base warm, only a new fork does | Keep-warm wakes the base only after a quiet gap, for about a tenth of a rewrite, until the time you chose. On a measured day 2 of its 4 pings each saved a full rewrite |
 | Cache counts can show a miss without explaining what changed. Possible causes include a model switch, an app update or an edited file | The status band shows the base as **stale**, **likely dropped** or **broken**, and `faber-cache stats` estimates desktop start savings |
-| Long tasks grow until every request is expensive | The band shows the context size and `/faber-handoff` moves the task to a new fork at the session's hand-off point |
+| A long task needs a fresh session, and `/compact` drops the project files | The band shows the context size, and `/faber-handoff` moves the task to a new fork of the base, which holds the project files whole |
 
 ## In the terminal
 

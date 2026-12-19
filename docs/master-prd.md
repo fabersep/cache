@@ -2,7 +2,7 @@
 id: project.faber-cache.master-prd
 type: master_prd
 status: draft
-last_updated: 2026-12-17
+last_updated: 2026-12-18
 ---
 
 # FaberSEP Cache (`@fabersep/cache`) — Master Product Requirements Document (PRD)
@@ -108,7 +108,7 @@ flowchart LR
 | **Packet files** | `Draft` (v0.7) | [10-packet-files](features/10-packet-files/prd.md) | `faber-cache packet` lists, adds and removes the project's packet files with an immediate size and secret check, one list per project across git worktrees, and a file counts as loaded by the app only when the app loads it at session start |
 | **Packet builder** | `Planned` (later feature) | — | Build the stable part from memory, spec and atlas outputs in a fixed order; until then the packet is a list of files from config |
 | **Usage stats and share card** | `In review` (v0.6, built) | [07-usage-stats-card](features/07-usage-stats-card/prd.md) | Desktop activity history and fork usage, daily and weekly summaries (`stats --today`, `--week`), conservative saving with list-price dollars, and an anonymous share card (`stats --card`) a user may copy and send anywhere; nothing is sent |
-| **Session hand-off** | `Draft` (v0.6) | [08-session-handoff](features/08-session-handoff/prd.md) | A warning at a hand-off point computed for each session (on Opus 5.5 at 10K growth a request about 105K to 115K above its start; below 100K on Haiku 5.5), and `faber-handoff` / `faber-continue` skills that move one task to a new session from the cached context with a short summary that leaves out the cached files; terminal and desktop app |
+| **Session hand-off** | `Draft` (v0.6; reframed and built 2026-12-18) | [08-session-handoff](features/08-session-handoff/prd.md) | `faber-handoff` / `faber-continue` skills that move one task to a new session with the project's files whole: the summary leaves the cached files out and the new session holds them from the base, where the desktop `/compact` loses them; the context size is shown, and when to move on is the developer's call (no hand-off point, no saving claimed); terminal and desktop app |
 | **Cache health and failure reporting** | `Draft` (v0.6) | [09-cache-health-and-reporting](features/09-cache-health-and-reporting/prd.md) | Notices a cache believed warm that has dropped or broken, warns on the terminal and in the desktop band, and sends details to the maintainers only with one command and the developer's consent; Windows in the automated tests |
 
 ---

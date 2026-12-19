@@ -1,6 +1,6 @@
 ---
 name: faber-handoff
-description: Write a short summary of the current task so a fresh session (a new fork of the desktop base, or /clear in a faber-cache open terminal session) can continue it from the cached project context (FaberSEP Cache). Use when the status band or status line shows the hand-off warning (the hand-off point computed for the session) and the same task goes on.
+description: Write a short summary of the current task so a fresh session (a new fork of the desktop base, or /clear in a faber-cache open terminal session) can continue it from the cached project context (FaberSEP Cache). Use when the same task goes on and the developer wants a fresh session that keeps the project's files whole (a desktop /compact loses them).
 ---
 
 # faber-handoff — Hand Off a Long Task

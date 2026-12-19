@@ -7,7 +7,6 @@ import { Config, DEFAULTS, gitMainCheckoutRoot, resolveProject } from './config.
 import { writeContentFileSync } from './content-file.js';
 import { withLockSync } from './lock.js';
 import { buildPacket, PACKET_HINT, Packet, PacketError, PacketFile, sha256 } from './packet.js';
-import { computeHandoffPoint, type HandoffPoint, parseHandoffWarnAt, priceStepTable, settingsHandoffPoint, startFromRequestSizes } from './handoff-point.js';
 import { modelRatios } from './prices.js';
 import { appendDesktopRecord, recordPacketRender } from './records.js';
 
@@ -145,13 +144,8 @@ export interface DesktopSessionUsage {
   skillTurnSize?: number | null;
   /** Base only: whether the skill's turn was the session's first. */
   skillTurnFirst?: boolean | null;
-  /** Model of the last own request (feature 08 FR-05.7). */
+  /** Model of the last own request. */
   lastModel?: string | null;
-  /** Feature 08 FR-05.5: `B` and `n` (since the start or last restart) from the own requests in order. */
-  handoffStart?: number | null;
-  handoffRequests?: number | null;
-  /** Feature 08 FR-05.7: the hand-off point the `Stop` hook worked out; the band reads it. */
-  handoff?: HandoffPoint | null;
 }
 
 /** The FR-05.4 size fields of a session's usage, each null when unknown (older records, AC-67). */
@@ -185,8 +179,6 @@ export interface DesktopPluginSettings {
   keepAwake: boolean;
   /** Hours keep-warm runs when the skill is given no end time (default 4, FR-03.1). */
   keepWarmHours?: number;
-  /** A fixed hand-off point replacing the computed one on both surfaces (feature 08 FR-05.1); null when unset. */
-  handoffWarnAt?: number | null;
 }
 
 /** Default keep-warm span when the skill is given no end time (feature 06 FR-03.1). */
@@ -254,8 +246,6 @@ export interface StartDesktopBaseResult {
 
 interface DesktopBasesFile {
   bases: DesktopBaseRecord[];
-  /** Price steps per model family, for the band's fallback before a session's first `Stop` (feature 08 FR-05.7). */
-  priceSteps?: { match: string[]; above: number; name: string }[];
 }
 
 export function defaultKeepWarm(keepAwakeSetting = true): DesktopKeepWarm {
@@ -280,12 +270,12 @@ export function defaultKeepWarm(keepAwakeSetting = true): DesktopKeepWarm {
 
 /**
  * Read desktop plugin settings from `<cache-home>/desktop-plugin.json`
- * (defaults: `keepAwake: true` (FR-03.8), `keepWarmHours: 4` (FR-03.1); `handoffWarnAt` null unless set to a positive
- * whole number, feature 08 FR-05.1 and FR-05.9).
+ * (defaults: `keepAwake: true` (FR-03.8), `keepWarmHours: 4` (FR-03.1)). A `handoffWarnAt` left by an earlier
+ * version is ignored (feature 08 FR-05.1).
  */
 export function loadDesktopPluginSettings(
   home: string,
-): { keepAwake: boolean; keepWarmHours: number; handoffWarnAt: number | null } {
+): { keepAwake: boolean; keepWarmHours: number } {
   const file = path.join(home, 'desktop-plugin.json');
   let raw: Partial<DesktopPluginSettings> = {};
   try {
@@ -294,7 +284,7 @@ export function loadDesktopPluginSettings(
     raw = {};
   }
   const hours = typeof raw.keepWarmHours === 'number' && raw.keepWarmHours > 0 ? raw.keepWarmHours : DEFAULT_KEEP_WARM_HOURS;
-  return { keepAwake: raw.keepAwake !== false, keepWarmHours: hours, handoffWarnAt: parseHandoffWarnAt(raw.handoffWarnAt) };
+  return { keepAwake: raw.keepAwake !== false, keepWarmHours: hours };
 }
 
 export function saveDesktopPluginSettings(home: string, settings: DesktopPluginSettings): void {
@@ -842,7 +832,7 @@ export class DesktopBaseRegistry {
 
   private mutate(fn: (data: DesktopBasesFile) => void): void {
     withLockSync(this.lockFile, () => {
-      const data: DesktopBasesFile = { bases: this.load(), priceSteps: priceStepTable() };
+      const data: DesktopBasesFile = { bases: this.load() };
       fn(data);
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const tmp = `${this.file}.${process.pid}.tmp`;
@@ -937,9 +927,6 @@ export function summarizeTranscriptUsage(
     out.lastRequestSize = size(lastSeen.u);
     out.lastModel = lastSeen.model;
   }
-  const start = startFromRequestSizes([...byId.values()].map((r) => size(r.u)));
-  out.handoffStart = start?.start ?? null;
-  out.handoffRequests = start?.requests ?? null;
 
   // The skill's turn: the turn whose prompt is the latest one at or before the time the base was recorded.
   if (opts.skillTurnAt) {
@@ -962,23 +949,6 @@ export function summarizeTranscriptUsage(
     }
   }
   return out;
-}
-
-/** The session's hand-off point from its recorded usage (feature 08 FR-05.5 to FR-05.7), or null without requests. */
-export function sessionHandoffPoint(usage: DesktopSessionUsage, handoffWarnAt: number | null): HandoffPoint | null {
-  const fixed = parseHandoffWarnAt(handoffWarnAt);
-  if (fixed !== null) return settingsHandoffPoint(fixed);
-  const start = usage.handoffStart;
-  const requests = usage.handoffRequests;
-  const current = usage.lastRequestSize;
-  if (typeof start !== 'number' || typeof requests !== 'number' || typeof current !== 'number') return null;
-  return computeHandoffPoint({
-    start,
-    requests,
-    current,
-    model: usage.lastModel ?? usage.firstModel ?? null,
-    surface: 'desktop',
-  });
 }
 
 /** A user line is a prompt unless all its content blocks are tool results. */
@@ -1022,7 +992,6 @@ export function recordSessionUsage(
     usage.skillTurnSize = prev!.skillTurnSize;
     usage.skillTurnFirst = prev!.skillTurnFirst ?? null;
   }
-  usage.handoff = sessionHandoffPoint(usage, loadDesktopPluginSettings(home).handoffWarnAt);
   reg.update(target.id, (b) => {
     b.sessionUsage = { ...(b.sessionUsage ?? {}), [sessionId]: usage };
     if (!own) judgeForkStart(b, sessionId, usage);

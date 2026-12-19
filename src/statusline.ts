@@ -1,12 +1,12 @@
 /**
  * Terminal status line for `faber-cache open` sessions (feature 08 FR-05.4). Reads Claude Code's
  * `statusLine` input: `context_window.current_usage` is the last request's usage, and its read, write and
- * input together are the session's current context (research gate R-01).
+ * input together are the session's current context (research gate R-01). It shows the context size only:
+ * the hand-off point and its warning were removed (feature 08 OQ-04).
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { capWords, computeHandoffPoint, type HandoffPoint, settingsHandoffPoint } from './handoff-point.js';
 import { Usage } from './records.js';
 
 /** Compact token count, as the desktop band prints it: 950, 43.5K, 151K, 1.2M. */
@@ -15,8 +15,6 @@ export function formatTokens(n: number): string {
   if (n < 1_000_000) return `${(n / 1000).toFixed(n < 100_000 ? 1 : 0)}K`.replace('.0K', 'K');
   return `${(n / 1_000_000).toFixed(2)}M`.replace(/\.?0+M$/, 'M');
 }
-
-export const TERMINAL_HANDOFF_WARNING = 'same task: /faber-handoff, then /clear and /faber-continue; new task: /clear';
 
 function num(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : 0;
@@ -91,121 +89,13 @@ export function statusLineContext(input: unknown): number | null {
   return u ? u.input + u.cacheWrite + u.cacheRead : null;
 }
 
-/** The model ID in the status line input (`model.id`, or a plain string), or null. */
-export function statusLineModel(input: unknown): string | null {
-  const m = (input as { model?: unknown } | null)?.model;
-  if (typeof m === 'string' && m.trim()) return m.trim();
-  const id = (m as { id?: unknown } | null | undefined)?.id;
-  return typeof id === 'string' && id.trim() ? id.trim() : null;
-}
-
-/**
- * The request counter state of the input (feature 08 FR-05.5, feature 11 R-04): `pending` when
- * `prompt_cache` is null (a fork before its first message, whose usage repeats the base's), `absent` when
- * the input has no such field, else the counter.
- */
-export function statusLineCounter(input: unknown): { kind: 'pending' } | { kind: 'absent' } | { kind: 'count'; requests: number } {
-  if (!input || typeof input !== 'object' || !('prompt_cache' in input)) return { kind: 'absent' };
-  const pc = statusLinePromptCache(input);
-  return pc ? { kind: 'count', requests: pc.requests } : { kind: 'pending' };
-}
-
-/** One terminal session's hand-off inputs, kept between status line calls (FR-05.7). */
-export interface TerminalSessionState {
-  /** `B`: context at the start or last restart. */
-  start: number;
-  /** Request counter at the start or last restart (counter mode), or null. */
-  startCounter: number | null;
-  /** Calls since the start whose context changed, the start's call included (no-counter mode). */
-  changes: number;
-  lastContext: number;
-  lastCounter: number | null;
-  model: string | null;
-  updatedAt: string;
-}
-
-/** Session IDs that may name a file (FR-05.7). */
+/** Session file names left by earlier versions (feature 08 FR-05.7). */
 export const SESSION_ID_PATTERN = /^[A-Za-z0-9-]+$/;
-/** Terminal session files whose last write is older than this are removed (FR-05.7). */
+/** Terminal session files left by earlier versions are removed once their last write is older than this (FR-05.7). */
 export const STATUSLINE_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 
 export function statuslineDir(home: string): string {
   return path.join(home, 'statusline');
-}
-
-function nonNegative(v: unknown): v is number {
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0;
-}
-
-/** A parsed session file, or null when it is missing, garbled or not valid (FR-05.7, FR-05.9). */
-export function readTerminalSession(file: string): TerminalSessionState | null {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-  const s = raw as Partial<TerminalSessionState> | null;
-  if (!s || typeof s !== 'object') return null;
-  if (!nonNegative(s.start) || !nonNegative(s.changes) || !nonNegative(s.lastContext)) return null;
-  if (s.startCounter !== null && !nonNegative(s.startCounter)) return null;
-  if (s.lastCounter !== null && !nonNegative(s.lastCounter)) return null;
-  if (s.model !== null && typeof s.model !== 'string') return null;
-  return {
-    start: s.start,
-    startCounter: s.startCounter ?? null,
-    changes: s.changes,
-    lastContext: s.lastContext,
-    lastCounter: s.lastCounter ?? null,
-    model: s.model ?? null,
-    updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : '',
-  };
-}
-
-/** The session's next state after one call: a context below the start or a counter going down restarts it (FR-05.5). */
-export function advanceTerminalSession(
-  prev: TerminalSessionState | null,
-  call: { context: number; counter: number | null; model: string | null; nowMs: number },
-): TerminalSessionState {
-  const at = new Date(call.nowMs).toISOString();
-  const restart = (): TerminalSessionState => ({
-    start: call.context,
-    startCounter: call.counter,
-    changes: 1,
-    lastContext: call.context,
-    lastCounter: call.counter,
-    model: call.model,
-    updatedAt: at,
-  });
-  if (!prev || call.context < prev.start) return restart();
-  if (call.counter !== null && (prev.startCounter === null || (prev.lastCounter !== null && call.counter < prev.lastCounter))) {
-    return restart();
-  }
-  return {
-    ...prev,
-    changes: call.context !== prev.lastContext ? prev.changes + 1 : prev.changes,
-    lastContext: call.context,
-    lastCounter: call.counter,
-    model: call.model ?? prev.model,
-    updatedAt: at,
-  };
-}
-
-/** `n` of the state (FR-05.5): from the counter when there is one, else from the calls whose context changed. */
-export function terminalSessionRequests(state: TerminalSessionState): number {
-  if (state.startCounter !== null && state.lastCounter !== null) return state.lastCounter - state.startCounter + 1;
-  return state.changes;
-}
-
-function writeTerminalSession(file: string, state: TerminalSessionState): void {
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(state) + '\n');
-    fs.renameSync(tmp, file);
-  } catch {
-    // FR-05.7 edge case: a file that cannot be written leaves this call's own estimate; the line still prints.
-  }
 }
 
 /** Remove terminal session files whose last write is more than 7 × 24 hours old (FR-05.7); nothing else in the folder. */
@@ -232,49 +122,7 @@ export function cleanupTerminalSessions(home: string, nowMs: number): string[] {
   return removed;
 }
 
-/**
- * The hand-off point of this call's terminal session (FR-05.5 to FR-05.9), updating its file. Null while the
- * input has no usage, or before a fork's first message (`prompt_cache` null).
- */
-export function terminalHandoffPoint(
-  home: string,
-  input: unknown,
-  opts: { handoffWarnAt: number | null; nowMs: number },
-): { context: number; point: HandoffPoint | null } | null {
-  const context = statusLineContext(input);
-  if (context === null) return null;
-  const counter = statusLineCounter(input);
-  if (counter.kind === 'pending') return { context, point: null };
-  const call = {
-    context,
-    counter: counter.kind === 'count' ? counter.requests : null,
-    model: statusLineModel(input),
-    nowMs: opts.nowMs,
-  };
-  const sid = statusLineSessionId(input);
-  const file = sid && SESSION_ID_PATTERN.test(sid) ? path.join(statuslineDir(home), `${sid}.json`) : null;
-  const state = advanceTerminalSession(file ? readTerminalSession(file) : null, call);
-  if (file) writeTerminalSession(file, state);
-  if (opts.handoffWarnAt !== null) return { context, point: settingsHandoffPoint(opts.handoffWarnAt) };
-  const point = computeHandoffPoint({
-    start: state.start,
-    requests: terminalSessionRequests(state),
-    current: context,
-    model: state.model,
-    surface: 'terminal',
-  });
-  return { context, point };
-}
-
-/**
- * One line (FR-05.4, FR-05.8): below the point the context and the point, at or above it the context, the
- * point and the hand-off warning; the context alone with no point; empty without usage.
- */
-export function formatHandoffLine(context: number | null, point: HandoffPoint | null): string {
-  if (context === null) return '';
-  const size = `context ~${formatTokens(context)}`;
-  if (!point) return size;
-  if (context < point.point) return `${size} of ~${formatTokens(point.point)}${point.estimate ? ' (estimate)' : ''}`;
-  const why = point.cap ? ` (${capWords(point.cap)})` : '';
-  return `${size}, hand-off point ~${formatTokens(point.point)}${why}: ${TERMINAL_HANDOFF_WARNING}`;
+/** One line (FR-05.4): the context size, or empty when the input reports no usage. */
+export function formatContextLine(context: number | null): string {
+  return context === null ? '' : `context ~${formatTokens(context)}`;
 }

@@ -16,7 +16,6 @@ import {
   desktopBaseGuard,
   displayModelName,
   FORK_TITLE_INSTRUCTION,
-  loadDesktopPluginSettings,
   markDesktopBaseStale,
   recordKeepWarmSession,
   recordSessionUsage,
@@ -25,7 +24,7 @@ import {
 } from './desktop-base.js';
 import { DesktopKeepWarmWatcher, planDesktopKeepWarm, recordWatcherError, WATCHER_EXIT_STOP } from './desktop-watcher.js';
 import { cleanupHandoffs, findHandoff, planHandoff, removeHandoff } from './handoff.js';
-import { formatHandoffLine, terminalHandoffPoint } from './statusline.js';
+import { formatContextLine, statusLineContext } from './statusline.js';
 import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
@@ -359,11 +358,7 @@ async function main(argv: string[]): Promise<number> {
       } catch {
         input = null;
       }
-      const hp = terminalHandoffPoint(ctx.home, input, {
-        handoffWarnAt: loadDesktopPluginSettings(ctx.home).handoffWarnAt,
-        nowMs: ctx.now(),
-      });
-      const ctxLine = hp ? formatHandoffLine(hp.context, hp.point) : '';
+      const ctxLine = formatContextLine(statusLineContext(input));
       let line = '';
       if (values['terminal-key']) {
         // Feature 11 FR-07.2 + R-04: before 1st message, current_usage echoes the base's usage, so show context only after 1st message.
