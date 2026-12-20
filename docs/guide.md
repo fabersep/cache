@@ -10,7 +10,7 @@ Needs Node 20+ and Claude Code, logged in.
 npm install -g @fabersep/cache
 ```
 
-Run every command from your project's folder (or point at it with `--project <dir>`). The first command looks for [default packet files](#choose-what-goes-into-the-packet). If none match, choose the documents you want to share. `faber-cache init` is optional. It only shows which files it found and saves the list, so you can edit it in `~/.faber/cache/config.json`. Context files are scanned for secrets and machine paths before anything is sent.
+Run every command from your project's folder (or point at it with `--project <dir>`). Run `faber-cache init` to inspect what is assumed loaded by the desktop app, which [shared documents](#choose-what-goes-into-the-packet) are selected, and any other local Markdown/text docs discovered in the project. `init` does not create or change `~/.faber/cache/config.json` unless you select files (using Space/Enter interactively, or with `faber-cache packet add <file>`). Context files are scanned for secrets and machine paths before anything is saved or sent.
 
 ## Cache lifetime
 
@@ -36,7 +36,7 @@ Restart the desktop app. The plugin adds the skills below, two hooks that track 
 
 **Every morning**
 
-The desktop base needs a document in addition to the instruction files. If you have only `CLAUDE.md`, [select a shared document](#choose-what-goes-into-the-packet) before starting. When using both entry files, import `@AGENTS.md` in `CLAUDE.md` if your app does not load both.
+The desktop base needs at least one shared document in addition to the files assumed loaded by the app. Run `faber-cache init` (or `faber-cache status`) in the project folder to verify `Desktop base: Ready`. If you have only `CLAUDE.md` or the memory index, [add an existing shared document](#choose-what-goes-into-the-packet) with `faber-cache packet add <file>` before starting. When using both entry files, import `@AGENTS.md` in `CLAUDE.md` if your app does not load both.
 
 1. Open a new session in the project and run `/faber-cache-base 18:00` (the end time for keep-warm; no time keeps it warm for 4 hours, `no` turns it off). The skill loads the packet (master PRD, architecture and the other packet files the app does not load by itself), names the session `Base · <model> · <day.month> <HH:MM> · <project>` and starts keep-warm.
 2. For each task, fork the base with the app's **Fork** action. The fork starts with the whole base read from cache. Keep the fork on the base's model and effort: another model writes the whole base again.
@@ -185,12 +185,12 @@ Later rounds of one session are already cached by Claude Code, so the saving is 
 faber-cache context
 ```
 
-Lists everything Claude Code loads before your first message (settings, built-in tools, MCP servers and their tools, plugins, skills, agents, memory files) with its size, largest first, read from a `/context` run that makes no model call and costs nothing. Space turns an item off or on, enter shows the exact change to your settings file and saves it after you confirm; a backup goes to faber-cache's own folder first, and the command checks the result by reading Claude Code again.
+Lists everything Claude Code loads before your first message (settings, built-in tools, MCP servers and their tools, plugins, skills, agents, memory files) with its size, largest first, read from a `/context` run that makes no model call and costs nothing. Settings, built-in tools, MCP servers/tools and plugins can be toggled with Space; Enter shows the exact change to your settings file and saves it only after you confirm (a backup goes to `~/.faber/cache/context/backups/` first, and the command verifies the result by reading Claude Code again).
 
 - `--list` and `--json` print the same content and change nothing; `--scope user|project|local` picks the settings file a save writes (default `user`); `--surface cli|desktop` hides the other surface's items.
 - Items only the desktop app adds (for now `Artifact`, about 12K tokens) are marked `(desktop only)`; turning them off is written to your settings but cannot be checked from the CLI.
 - `--measure [<tool>]` sizes built-in tools by running discovery once without each one (still no model call); sizes are kept per Claude Code version.
-- Skills are shown with their sizes but cannot be switched yet.
+- Skills, agents and memory files are shown with their sizes only and are not toggled.
 
 ## See what you saved
 
@@ -295,30 +295,42 @@ Details: [architecture](architecture.md), [spec](features/01-shared-base-session
 
 ## Choose what goes into the packet
 
-The packet is a snapshot of shared files. By default Cache looks for the FaberSEP Memory index, `AGENTS.md`, `CLAUDE.md`, their project imports, `docs/master-prd.md` and `docs/architecture.md`. Run `faber-cache status` to review the selected and skipped files before starting a base.
+The packet is an ordered snapshot of shared files. By default Cache looks for the optional FaberSEP Memory index (`~/.config/faber-memory/state/MEMORY.md`), `AGENTS.md`, `CLAUDE.md`, their project `@import`s, `docs/master-prd.md` and `docs/architecture.md`. Default docs need no link in `CLAUDE.md`, and ordinary Markdown links (`[Design](docs/system-design.md)`) are not treated as `@import`s. Run `faber-cache init` or `faber-cache status` to review selected, assumed app-loaded, skipped and excluded files before starting a base.
 
-Project files and their imports must resolve to regular files inside the project. This includes links and nested imports. To share a document outside the folder, name the file directly in your local `packet` list, for example `~/shared/domain.md`. The default memory index and explicitly selected documents still go through the same exclusions and scan.
+Project files and their imports must resolve to regular files inside the project. This includes links and nested imports. To share a document outside the folder, name the file directly in your local `packet` list in `~/.faber/cache/config.json`, for example `~/shared/domain.md`. The default memory index and explicitly selected documents still go through the same exclusions and secret/machine-path scan.
 
-**Example for a project with only CLAUDE.md and a shared domain guide**
+**Example for a project with differently named docs (such as `docs/system-design.md` and `docs/business-rules.md`)**
 
-1. Run `faber-cache init` in the project.
-2. Open `~/.faber/cache/config.json` and find the entry for the folder printed by `init`. Add the existing document to its `packet` list, keeping any other files you need.
+1. Run `faber-cache init` in the project folder. In an interactive terminal, toggle discovered documents with **Space** and press **Enter** to save them.
+2. Or add them directly from any shell (non-interactive safe):
 
-   ```json
-   { "packet": ["CLAUDE.md", "docs/domain.md"] }
+   ```bash
+   faber-cache packet add docs/system-design.md docs/business-rules.md
+   faber-cache status
    ```
 
-3. Run `faber-cache status` to check the list. Start a new base. The desktop packet needs at least one document outside the set the app is assumed to load.
+3. Manual config fallback: open `~/.faber/cache/config.json`, find the entry for the project folder printed by `init`, and set its `packet` list while keeping any other entries you need:
 
-The desktop builder omits entry files, their imports and the memory index. [Claude Code’s instruction settings](https://code.claude.com/docs/en/memory) determine whether it loads `AGENTS.md` alongside `CLAUDE.md`. Cache assumes both load. Import `@AGENTS.md` from `CLAUDE.md` if needed. In the terminal, `open` excludes the packet’s entry files from automatic loading to avoid duplicates.
+   ```json
+   { "packet": ["CLAUDE.md", "docs/system-design.md", "docs/business-rules.md"] }
+   ```
+
+4. Run `faber-cache status` to confirm `Desktop base: Ready`, then start a new base.
+
+The desktop builder omits entry files (`CLAUDE.md`, `AGENTS.md`, `CLAUDE.local.md`), their `@import`s and the memory index on the assumption that the app loads them. [Claude Code’s instruction settings](https://code.claude.com/docs/en/memory) determine whether it loads `AGENTS.md` alongside `CLAUDE.md`. Import `@AGENTS.md` from `CLAUDE.md` if needed. In the terminal, `open` excludes the packet’s entry files from automatic loading to avoid duplicates, so a memory-only or `CLAUDE.md`-only packet is still valid for terminal use even when desktop needs a shared document.
+
+Two things to know about saved lists:
+
+- **Per-folder scope (including git worktrees):** `~/.faber/cache/config.json` keys packet lists by the exact folder path shown by `init` and `status`, so a git worktree needs its own `faber-cache packet add` run in that worktree folder.
+- **Once saved, defaults are explicit:** `faber-cache init` leaves `packet` unset until you select files, so newly added default docs (`docs/architecture.md`, `docs/master-prd.md`) are picked up live. Once `packet add` (or interactive selection) saves a custom list, future docs are added explicitly with `faber-cache packet add`.
 
 Pick the place for an extra file by who needs it:
 
-- **Every task:** add it to the packet. Run `faber-cache init` once in the project folder, then add the path to the project's `packet` list in `~/.faber/cache/config.json`. The list applies to that exact folder, so a git worktree needs its own entry. The next base or `open` writes the packet once; a base started before shows as stale.
+- **Every task:** add it to the packet with `faber-cache packet add <file>` in that folder. The next base or `open` writes the packet once; a base started before shows as stale.
 - **Every session, forks or not:** import it from `CLAUDE.md` (`@docs/glossary.md`). The app loads it everywhere, and the packet leaves it out.
 - **One task:** read it in that fork only.
 
-Files read into a session before `/faber-cache-base` reach its forks for that day, but they are not tracked: no stale mark when they change, not counted in the saving, not in tomorrow's base. A `faber-cache packet` command for listing, adding and removing files, with one list per project across worktrees, is specified in [feature 10](features/10-packet-files/prd.md).
+Files read into a session before `/faber-cache-base` reach its forks for that day, but they are not tracked: no stale mark when they change, not counted in the saving, not in tomorrow's base. Additional `faber-cache packet` subcommands (`list`, `remove`, `reset`) and one shared list across git worktrees are planned in [feature 10](features/10-packet-files/prd.md) (draft).
 
 ## Files
 
@@ -330,6 +342,21 @@ Claude Code, terminal and desktop app: the terminal base route for `open` with i
 
 ## Updating
 
+The recommended way to update both the npm package and the installed desktop plugin together:
+
+```bash
+faber-cache update --check   # inspect only: prints running vs. latest versions (exit 0 up to date, 1 update available, 2 offline)
+faber-cache update           # installs @fabersep/cache@latest (npm global) and updates the installed desktop plugin
+```
+
+If you installed `faber-cache` with pnpm, yarn, Volta, `npx`, or in a non-writable global folder, `faber-cache update` changes nothing and prints the exact command to run instead. If Claude Code or the desktop plugin is not installed, the plugin step is skipped cleanly.
+
+After an update, open a fresh desktop session (and restart any open terminal sessions) and start a new base with `/faber-cache-base`. An already-running base keeps the older plugin until you start a new one. Your `~/.faber/cache` configuration, registry and records stay untouched. If you registered the MCP server (`faber-cache mcp`), start a new Claude Code session so it picks up the new version.
+
+A terminal keep-warm watcher keeps running the old version until it ends; `faber-cache keep-warm stop --all` stops it, and the next `faber-cache open` starts a new one.
+
+**Manual update commands**
+
 ```bash
 npm install -g @fabersep/cache@latest
 claude plugin marketplace update fabersep-cache
@@ -337,10 +364,6 @@ claude plugin update faber-cache-desktop@fabersep-cache
 faber-cache --version
 faber-cache doctor
 ```
-
-Restart the desktop app (and any open terminal sessions) after an update, then start a new base with `/faber-cache-base`. The plugin carries the same version number as the CLI (`faber-cache --version`). Your `~/.faber/cache` configuration, registry and records stay untouched. If you registered the MCP server (`faber-cache mcp`), start a new Claude Code session so it picks up the new version.
-
-A terminal keep-warm watcher keeps running the old version until it ends; `faber-cache keep-warm stop --all` stops it, and the next `faber-cache open` starts a new one.
 
 If the plugin still behaves like an older release after the update, reinstall it:
 

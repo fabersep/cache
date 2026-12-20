@@ -540,9 +540,14 @@ export function buildDesktopPacket(config: Config, projectDir: string): DesktopP
   const appLoadedFiles = fullPacket.files.filter((f) => f.autoLoaded);
   const files = fullPacket.files.filter((f) => !f.autoLoaded);
   if (files.length === 0) {
+    const details = appLoadedFiles.map((f) => `assumed loaded by app: ${f.label}`);
+    if (appLoadedFiles.some((f) => path.basename(f.label) === 'AGENTS.md')) {
+      details.push('note: loading AGENTS.md alongside CLAUDE.md depends on your Claude Code settings or an @import');
+    }
+    details.push(PACKET_HINT);
     throw new PacketError(
       'the desktop packet has no files beyond what the desktop app is assumed to load',
-      [...appLoadedFiles.map((f) => `assumed loaded by app: ${f.label}`), PACKET_HINT],
+      details,
     );
   }
   const text = files.map((f) => `===== ${f.label} =====\n${f.content.trimEnd()}\n`).join('\n');

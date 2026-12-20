@@ -312,7 +312,7 @@ test('06 AC-73: an instruction-only project gets directions before any base is r
   fs.renameSync(path.join(e.project, 'docs', 'master-prd.md'), path.join(e.project, 'README.md'));
   const result = e.cli(['desktop-base', '--project', e.project, '--model', 'opus']);
   assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /faber-cache init.*docs\/domain\.md.*packet.*config\.json/);
+  assert.match(result.stderr, /faber-cache packet add <file> in this folder.*packet.*config\.json/);
   assert.deepEqual(new DesktopBaseRegistry(e.home).forProject(e.project), []);
 });
 

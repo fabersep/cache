@@ -16,6 +16,12 @@ If many tasks need the same design notes, loading them after a different opening
 
 FaberSEP Cache loads those documents before the tasks diverge. Each fork starts with the same prefix, so Claude Code can read it from cache while it is warm. [How it works](docs/how-it-works.md)
 
+## Is this for your project?
+
+Do you ask Claude Code to read the same architecture, requirements, engineering guidelines or domain guide across several tasks? Load those documents once and fork the base for each task.
+
+If your project only has a short `CLAUDE.md` and little repeated reading, there may be little to save from a base — though `faber-cache context` ([below](#load-less-into-every-session)) can still trim what loads into every session. FaberSEP Spec, FaberSEP Memory and a prescribed folder layout are completely optional: any plain Markdown or text documentation you already keep in your repository works.
+
 ## What it saves
 
 <p align="center">
@@ -45,7 +51,49 @@ claude plugin marketplace add fabersep/cache
 claude plugin install faber-cache-desktop@fabersep-cache
 ```
 
-Restart the Claude desktop app after installing the plugin. Cache needs no separate account, API key or server. Claude Code sends the selected documents to your configured provider. Review the packet with `faber-cache status` before starting. [Trust, privacy and cost](docs/trust-privacy-cost.md) lists what each part sends, changes and costs.
+Restart the Claude desktop app after installing the plugin. Cache needs no separate account, API key or server. Claude Code sends the selected documents to your configured provider. [Trust, privacy and cost](docs/trust-privacy-cost.md) lists what each part sends, changes and costs.
+
+## What goes into the cache?
+
+A **packet** is simply the ordered list of shared project documents loaded into your base session. By default, FaberSEP Cache checks for these optional files — none of them are required:
+
+```text
+your-project/
+├── CLAUDE.md              # assumed loaded by the desktop app
+├── AGENTS.md              # assumed loaded by the desktop app (depends on your settings or @import)
+└── docs/
+    ├── master-prd.md      # default shared document
+    └── architecture.md    # default shared document
+```
+
+If you use FaberSEP Memory, its global memory index (`~/.config/faber-memory/state/MEMORY.md`) and any project files `@import`ed from `CLAUDE.md` or `AGENTS.md` are also included automatically. Default docs (`docs/master-prd.md`, `docs/architecture.md`) need **no** link or `@import` in `CLAUDE.md`. An ordinary Markdown link like `[Design](docs/system-design.md)` is **not** an `@import` — it is discovered as an optional candidate instead.
+
+- **Desktop vs. terminal:** The desktop app already loads entry files, their `@import`s and the memory index on its own, so the desktop base omits them and needs **at least one extra shared document** (otherwise it refuses to start). In the terminal, `faber-cache open` sends the full packet in the system prompt and excludes auto-loaded files for that session, so even a memory-only or `CLAUDE.md`-only packet can run there.
+
+**Check your project first**
+
+Run `faber-cache init` from your project folder. It shows what is assumed loaded by the desktop app, which shared documents are selected (with approximate token counts), and any other local Markdown/text docs it found:
+
+```bash
+cd your-project
+faber-cache init
+```
+
+- If your project has `docs/architecture.md` or `docs/master-prd.md`, `init` prints `Desktop base: Ready`.
+- If `init` finds only `MEMORY.md` or `CLAUDE.md`, it prints `Desktop base: Needs a shared document` and lists any other project docs it discovered. In an interactive terminal you can toggle candidates with **Space** and confirm with **Enter**; in any shell you can add existing differently named files directly:
+
+```bash
+faber-cache packet add docs/system-design.md docs/business-rules.md
+faber-cache status
+```
+
+You can also edit the project's `packet` entry directly in `~/.faber/cache/config.json` (preserving any other files you need for that folder):
+
+```json
+{ "packet": ["CLAUDE.md", "docs/system-design.md", "docs/business-rules.md"] }
+```
+
+Keep task-specific files in one fork rather than the shared packet. [Choose what goes into the packet](docs/guide.md#choose-what-goes-into-the-packet) · [Desktop guide](docs/guide.md#claude-desktop-app-code-tab)
 
 ## How to use it
 
@@ -55,8 +103,6 @@ Restart the Claude desktop app after installing the plugin. Cache needs no separ
 
 **Desktop app**
 
-The base needs at least one shared document beyond the files the app loads. By default it looks for `docs/master-prd.md` or `docs/architecture.md`. If you only have `CLAUDE.md`, [add an existing document](docs/guide.md#choose-what-goes-into-the-packet) such as `docs/domain.md` first.
-
 1. Open a new session in your project and run `/faber-cache-base 18:00`.
 2. For every task, use the app's **Fork** action on that base session. Keep forks on the base's model.
 3. When a long task needs a fresh session, hand it off to a new fork instead of compacting ([below](#long-tasks-hand-off-dont-compact)).
@@ -65,14 +111,29 @@ The base needs at least one shared document beyond the files the app loads. By d
 
 1. Run `faber-cache open` in your project for every task.
 
-With a one-hour cache, keep-warm helps the base survive breaks (4 hours by default, or until the time you give). [Desktop guide](docs/guide.md#claude-desktop-app-code-tab) · [Terminal guide](docs/guide.md#terminal) · [What goes into the base](docs/guide.md#choose-what-goes-into-the-packet)
+With a one-hour cache, keep-warm helps the base survive breaks (4 hours by default, or until the time you give). [Desktop guide](docs/guide.md#claude-desktop-app-code-tab) · [Terminal guide](docs/guide.md#terminal)
 
 | You want to | Run |
 | :--- | :--- |
+| Check selected shared docs and desktop readiness | `faber-cache init` or `faber-cache status` |
+| Add existing project docs to the packet | `faber-cache packet add <file>` |
 | Count terminal opens and see estimated desktop and headless savings | `faber-cache stats --today`, `--week` |
-| See whether the base is warm | `faber-cache status` |
 | Find out why a session read less than expected | `faber-cache doctor` |
 | Report a problem (redacted, asks first) | `faber-cache report` |
+
+## Load less into every session
+
+Even if your project has no shared docs for a base, `faber-cache context` helps every Claude Code session start smaller. Before your first message, Claude Code loads its settings, built-in tools, MCP servers and tools, plugins, skills, agents and memory files. For example, the desktop-only `Artifact` tool alone is about 12K tokens in every session.
+
+```bash
+faber-cache context --list   # inspect sizes only (read-only, no model call)
+faber-cache context          # interactive: toggle items, review the exact diff, confirm to save
+```
+
+- **Inspect and toggle (saved only after you confirm, with a backup):** settings (`excludeDynamicSystemPromptSections`, fork mode), built-in tools (including desktop-only `Artifact`), MCP servers and individual MCP tools, and plugins.
+- **Inspect for size only:** skills, agents and memory files are listed with their token sizes and are not modified.
+
+A smaller start is cheaper in every session, and it makes your base smaller too. [More on `context`](docs/guide.md#5-see-and-trim-what-loads-into-every-session)
 
 ## Long tasks: hand off, don't compact
 
@@ -87,28 +148,16 @@ A long task fills its fork, and sooner or later you want a fresh session for it.
 
 The new session starts from the base, so it holds the project files whole, and goes on from the summary. When to move on is your call: the status band shows the context size and gives no deadline. A task that depends on many small details (every line of a long document, many files read in full) should stay in its session: no summary, hand-off or `/compact`, knows which detail matters. In the terminal the project files survive `/compact`, because they sit in the system prompt. [How long to keep one session](docs/guide.md#how-long-to-keep-one-session)
 
-## Load less into every session
-
-Before any saving, Claude Code loads its tools, MCP servers, plugins and skills into every session. `faber-cache context` lists them with their sizes, largest first, and turns off what you do not use. For example, the desktop-only `Artifact` tool alone is about 12K tokens in every session. A smaller start is cheaper in every session, and it makes the base smaller too.
-
-```bash
-faber-cache context
-```
-
-[More on `context`](docs/guide.md#5-see-and-trim-what-loads-into-every-session)
-
 ## Updating
 
-1. Update the CLI and the plugin together:
-   ```bash
-   npm install -g @fabersep/cache@latest
-   claude plugin marketplace update fabersep-cache
-   claude plugin update faber-cache-desktop@fabersep-cache
-   ```
-2. Restart the Claude desktop app and any open terminal sessions.
-3. Start a new base with `/faber-cache-base`.
+```bash
+faber-cache update --check   # inspect only: show running vs. latest CLI and plugin versions
+faber-cache update           # update the npm package and the installed desktop plugin together
+```
 
-Your records and stats stay. [Details and troubleshooting](docs/guide.md#updating)
+`faber-cache update` updates `@fabersep/cache` globally (when installed via npm into a writable global prefix) and then updates the `faber-cache-desktop` plugin if Claude Code has it installed. After a plugin update, open a fresh desktop session and start a new base with `/faber-cache-base` (an already-running base keeps the older plugin until you start a new one).
+
+Your records and stats stay. [Manual steps and troubleshooting](docs/guide.md#updating)
 
 ## Antigravity and Codex
 

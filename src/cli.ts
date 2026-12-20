@@ -29,6 +29,7 @@ import { runContext } from './context/command.js';
 import { doctor } from './doctor.js';
 import { agyStatus, UNVERIFIED_MESSAGE } from './engines/agy.js';
 import { Mode, Route, claudeStatus, claudeVersion } from './engines/claude.js';
+import { runInit, runPacketCommand } from './init.js';
 import { serveStdio } from './mcp.js';
 import { PacketError } from './packet.js';
 import { computeAllPacketChurn } from './records.js';
@@ -49,7 +50,8 @@ import {
 const HELP = `faber-cache ${getPackageVersion()}: start every agent task from a warm prompt cache
 
 Usage (--project defaults to the current folder):
-  faber-cache init [--project <dir>]
+  faber-cache init [--project <dir>] [--no-input] [--json]
+  faber-cache packet add <file> [<file> ...] [--project <dir>] [--json]
   faber-cache status [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--json]
   faber-cache warm [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default] [--model m]
   faber-cache run [--project <dir>] [--profile p] [--route system-prompt|fork] [--mode fixed|default|prefix] [--engine claude|agy] [--model m]
@@ -113,6 +115,7 @@ const OPTIONS = {
   confirm: { type: 'boolean' },
   'keep-warm': { type: 'string' },
   'no-keep-awake': { type: 'boolean' },
+  'no-input': { type: 'boolean' },
   all: { type: 'boolean' },
   key: { type: 'string' },
   owner: { type: 'string' },
@@ -183,6 +186,28 @@ async function main(argv: string[]): Promise<number> {
     console.log(HELP);
     return 0;
   }
+  if (cmd === 'init') {
+    const exitCode = await runInit({
+      project: values.project ?? process.cwd(),
+      noInput: Boolean(values['no-input']),
+      json: Boolean(values.json),
+    });
+    try {
+      const cfg = loadConfig();
+      const home = cacheHome();
+      maybePrintTerminalNotice(home, cfg, { cmd, json: values.json });
+      maybeStartDailyCheck(home, cfg, { cmd, json: values.json });
+    } catch {
+      // Malformed config already reported by runInit.
+    }
+    return exitCode;
+  }
+  if (cmd === 'packet') {
+    return runPacketCommand(positionals[0], positionals.slice(1), {
+      project: values.project ?? process.cwd(),
+      json: Boolean(values.json),
+    });
+  }
   const ctx = defaultContext();
   const req: TaskRequest = {
     project: values.project ?? process.cwd(),
@@ -217,19 +242,6 @@ async function dispatchCommand(
   req: TaskRequest,
 ): Promise<number> {
   switch (cmd) {
-    case 'init': {
-      const config = loadConfig();
-      for (const st of [claudeStatus(), agyStatus()]) {
-        console.log(`${st.engine}: ${st.installed ? `${st.version}, ${st.message}` : st.message}`);
-      }
-      const dir = resolveProject(req.project);
-      const packet = DEFAULT_PACKET.filter((f) => fs.existsSync(path.resolve(dir, expandHome(f))));
-      config.projects[dir] = { ...config.projects[dir], packet: config.projects[dir]?.packet ?? packet };
-      console.log(`project ${dir}: packet ${config.projects[dir].packet?.join(', ') || '(none found)'}`);
-      saveConfig(config);
-      console.log(`config written: ${path.join(cacheHome(), 'config.json')}`);
-      return 0;
-    }
     case 'status': {
       const s = status(ctx, req);
       if (values.json) {
@@ -239,6 +251,15 @@ async function dispatchCommand(
       console.log(`${s.project}\ncurrent key: ${s.currentKey}`);
       const lastChange = s.packet.lastChangedAt ? `, last change ${s.packet.lastChangedAt}` : '';
       console.log(`packet (${s.packet.hash}, ~${s.packet.estimatedTokens} tokens${lastChange}): ${s.packet.files.join(', ')}`);
+      if (s.packet.desktopReady) {
+        console.log(
+          `desktop base: Ready (${s.packet.desktopFiles.join(', ')}, ~${s.packet.desktopEstimatedTokens.toLocaleString('en-US')} tokens)`,
+        );
+      } else {
+        const assumed = s.packet.appLoadedFiles.length ? ` (assumed loaded by app: ${s.packet.appLoadedFiles.join(', ')})` : '';
+        console.log(`desktop base: Needs a shared document${assumed}`);
+        console.log('  next: run faber-cache packet add <file> in this folder');
+      }
       if (s.packet.skipped.length) console.log(`  skipped: ${s.packet.skipped.join(', ')}`);
       if (s.packet.excluded.length) console.log(`  excluded by developer: ${s.packet.excluded.join(', ')}`);
       if (s.printedWarning?.outdated) console.log(`warning: ${s.printedWarning.message}`);
