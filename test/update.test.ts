@@ -959,7 +959,6 @@ test('13 AC-50 & AC-51: update --check and update still read the registry when o
 
 test('13 AC-52, AC-58, AC-61: desktop-base stderr update: note for package, plugin, and opt-out', () => {
   const env = setup();
-  const running = getPackageVersion();
   writeUpdateCheckState(env.home, { latest: '9.9.9', checkedAt: new Date().toISOString() });
 
   // AC-52: package newer -> update: note on stderr, stdout only packet file paths, no terminal notice line
@@ -980,7 +979,7 @@ test('13 AC-52, AC-58, AC-61: desktop-base stderr update: note for package, plug
     desktopUpdateLine(env.home, {}, { env: {}, runningVersion: '0.13.0', pluginVersion: '0.12.0' }),
     'faber-cache 9.9.9 available: run faber-cache update',
   );
-  writeUpdateCheckState(env.home, { latest: running, checkedAt: new Date().toISOString() });
+  writeUpdateCheckState(env.home, { latest: '0.13.0', checkedAt: new Date().toISOString() });
   assert.equal(
     desktopUpdateLine(env.home, {}, { env: {}, runningVersion: '0.13.0', pluginVersion: '0.12.0' }),
     'plugin 0.12.0 is older than faber-cache 0.13.0: run faber-cache update',
