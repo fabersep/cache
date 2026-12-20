@@ -1,6 +1,6 @@
 {
   "name": "@fabersep/cache",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": false,
   "description": "Start every Claude Code session from a warm prompt cache: about 90% cheaper session starts, measured, with a warm base session and a fork per task.",
   "license": "Apache-2.0",
