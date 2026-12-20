@@ -2,6 +2,13 @@
 
 All notable changes to `@fabersep/cache`. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.14.0](https://github.com/fabersep/cache/compare/v0.13.0...v0.14.0) (2026-12-20)
+
+
+### Features
+
+* improve first-run init, doc discovery, packet add and launch docs ([#100](https://github.com/fabersep/cache/issues/100)) ([800a8bc](https://github.com/fabersep/cache/commit/800a8bca6cbd80310b0f591c841221d941b2eac2))
+
 ## [0.13.0](https://github.com/fabersep/cache/compare/v0.12.0...v0.13.0) (2026-12-19)
 
 
