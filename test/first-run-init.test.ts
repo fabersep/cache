@@ -57,6 +57,7 @@ function runCli(args: string[], fixture: Fixture, cwd = fixture.projectDir, extr
     env: {
       ...process.env,
       HOME: fixture.homeDir,
+      USERPROFILE: fixture.homeDir,
       FABER_CACHE_HOME: fixture.cacheHome,
       FABER_CACHE_NO_UPDATE_CHECK: '1',
       CI: '',
@@ -307,7 +308,11 @@ test('14 AC-09, AC-20: table-driven filtering of ineligible candidates and exact
 test('14 AC-10, AC-21a, AC-21b, AC-21c: interactive Space/Arrow/Enter picker, Esc skip, Ctrl-C 130, and prompt when Ready', async () => {
   const f = makeFixture('interactive');
   const prevHome = process.env.HOME;
+  const prevUserProfile = process.env.USERPROFILE;
+  const prevCi = process.env.CI;
   process.env.HOME = f.homeDir;
+  process.env.USERPROFILE = f.homeDir;
+  delete process.env.CI;
   try {
     writeDoc(f.projectDir, 'CLAUDE.md', '# Entry\n');
     writeDoc(f.projectDir, 'docs/business-rules.md', '# Business Rules\n'.padEnd(400, 'r'));
@@ -393,7 +398,12 @@ test('14 AC-10, AC-21a, AC-21b, AC-21c: interactive Space/Arrow/Enter picker, Es
       ]);
     }
   } finally {
-    process.env.HOME = prevHome;
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = prevUserProfile;
+    if (prevCi === undefined) delete process.env.CI;
+    else process.env.CI = prevCi;
     f.cleanup();
   }
 });
@@ -558,7 +568,11 @@ test('14 AC-15, AC-16, AC-16b, AC-17, AC-28: repeat runs, live defaults, legacy 
 
       // AC-16b: interactive pick of docs/architecture.md preserves MEMORY.md
       const prevHome = process.env.HOME;
+      const prevUserProfile = process.env.USERPROFILE;
+      const prevCi = process.env.CI;
       process.env.HOME = fLeg.homeDir;
+      process.env.USERPROFILE = fLeg.homeDir;
+      delete process.env.CI;
       try {
         const tty = makeTtyPair();
         const promise = runInit({
@@ -578,7 +592,12 @@ test('14 AC-15, AC-16, AC-16b, AC-17, AC-28: repeat runs, live defaults, legacy 
           'docs/architecture.md',
         ]);
       } finally {
-        process.env.HOME = prevHome;
+        if (prevHome === undefined) delete process.env.HOME;
+        else process.env.HOME = prevHome;
+        if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+        else process.env.USERPROFILE = prevUserProfile;
+        if (prevCi === undefined) delete process.env.CI;
+        else process.env.CI = prevCi;
       }
     } finally {
       fLeg.cleanup();
