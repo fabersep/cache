@@ -3,12 +3,14 @@ id: feature.packet-files.prd
 type: prd
 feature: packet-files
 status: draft
-last_updated: 2026-12-12
+last_updated: 2026-12-20
 ---
 
 # Packet Files — Product Requirements Document (PRD)
 
 > **Purpose:** how a developer chooses which project files go into the packet beyond the defaults, sees what is in it, and gets the same packet in every worktree of the project, with no file sent twice. The packet is the same one the terminal route ([feature 05](../05-claude-usage/prd.md)) puts in the system prompt and the desktop base ([feature 06](../06-claude-desktop-base/prd.md)) reads. Verification: [acceptance_criteria.md](acceptance_criteria.md) (`AC-XX`).
+>
+> **Reconciliation note (2026-12-20):** This feature remains `Draft`. First-run `init`, local candidate discovery, desktop/terminal readiness, repeat-run recovery, and a scoped `faber-cache packet add <file>` command are specified separately in [feature 14](../14-first-run-init/prd.md) without bundling worktree migration (`FR-04`), auto-load rule changes (`FR-05`), the desktop base untracked-content note (`FR-06`), or `packet list`/`remove`/`reset` (`FR-01`, `FR-03`). In shipped behavior (`v0.13.0`), files whose basename is `CLAUDE.md`, `AGENTS.md`, `CLAUDE.local.md`, or `MEMORY.md` — plus files `@import`ed from entry files — are still treated as assumed loaded by the app until `FR-05` is separately discussed and approved.
 
 ---
 

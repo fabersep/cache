@@ -849,6 +849,11 @@ export interface PacketSummary {
   bytes: number;
   estimatedTokens: number;
   lastChangedAt: string | null;
+  /** Feature 14 FR-05.3: additive desktop packet readiness fields. */
+  desktopReady: boolean;
+  desktopFiles: string[];
+  appLoadedFiles: string[];
+  desktopEstimatedTokens: number;
 }
 
 export interface PrintedCommandWarning {
@@ -981,6 +986,9 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
   const packetHistory = readPacketRecords(ctx.home).filter((r) => r.project === p.projectDir);
   const lastPacketChange = [...packetHistory].reverse().find((r) => r.changed);
   const estimatedTokens = Math.ceil(p.packet.bytes / 4);
+  const desktopFiles = p.packet.files.filter((f) => !f.autoLoaded);
+  const appLoadedFiles = p.packet.files.filter((f) => f.autoLoaded);
+  const desktopBytes = desktopFiles.reduce((n, f) => n + f.bytes, 0);
   const packet: PacketSummary = {
     hash: p.packet.hash,
     files: p.packet.files.map((f) => f.label),
@@ -989,6 +997,10 @@ export function status(ctx: Context, req: TaskRequest): ProjectStatus {
     bytes: p.packet.bytes,
     estimatedTokens,
     lastChangedAt: lastPacketChange?.at ?? null,
+    desktopReady: desktopFiles.length > 0,
+    desktopFiles: desktopFiles.map((f) => f.label),
+    appLoadedFiles: appLoadedFiles.map((f) => f.label),
+    desktopEstimatedTokens: Math.ceil(desktopBytes / 4),
   };
 
   const lastPrinted = loaded.printed[p.projectDir];
